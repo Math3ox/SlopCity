@@ -1,8 +1,8 @@
 import { Container, Graphics, type Rectangle } from 'pixi.js';
 import { tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
-import { tileToWorld } from './iso';
-import { CHUNK_SIZE } from './MapRenderer';
+import { CHUNK_SIZE } from './GroundRenderer';
+import { LEGACY_SCALE, groundToWorld } from './iso';
 
 interface Palette {
   top: number;
@@ -47,10 +47,10 @@ function hash(x: number, y: number): number {
 
 /** Bloc isométrique sur une partie de la tuile (inset en fraction de tuile), haut de h pixels. */
 function box(g: Graphics, x: number, y: number, inset: number, h: number, p: Palette): void {
-  const t = tileToWorld(x + inset, y + inset);
-  const r = tileToWorld(x + 1 - inset, y + inset);
-  const b = tileToWorld(x + 1 - inset, y + 1 - inset);
-  const l = tileToWorld(x + inset, y + 1 - inset);
+  const t = groundToWorld(x + inset, y + inset);
+  const r = groundToWorld(x + 1 - inset, y + inset);
+  const b = groundToWorld(x + 1 - inset, y + 1 - inset);
+  const l = groundToWorld(x + inset, y + 1 - inset);
   g.poly([l.x, l.y, b.x, b.y, b.x, b.y - h, l.x, l.y - h]).fill(p.left);
   g.poly([b.x, b.y, r.x, r.y, r.x, r.y - h, b.x, b.y - h]).fill(p.right);
   g.poly([t.x, t.y - h, r.x, r.y - h, b.x, b.y - h, l.x, l.y - h]).fill(p.top);
@@ -76,7 +76,7 @@ function box(g: Graphics, x: number, y: number, inset: number, h: number, p: Pal
 /** Dessine le bâtiment qui a poussé sur la tuile. */
 function drawBuilding(g: Graphics, x: number, y: number, zone: number, level: number): void {
   const palettes = PALETTES[zone];
-  const h = HEIGHTS[zone]?.[level] ?? 0;
+  const h = (HEIGHTS[zone]?.[level] ?? 0) * LEGACY_SCALE;
   if (!palettes || !h) return;
   const p = palettes[hash(x, y) % palettes.length] ?? palettes[0];
   if (!p) return;
@@ -84,13 +84,17 @@ function drawBuilding(g: Graphics, x: number, y: number, zone: number, level: nu
   box(g, x, y, inset, h, p);
   if (zone === Zone.Industrial) {
     // Cheminée d'usine.
-    box(g, x + 0.55, y + 0.15, 0.08, h + 18, { top: 0x2b2b2b, left: 0x8a4a35, right: 0x6a3828 });
+    box(g, x + 0.55, y + 0.15, 0.08, h + 18 * LEGACY_SCALE, {
+      top: 0x2b2b2b,
+      left: 0x8a4a35,
+      right: 0x6a3828,
+    });
   } else if (zone === Zone.Residential && level === 1) {
     // Petite maison : toit en pente simplifié.
-    const t = tileToWorld(x + 0.5, y + 0.16);
-    const r = tileToWorld(x + 0.84, y + 0.5);
-    const l = tileToWorld(x + 0.16, y + 0.84);
-    g.poly([l.x, l.y - h, t.x, t.y - h - 8, r.x, r.y - h]).fill(p.top);
+    const t = groundToWorld(x + 0.5, y + 0.16);
+    const r = groundToWorld(x + 0.84, y + 0.5);
+    const l = groundToWorld(x + 0.16, y + 0.84);
+    g.poly([l.x, l.y - h, t.x, t.y - h - 8 * LEGACY_SCALE, r.x, r.y - h]).fill(p.top);
   }
 }
 

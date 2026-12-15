@@ -6,6 +6,10 @@ export const ZOOM_LEVELS = [0.25, 0.5, 1, 2] as const;
 /**
  * Caméra 2D : un point du monde au centre de l'écran et un palier de zoom.
  * Elle applique sa transformation au conteneur du monde.
+ *
+ * À partir du palier 1, un pixel du monde couvre toujours un nombre entier de pixels
+ * physiques de l'écran (1, 2, 3…), même sur un écran à densité 1,25 ou 2 : le pixel
+ * art reste net, sans pixels de tailles inégales.
  */
 export class Camera {
   /** Point du monde affiché au centre de l'écran. */
@@ -17,10 +21,22 @@ export class Camera {
     private readonly world: Container,
     private screenW: number,
     private screenH: number,
+    /** Pixels physiques par pixel CSS (devicePixelRatio). */
+    private readonly resolution = 1,
   ) {}
 
-  get zoom(): number {
+  /** Palier de zoom choisi (0,25 à 2). */
+  get level(): number {
     return ZOOM_LEVELS[this.zoomIndex] ?? 1;
+  }
+
+  /** Échelle réelle du monde, en pixels CSS par pixel du monde. */
+  get zoom(): number {
+    const level = this.level;
+    const dpr = this.resolution;
+    const device =
+      level >= 1 ? Math.max(1, Math.round(level * dpr)) : level * Math.max(1, Math.round(dpr));
+    return device / dpr;
   }
 
   resize(w: number, h: number): void {
@@ -64,9 +80,11 @@ export class Camera {
 
   apply(): void {
     this.world.scale.set(this.zoom);
+    // Origine du monde calée sur un pixel physique.
+    const r = this.resolution;
     this.world.position.set(
-      Math.round(this.screenW / 2 - this.x * this.zoom),
-      Math.round(this.screenH / 2 - this.y * this.zoom),
+      Math.round((this.screenW / 2 - this.x * this.zoom) * r) / r,
+      Math.round((this.screenH / 2 - this.y * this.zoom) * r) / r,
     );
   }
 }
