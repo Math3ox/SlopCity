@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROAD_COST } from '../shared/roads';
 import { Terrain, tileIndex } from '../shared/world';
+import { DEZONE_COST, ZONE_COST, Zone } from '../shared/zones';
 import { START_FUNDS, Simulation } from './simulation';
 
 /** Simulation sur une petite carte toute en herbe, pour des tests prévisibles. */
@@ -79,5 +80,55 @@ describe('routes', () => {
     const sim = flatSim();
     const r = sim.buildRoad({ x: 14, y: 0 }, { x: 20, y: 0 });
     expect(r.cost).toBe(2 * ROAD_COST);
+  });
+});
+
+describe('zones', () => {
+  it('trace une zone résidentielle et la facture par tuile', () => {
+    const sim = flatSim();
+    const r = sim.zone({ x: 0, y: 0 }, { x: 2, y: 1 }, Zone.Residential);
+    expect(r.ok).toBe(true);
+    expect(r.cost).toBe(6 * ZONE_COST[Zone.Residential]);
+    expect(sim.zones[tileIndex(2, 1, 16)]).toBe(Zone.Residential);
+    expect(r.zoneChanges.length).toBe(12);
+  });
+
+  it('ne zone ni sur l’eau ni sur une route', () => {
+    const sim = flatSim();
+    sim.terrain[tileIndex(1, 0, 16)] = Terrain.Water;
+    sim.buildRoad({ x: 0, y: 1 }, { x: 3, y: 1 });
+    const r = sim.zone({ x: 0, y: 0 }, { x: 3, y: 1 }, Zone.Commercial);
+    expect(r.cost).toBe(3 * ZONE_COST[Zone.Commercial]);
+    expect(sim.zones[tileIndex(1, 0, 16)]).toBe(Zone.None);
+    expect(sim.zones[tileIndex(0, 1, 16)]).toBe(Zone.None);
+  });
+
+  it('une route efface la zone, et l’annulation la rend', () => {
+    const sim = flatSim();
+    sim.zone({ x: 0, y: 0 }, { x: 3, y: 3 }, Zone.Industrial);
+    sim.buildRoad({ x: 0, y: 2 }, { x: 3, y: 2 });
+    expect(sim.zones[tileIndex(1, 2, 16)]).toBe(Zone.None);
+    sim.undo();
+    expect(sim.zones[tileIndex(1, 2, 16)]).toBe(Zone.Industrial);
+    expect(sim.roads[tileIndex(1, 2, 16)]).toBe(0);
+  });
+
+  it('le bulldozer efface les zones et l’annulation rembourse', () => {
+    const sim = flatSim();
+    sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
+    const before = sim.funds;
+    const r = sim.bulldoze({ x: 0, y: 0 }, { x: 1, y: 1 });
+    expect(r.cost).toBe(4 * DEZONE_COST);
+    expect(sim.zones.every((z) => z === Zone.None)).toBe(true);
+    sim.undo();
+    expect(sim.funds).toBe(before);
+    expect(sim.zones[tileIndex(1, 1, 16)]).toBe(Zone.Residential);
+  });
+
+  it('retracer la même zone ne coûte rien', () => {
+    const sim = flatSim();
+    sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
+    const r = sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
+    expect(r.cost).toBe(0);
   });
 });

@@ -8,8 +8,10 @@ import { MapRenderer } from './render/MapRenderer';
 import { RoadRenderer } from './render/RoadRenderer';
 import { buildTerrainTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
+import { ZoneRenderer } from './render/ZoneRenderer';
 import type { SimApi } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
+import { ZONE_NAMES, type Zone } from './shared/zones';
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -36,10 +38,11 @@ async function boot(): Promise<void> {
   const sim = Comlink.wrap<SimApi>(worker);
   const seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
   await sim.newGame(seed);
-  const [terrain, roads, trees, snapshot] = await Promise.all([
+  const [terrain, roads, trees, zones, snapshot] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
     sim.getTrees(),
+    sim.getZones(),
     sim.getSnapshot(),
   ]);
 
@@ -60,8 +63,16 @@ async function boot(): Promise<void> {
   const map = new MapRenderer(terrain, MAP_SIZE, textures);
   const roadLayer = new RoadRenderer(terrain, roads, MAP_SIZE);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, textures);
+  const zoneLayer = new ZoneRenderer(zones, MAP_SIZE);
   const preview = new Graphics();
-  world.addChild(map.container, roadLayer.container, map.grid, preview, treeLayer.container);
+  world.addChild(
+    map.container,
+    zoneLayer.container,
+    roadLayer.container,
+    map.grid,
+    preview,
+    treeLayer.container,
+  );
 
   const camera = new Camera(world, app.screen.width, app.screen.height);
   const center = tileToWorld(MAP_SIZE / 2, MAP_SIZE / 2);
@@ -82,6 +93,7 @@ async function boot(): Promise<void> {
     terrain,
     roadLayer,
     treeLayer,
+    zoneLayer,
     {
       costLabel: costEl,
       toast(message) {
@@ -122,6 +134,7 @@ async function boot(): Promise<void> {
     map.cull(view);
     roadLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     treeLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
+    zoneLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     treeLayer.setZoom(camera.zoom);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {
@@ -129,9 +142,14 @@ async function boot(): Promise<void> {
       tools.refresh();
     }
     const t = tools.hovered();
-    tileEl.textContent = t
-      ? `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[tileIndex(t.x, t.y)] ?? 0] ?? '?'})`
-      : '–';
+    if (t) {
+      const i = tileIndex(t.x, t.y);
+      const z = (zones[i] ?? 0) as Zone;
+      const zoneText = z ? `, zone ${ZONE_NAMES[z]}` : '';
+      tileEl.textContent = `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText})`;
+    } else {
+      tileEl.textContent = '–';
+    }
     frames += 1;
     const now = performance.now();
     if (now - lastFpsUpdate >= 500) {
