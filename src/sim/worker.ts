@@ -47,6 +47,18 @@ const api: SimApi = {
     const copy = sim.zones.slice();
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getNets() {
+    const copy = sim.nets.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getStructures() {
+    const copy = sim.structures.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getServices() {
+    const copy = sim.services.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
   getSnapshot() {
     return sim.snapshot();
   },
@@ -58,6 +70,12 @@ const api: SimApi = {
   },
   zone(from, to, zone) {
     return sim.zone(from, to, zone);
+  },
+  layNet(bit, from, to) {
+    return sim.layNet(bit, from, to);
+  },
+  placeStructure(type, at) {
+    return sim.placeStructure(type, at);
   },
   undo() {
     return sim.undo();

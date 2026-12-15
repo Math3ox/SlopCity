@@ -2,6 +2,7 @@ import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
 import type { SaveData } from './save';
+import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
@@ -11,6 +12,9 @@ export interface SimSnapshot {
   funds: number;
   /** Solde du dernier mois clos, ou null avant la fin du premier mois. */
   lastMonthNet: number | null;
+  /** Production et demande d'électricité et d'eau, en tuiles. */
+  power: NetworkStats;
+  water: NetworkStats;
 }
 
 /** Budget affiché dans le panneau des finances. */
@@ -35,6 +39,12 @@ export interface ActionResult {
   treeChanges: number[];
   /** Zones modifiées, même format. */
   zoneChanges: number[];
+  /** Lignes et tuyaux modifiés, même format. */
+  netChanges: number[];
+  /** Bâtiments de service modifiés, même format. */
+  structureChanges: number[];
+  /** Nouvelle carte des services (bits Service), présente quand l'action a réussi. */
+  services?: Uint8Array;
 }
 
 /** Fonctions exposées par le worker de simulation au fil principal. */
@@ -49,6 +59,12 @@ export interface SimApi {
   getTrees(): Uint8Array;
   /** Renvoie une copie de la grille des zones (valeurs de Zone). */
   getZones(): Uint8Array;
+  /** Renvoie une copie des lignes et tuyaux (bits Net). */
+  getNets(): Uint8Array;
+  /** Renvoie une copie des bâtiments de service. */
+  getStructures(): Uint8Array;
+  /** Renvoie une copie des services reçus par tuile (bits Service). */
+  getServices(): Uint8Array;
   getSnapshot(): SimSnapshot;
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
   buildRoad(from: Tile, to: Tile): ActionResult;
@@ -56,6 +72,10 @@ export interface SimApi {
   bulldoze(from: Tile, to: Tile): ActionResult;
   /** Trace une zone (ou l'efface avec Zone.None) sur le rectangle entre deux tuiles. */
   zone(from: Tile, to: Tile, zone: Zone): ActionResult;
+  /** Pose une ligne électrique ou un tuyau (bit Net) en ligne droite ou en L. */
+  layNet(bit: number, from: Tile, to: Tile): ActionResult;
+  /** Construit une centrale ou une pompe, coin haut en `at`. */
+  placeStructure(type: Exclude<Structure, 0>, at: Tile): ActionResult;
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

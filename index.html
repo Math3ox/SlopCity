@@ -31,7 +31,6 @@
         position: fixed;
         bottom: 12px;
         left: 12px;
-        max-width: calc(100% - 620px);
         font-size: 13px;
         opacity: 0.75;
       }
@@ -40,11 +39,14 @@
       }
       #tools {
         position: fixed;
-        top: 12px;
+        bottom: 34px;
         left: 50%;
         transform: translateX(-50%);
         display: flex;
-        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: calc(100vw - 24px);
+        gap: 2px;
         padding: 4px;
         background: rgba(0, 0, 0, 0.45);
         border-radius: 8px;
@@ -56,7 +58,7 @@
         background: transparent;
         border: 1px solid transparent;
         border-radius: 6px;
-        padding: 6px 12px;
+        padding: 6px 10px;
         cursor: pointer;
         white-space: nowrap;
       }
@@ -89,7 +91,7 @@
       }
       #clock {
         position: fixed;
-        bottom: 12px;
+        top: 12px;
         right: 12px;
         display: flex;
         align-items: center;
@@ -155,7 +157,7 @@
       #budget {
         position: fixed;
         right: 12px;
-        bottom: 60px;
+        top: 60px;
         width: 320px;
         padding: 10px 14px 12px;
         background: rgba(18, 24, 32, 0.92);
@@ -241,12 +243,15 @@
         pointer-events: none;
         z-index: 2;
       }
+      #hud .short {
+        color: #ff8a8d;
+      }
       #cost.too-expensive {
         color: #ff8a8d;
       }
       #toast {
         position: fixed;
-        bottom: 48px;
+        bottom: 96px;
         left: 50%;
         transform: translateX(-50%);
         padding: 8px 16px;
@@ -262,6 +267,8 @@
       <div><span id="fps">0</span> images/s</div>
       <div>Tuile <span id="tile">–</span></div>
       <div>Caisse <span id="funds">–</span> <span id="month-net"></span></div>
+      <div>Électricité <span id="power">–</span></div>
+      <div>Eau <span id="water">–</span></div>
     </div>
     <div id="tools">
       <button data-tool="select" class="active" title="Sélection (Échap)">Sélection</button>
@@ -269,8 +276,14 @@
       <button data-tool="zoneR" class="zone-r" title="Zone résidentielle (1)">Résidentiel</button>
       <button data-tool="zoneC" class="zone-c" title="Zone commerciale (2)">Commerce</button>
       <button data-tool="zoneI" class="zone-i" title="Zone industrielle (3)">Industrie</button>
+      <button data-tool="powerLine" title="Ligne électrique (L)">Ligne</button>
+      <button data-tool="coalPlant" title="Centrale au charbon, 3 000 § (C)">Centrale</button>
+      <button data-tool="waterPipe" title="Tuyau d'eau (T)">Tuyau</button>
+      <button data-tool="waterPump" title="Pompe à eau au bord de l'eau, 1 200 § (P)">Pompe</button>
       <button data-tool="bulldoze" title="Bulldozer (B)">Bulldozer</button>
       <button id="undo" title="Annuler (Ctrl+Z)">Annuler</button>
+      <button data-view="power" title="Vue électricité (E)">Vue élec</button>
+      <button data-view="water" title="Vue eau (O)">Vue eau</button>
     </div>
     <div id="clock">
       <span id="date">–</span>
@@ -311,7 +324,8 @@
     <div id="toast" hidden></div>
     <div id="help">
       Clic gauche + glisser : construire · Clic droit + glisser ou flèches/ZQSD : déplacer · Molette
-      : zoom · Ctrl+Z : annuler · Espace : pause · F : finances · Ctrl+S : enregistrer
+      : zoom · Ctrl+Z : annuler · E / O : vues électricité et eau · Espace : pause · F : finances ·
+      Ctrl+S : enregistrer
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

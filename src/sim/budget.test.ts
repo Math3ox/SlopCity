@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAX_TAX_RATE } from '../shared/budget';
 import { Terrain, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
-import { ROAD_UPKEEP, TAX_BASE_PER_TILE } from './budget';
+import { Net, STRUCTURES, Structure } from '../shared/utilities';
+import { NET_UPKEEP, ROAD_UPKEEP, TAX_BASE_PER_TILE } from './budget';
 import { START_FUNDS, Simulation } from './simulation';
 
 function flatSim(size = 16): Simulation {
@@ -57,6 +58,24 @@ describe('budget', () => {
     const funds = sim.funds;
     runFirstMonth(sim);
     expect(sim.funds - funds).toBe(-Math.round(10 * ROAD_UPKEEP));
+  });
+
+  it('paie l’entretien des centrales, pompes, lignes et tuyaux', () => {
+    const sim = flatSim();
+    sim.placeStructure(Structure.CoalPlant, { x: 0, y: 0 });
+    sim.terrain[tileIndex(0, 6, 16)] = Terrain.Water;
+    expect(sim.placeStructure(Structure.WaterPump, { x: 1, y: 6 }).ok).toBe(true);
+    sim.layNet(Net.PowerLine, { x: 4, y: 1 }, { x: 8, y: 1 });
+    const lines = sim.budget.report(sim).expenses;
+    expect(lines.find((l) => l.id === 'centrales')?.amount).toBe(
+      STRUCTURES[Structure.CoalPlant].upkeep,
+    );
+    expect(lines.find((l) => l.id === 'pompes')?.amount).toBe(
+      STRUCTURES[Structure.WaterPump].upkeep,
+    );
+    expect(lines.find((l) => l.id === 'entretien-reseaux')?.amount).toBe(
+      Math.round(5 * NET_UPKEEP),
+    );
   });
 
   it('accepte de nouveaux postes de dépense (centrales, etc.)', () => {

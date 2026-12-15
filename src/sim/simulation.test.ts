@@ -13,11 +13,7 @@ function flatSim(size = 16): Simulation {
 
 describe('Simulation', () => {
   it('commence au tick 0 avec le budget de départ', () => {
-    expect(new Simulation().snapshot()).toEqual({
-      tick: 0,
-      funds: START_FUNDS,
-      lastMonthNet: null,
-    });
+    expect(new Simulation().snapshot()).toMatchObject({ tick: 0, funds: START_FUNDS });
   });
 
   it('avance d’un tick à chaque step', () => {

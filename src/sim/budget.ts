@@ -9,6 +9,7 @@ import {
   defaultTaxRates,
   sumLines,
 } from '../shared/budget';
+import { Net, STRUCTURES, Structure, structureType } from '../shared/utilities';
 import { ZONE_NAMES, Zone } from '../shared/zones';
 import type { Simulation } from './simulation';
 
@@ -25,6 +26,8 @@ export interface BudgetItem {
 
 /** Entretien d'une tuile de route, en § par mois. */
 export const ROAD_UPKEEP = 0.5;
+/** Entretien d'une tuile de ligne électrique ou de tuyau, en § par mois. */
+export const NET_UPKEEP = 0.2;
 
 /**
  * Valeur imposable d'une tuile de zone, en § par mois.
@@ -51,12 +54,44 @@ function countNonZero(grid: Uint8Array): number {
   return n;
 }
 
+function countBits(grid: Uint8Array, bit: number): number {
+  let n = 0;
+  for (let i = 0; i < grid.length; i++) if ((grid[i] ?? 0) & bit) n++;
+  return n;
+}
+
+/** Entretien total des bâtiments d'un type (compté sur la tuile d'origine de chacun). */
+function structureUpkeep(sim: Simulation, type: Exclude<Structure, 0>): number {
+  let n = 0;
+  for (let i = 0; i < sim.structures.length; i++) {
+    const v = sim.structures[i] ?? 0;
+    if (structureType(v) === type && (v & 15) === 0) n++;
+  }
+  return n * STRUCTURES[type].upkeep;
+}
+
 /** Postes de dépense présents dès le départ. */
 export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
   {
     id: 'entretien-routes',
     label: 'Entretien des routes',
     monthly: (sim) => countNonZero(sim.roads) * ROAD_UPKEEP,
+  },
+  {
+    id: 'entretien-reseaux',
+    label: 'Lignes et tuyaux',
+    monthly: (sim) =>
+      (countBits(sim.nets, Net.PowerLine) + countBits(sim.nets, Net.WaterPipe)) * NET_UPKEEP,
+  },
+  {
+    id: 'centrales',
+    label: 'Centrales électriques',
+    monthly: (sim) => structureUpkeep(sim, Structure.CoalPlant),
+  },
+  {
+    id: 'pompes',
+    label: 'Pompes à eau',
+    monthly: (sim) => structureUpkeep(sim, Structure.WaterPump),
   },
 ];
 
