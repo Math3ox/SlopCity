@@ -1,23 +1,40 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { MAP_SIZE, inBounds, tileIndex } from '../shared/world';
+import {
+  type NetworkStats,
+  Net,
+  STRUCTURES,
+  Structure,
+  canLayNet,
+  computeServices,
+  encodeStructure,
+  footprint,
+  netCost,
+  placementProblem,
+  structureOrigin,
+  structureType,
+} from '../shared/utilities';
 import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
-import { generateTerrain, generateTrees } from './mapgen';
+import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
+import { createRng, generateTerrain, generateTrees } from './mapgen';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
 /** Nombre d'actions qu'on peut annuler. */
 const HISTORY_LIMIT = 50;
+/** Coût de démolition d'une tuile de ligne ou de tuyau. */
+const BULLDOZE_NET_COST = 1;
 
 /** Calques modifiables par le joueur. */
-type Layer = 'roads' | 'trees' | 'zones';
-const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones'];
+type Layer = 'roads' | 'trees' | 'zones' | 'nets' | 'structures' | 'buildings';
+const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones', 'nets', 'structures', 'buildings'];
 
 /** Modifications par calque, à plat : [index, valeur, index, valeur…]. */
 type Changes = Record<Layer, number[]>;
 
 function emptyChanges(): Changes {
-  return { roads: [], trees: [], zones: [] };
+  return { roads: [], trees: [], zones: [], nets: [], structures: [], buildings: [] };
 }
 
 interface HistoryEntry {
@@ -37,6 +54,19 @@ export class Simulation {
   readonly roads: Uint8Array;
   readonly trees: Uint8Array;
   readonly zones: Uint8Array;
+  /** Lignes électriques et tuyaux (bits Net). */
+  readonly nets: Uint8Array;
+  /** Bâtiments de service public (voir encodeStructure). */
+  readonly structures: Uint8Array;
+  /** Services reçus par chaque tuile (bits Service), recalculés après chaque action. */
+  services: Uint8Array;
+  /** Niveau du bâtiment poussé sur chaque tuile zonée (0 = terrain vide). */
+  readonly buildings: Uint8Array;
+  stats: CityStats = { population: 0, commercialJobs: 0, industrialJobs: 0 };
+  demand: Demand = computeDemand(this.stats);
+  private readonly rng: () => number;
+  power: NetworkStats = { capacity: 0, demand: 0 };
+  water: NetworkStats = { capacity: 0, demand: 0 };
   funds = START_FUNDS;
   private readonly history: HistoryEntry[] = [];
 
@@ -46,20 +76,62 @@ export class Simulation {
     this.roads = new Uint8Array(size * size);
     this.trees = generateTrees(seed, this.terrain, size);
     this.zones = new Uint8Array(size * size);
+    this.nets = new Uint8Array(size * size);
+    this.structures = new Uint8Array(size * size);
+    this.services = new Uint8Array(size * size);
+    this.buildings = new Uint8Array(size * size);
+    this.rng = createRng(seed * 7919 + 17);
+  }
+
+  /** Recalcule l'électricité et l'eau de toute la carte. */
+  private updateServices(): void {
+    const r = computeServices(this.nets, this.zones, this.structures, this.size);
+    this.services = r.service;
+    this.power = r.power;
+    this.water = r.water;
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
   step(): SimSnapshot {
     this.tickCount += 1;
-    return this.snapshot();
+    // Chaque tick examine environ 1/16 de la carte : une zone pousse en quelques secondes.
+    const growth = growthStep(
+      {
+        size: this.size,
+        zones: this.zones,
+        roads: this.roads,
+        services: this.services,
+        buildings: this.buildings,
+        trees: this.trees,
+      },
+      this.demand,
+      this.rng,
+      Math.ceil((this.size * this.size) / 16),
+    );
+    this.stats = cityStats(this.zones, this.buildings);
+    this.demand = computeDemand(this.stats);
+    return { ...this.snapshot(), ...growth };
   }
 
   snapshot(): SimSnapshot {
-    return { tick: this.tickCount, funds: this.funds };
+    return {
+      tick: this.tickCount,
+      funds: this.funds,
+      power: this.power,
+      water: this.water,
+      population: this.stats.population,
+      jobs: this.stats.commercialJobs + this.stats.industrialJobs,
+      demand: this.demand,
+      buildingChanges: [],
+      treeChanges: [],
+    };
   }
 
   buildRoad(from: Tile, to: Tile): ActionResult {
     const path = planLine(from, to).filter((t) => inBounds(t.x, t.y, this.size));
+    if (path.some(({ x, y }) => this.structures[tileIndex(x, y, this.size)])) {
+      return this.refuse('Un bâtiment est sur le passage', 0);
+    }
     const cost = roadPathCost(path, this.terrain, this.roads, this.size);
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
     // La route abat les arbres et remplace la zone qui se trouvait là.
@@ -75,25 +147,105 @@ export class Simulation {
 
   bulldoze(from: Tile, to: Tile): ActionResult {
     const area = planRect(from, to).filter((t) => inBounds(t.x, t.y, this.size));
-    const cost = bulldozeCost(area, this.roads, this.size) + this.dezoneCost(area);
+    // Un bâtiment touché est démoli en entier.
+    const buildings = new Map<number, Tile[]>();
+    for (const { x, y } of area) {
+      const v = this.structures[tileIndex(x, y, this.size)] ?? 0;
+      const type = structureType(v);
+      if (type === Structure.None) continue;
+      const o = structureOrigin(v, x, y);
+      buildings.set(tileIndex(o.x, o.y, this.size), footprint(type, o.x, o.y));
+    }
+    let netTiles = 0;
+    for (const { x, y } of area) if (this.nets[tileIndex(x, y, this.size)]) netTiles++;
+    let demolish = 0;
+    for (const [i] of buildings) {
+      const type = structureType(this.structures[i] ?? 0);
+      if (type !== Structure.None) demolish += STRUCTURES[type].cost / 10;
+    }
+    const cost =
+      bulldozeCost(area, this.roads, this.size) +
+      this.dezoneCost(area) +
+      netTiles * BULLDOZE_NET_COST +
+      demolish;
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
     const edits = this.edits();
     for (const { x, y } of area) {
       const i = tileIndex(x, y, this.size);
       edits.set('roads', i, 0);
       edits.set('zones', i, 0);
+      edits.set('nets', i, 0);
+    }
+    for (const tiles of buildings.values()) {
+      for (const { x, y } of tiles) edits.set('structures', tileIndex(x, y, this.size), 0);
     }
     return this.commit(edits, cost);
   }
 
   /** Trace une zone sur le rectangle entre deux tuiles (hors eau et routes). */
   zone(from: Tile, to: Tile, zone: Zone): ActionResult {
-    const area = planRect(from, to);
+    const area = planRect(from, to).filter(({ x, y }) => {
+      if (!inBounds(x, y, this.size)) return false;
+      const i = tileIndex(x, y, this.size);
+      return !this.structures[i] && !((this.nets[i] ?? 0) & Net.PowerLine);
+    });
     const targets = zoneTargets(area, zone, this.terrain, this.roads, this.zones, this.size);
     const cost = zoneCost(area, zone, this.terrain, this.roads, this.zones, this.size);
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
     const edits = this.edits();
     for (const { x, y } of targets) edits.set('zones', tileIndex(x, y, this.size), zone);
+    return this.commit(edits, cost);
+  }
+
+  /** Pose une ligne électrique (Net.PowerLine) ou un tuyau (Net.WaterPipe) en ligne ou en L. */
+  layNet(bit: number, from: Tile, to: Tile): ActionResult {
+    const path = planLine(from, to).filter(({ x, y }) =>
+      canLayNet(bit, x, y, this.terrain, this.structures, this.size),
+    );
+    const cost = netCost(bit, path, this.terrain, this.nets, this.structures, this.size);
+    if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
+    const edits = this.edits();
+    for (const { x, y } of path) {
+      const i = tileIndex(x, y, this.size);
+      edits.set('nets', i, (this.nets[i] ?? 0) | bit);
+      if (bit === Net.PowerLine) {
+        // Les pylônes prennent la place de la zone et des arbres.
+        edits.set('zones', i, 0);
+        edits.set('trees', i, 0);
+      }
+    }
+    return this.commit(edits, cost);
+  }
+
+  /** Construit une centrale ou une pompe avec son coin haut en `at`. */
+  placeStructure(type: Exclude<Structure, 0>, at: Tile): ActionResult {
+    const problem = placementProblem(
+      type,
+      at.x,
+      at.y,
+      this.terrain,
+      this.roads,
+      this.structures,
+      this.size,
+    );
+    if (problem) return this.refuse(problem, 0);
+    const cost = STRUCTURES[type].cost;
+    if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
+    const edits = this.edits();
+    // Le chantier dégage aussi une tuile d'arbres tout autour.
+    const n = STRUCTURES[type].size;
+    for (let y = at.y - 1; y <= at.y + n; y++) {
+      for (let x = at.x - 1; x <= at.x + n; x++) {
+        if (inBounds(x, y, this.size)) edits.set('trees', tileIndex(x, y, this.size), 0);
+      }
+    }
+    for (const { x, y } of footprint(type, at.x, at.y)) {
+      const i = tileIndex(x, y, this.size);
+      edits.set('structures', i, encodeStructure(type, x - at.x, y - at.y));
+      edits.set('zones', i, 0);
+      edits.set('nets', i, 0);
+      edits.set('trees', i, 0);
+    }
     return this.commit(edits, cost);
   }
 
@@ -119,6 +271,7 @@ export class Simulation {
       }
     }
     this.funds += entry.cost;
+    this.updateServices();
     return this.result(-entry.cost, changes);
   }
 
@@ -136,6 +289,15 @@ export class Simulation {
         previous[layer].push(i, old);
         grid[i] = value;
         changes[layer].push(i, value);
+        // Changer ou effacer la zone rase le bâtiment qui y avait poussé.
+        if (layer === 'zones') {
+          const b = this.buildings[i] ?? 0;
+          if (b) {
+            previous.buildings.push(i, b);
+            this.buildings[i] = 0;
+            changes.buildings.push(i, 0);
+          }
+        }
       },
     };
   }
@@ -146,6 +308,7 @@ export class Simulation {
     this.funds -= cost;
     this.history.push({ previous: edits.previous, cost });
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
+    this.updateServices();
     return this.result(cost, edits.changes);
   }
 
@@ -157,6 +320,10 @@ export class Simulation {
       roadChanges: changes.roads,
       treeChanges: changes.trees,
       zoneChanges: changes.zones,
+      netChanges: changes.nets,
+      structureChanges: changes.structures,
+      buildingChanges: changes.buildings,
+      services: this.services,
     };
   }
 
@@ -169,6 +336,9 @@ export class Simulation {
       roadChanges: [],
       treeChanges: [],
       zoneChanges: [],
+      netChanges: [],
+      structureChanges: [],
+      buildingChanges: [],
     };
   }
 }

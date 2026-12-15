@@ -1,12 +1,47 @@
 import type { Remote } from 'comlink';
 import type { Camera } from '../render/Camera';
 import { type DataLayer, ZONE_COLORS } from '../render/GroundRenderer';
+import type { BuildingRenderer } from '../render/BuildingRenderer';
+import type { UtilityRenderer } from '../render/UtilityRenderer';
 import type { ActionResult, SimApi } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
+import {
+  Net,
+  STRUCTURES,
+  Structure,
+  canLayNet,
+  footprint,
+  netCost,
+  placementProblem,
+  structureOrigin,
+  structureType,
+} from '../shared/utilities';
 import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
 
-export type ToolName = 'select' | 'road' | 'bulldoze' | 'zoneR' | 'zoneC' | 'zoneI';
+export type ToolName =
+  | 'select'
+  | 'road'
+  | 'bulldoze'
+  | 'zoneR'
+  | 'zoneC'
+  | 'zoneI'
+  | 'powerLine'
+  | 'waterPipe'
+  | 'coalPlant'
+  | 'waterPump';
+
+/** Réseau posé par les outils de ligne et de tuyau. */
+const NET_TOOLS: Partial<Record<ToolName, number>> = {
+  powerLine: Net.PowerLine,
+  waterPipe: Net.WaterPipe,
+};
+
+/** Bâtiment posé par les outils de centrale et de pompe. */
+const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
+  coalPlant: Structure.CoalPlant,
+  waterPump: Structure.WaterPump,
+};
 
 /** Type de zone tracé par chaque outil de zonage. */
 const ZONE_TOOLS: Partial<Record<ToolName, Zone>> = {
@@ -30,6 +65,8 @@ interface ToolUi {
   setFunds(funds: number): void;
   /** Mise à jour du bouton d'outil actif. */
   setActiveTool(tool: ToolName): void;
+  /** Mise à jour des boutons de vue. */
+  setView?(view: 'normal' | 'power' | 'water'): void;
 }
 
 /**
@@ -54,6 +91,8 @@ export class ToolController {
     private readonly roads: DataLayer & { roads: Uint8Array },
     private readonly trees: DataLayer,
     private readonly zones: DataLayer & { zones: Uint8Array },
+    private readonly utilities: UtilityRenderer,
+    private readonly buildings: BuildingRenderer,
     private readonly ui: ToolUi,
   ) {
     canvas.addEventListener('pointermove', (e) => {
@@ -91,6 +130,12 @@ export class ToolController {
       else if (key === '1') this.setTool('zoneR');
       else if (key === '2') this.setTool('zoneC');
       else if (key === '3') this.setTool('zoneI');
+      else if (key === 'l') this.setTool('powerLine');
+      else if (key === 't') this.setTool('waterPipe');
+      else if (key === 'c') this.setTool('coalPlant');
+      else if (key === 'p') this.setTool('waterPump');
+      else if (key === 'e') this.toggleView('power');
+      else if (key === 'o') this.toggleView('water');
       else if (key === 'escape') {
         if (this.start) this.cancel();
         else this.setTool('select');
@@ -105,8 +150,16 @@ export class ToolController {
 
   setTool(tool: ToolName): void {
     this.tool = tool;
+    this.utilities.setShowPipes(tool === 'waterPipe' || tool === 'waterPump');
     this.cancel();
     this.ui.setActiveTool(tool);
+  }
+
+  /** Bascule entre la vue normale et la vue électricité ou eau. */
+  toggleView(view: 'power' | 'water'): void {
+    const next = this.utilities.currentView === view ? 'normal' : view;
+    this.utilities.setView(next);
+    this.ui.setView?.(next);
   }
 
   async undo(): Promise<void> {
@@ -130,40 +183,85 @@ export class ToolController {
 
   private plannedTiles(): Tile[] {
     if (!this.start || !this.current) return [];
-    return this.tool === 'road'
+    const structure = STRUCTURE_TOOLS[this.tool];
+    if (structure !== undefined) return footprint(structure, this.start.x, this.start.y);
+    return this.tool === 'road' || NET_TOOLS[this.tool] !== undefined
       ? planLine(this.start, this.current)
       : planRect(this.start, this.current);
   }
 
   private plannedCost(tiles: Tile[]): number {
+    const structure = STRUCTURE_TOOLS[this.tool];
+    if (structure !== undefined) return STRUCTURES[structure].cost;
+    const net = NET_TOOLS[this.tool];
+    if (net !== undefined) {
+      const path = tiles.filter(({ x, y }) =>
+        canLayNet(net, x, y, this.terrain, this.utilities.structures),
+      );
+      return netCost(net, path, this.terrain, this.utilities.nets, this.utilities.structures);
+    }
     const zone = ZONE_TOOLS[this.tool];
     if (zone !== undefined) {
       return zoneCost(tiles, zone, this.terrain, this.roads.roads, this.zones.zones);
     }
     if (this.tool === 'road') return roadPathCost(tiles, this.terrain, this.roads.roads);
+    // Même calcul que la simulation : zones, lignes et tuyaux, bâtiments touchés.
     let zoned = 0;
+    let nets = 0;
+    const buildings = new Map<string, number>();
     for (const { x, y } of tiles) {
-      if (inBounds(x, y) && this.zones.zones[tileIndex(x, y)]) zoned++;
+      if (!inBounds(x, y)) continue;
+      const i = tileIndex(x, y);
+      if (this.zones.zones[i]) zoned++;
+      if (this.utilities.nets[i]) nets++;
+      const v = this.utilities.structures[i] ?? 0;
+      const type = structureType(v);
+      if (type === Structure.None) continue;
+      const o = structureOrigin(v, x, y);
+      buildings.set(`${o.x},${o.y}`, STRUCTURES[type].cost / 10);
     }
-    return bulldozeCost(tiles, this.roads.roads) + zoned * DEZONE_COST;
+    let demolish = 0;
+    for (const c of buildings.values()) demolish += c;
+    return bulldozeCost(tiles, this.roads.roads) + zoned * DEZONE_COST + nets + demolish;
   }
 
   /** Couleur de l'aperçu pour l'outil courant. */
   private toolColor(): number {
     const zone = ZONE_TOOLS[this.tool];
     if (zone !== undefined) return ZONE_COLORS[zone] ?? 0xffffff;
+    if (this.tool === 'powerLine' || this.tool === 'coalPlant') return 0xffd84a;
+    if (this.tool === 'waterPipe' || this.tool === 'waterPump') return 0x5cc8ff;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
   private drawPreview(hovered: Tile | undefined): void {
     const label = this.ui.costLabel;
-    const tiles = this.start ? this.plannedTiles() : hovered ? [hovered] : [];
+    const structure = STRUCTURE_TOOLS[this.tool];
+    const tiles = this.start
+      ? this.plannedTiles()
+      : hovered
+        ? structure !== undefined
+          ? footprint(structure, hovered.x, hovered.y)
+          : [hovered]
+        : [];
     if (tiles.length === 0) {
       label.hidden = true;
       this.preview.setPreview([], 0);
       return;
     }
     let color = 0xffffff;
+    if (structure !== undefined && hovered && !this.start) {
+      const anchor = hovered;
+      const blocked = placementProblem(
+        structure,
+        anchor.x,
+        anchor.y,
+        this.terrain,
+        this.roads.roads,
+        this.utilities.structures,
+      );
+      color = blocked ? 0xe5484d : this.toolColor();
+    }
     if (this.start) {
       const cost = this.plannedCost(tiles);
       const affordable = cost <= this.funds;
@@ -190,12 +288,14 @@ export class ToolController {
     this.busy = true;
     try {
       const zone = ZONE_TOOLS[this.tool];
-      const result =
-        zone !== undefined
-          ? await this.sim.zone(start, current, zone)
-          : this.tool === 'road'
-            ? await this.sim.buildRoad(start, current)
-            : await this.sim.bulldoze(start, current);
+      const net = NET_TOOLS[this.tool];
+      const structure = STRUCTURE_TOOLS[this.tool];
+      let result: ActionResult;
+      if (zone !== undefined) result = await this.sim.zone(start, current, zone);
+      else if (net !== undefined) result = await this.sim.layNet(net, start, current);
+      else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
+      else if (this.tool === 'road') result = await this.sim.buildRoad(start, current);
+      else result = await this.sim.bulldoze(start, current);
       this.handle(result);
     } finally {
       this.busy = false;
@@ -211,6 +311,10 @@ export class ToolController {
     this.roads.applyChanges(result.roadChanges);
     this.trees.applyChanges(result.treeChanges);
     this.zones.applyChanges(result.zoneChanges);
+    this.buildings.applyChanges(result.buildingChanges);
+    this.utilities.applyChanges(result.netChanges, result.structureChanges);
+    if (result.zoneChanges.length) this.utilities.zonesChanged();
+    if (result.services) this.utilities.setServices(result.services);
     this.setFunds(result.funds);
     if (okMessage) this.ui.toast(okMessage);
   }

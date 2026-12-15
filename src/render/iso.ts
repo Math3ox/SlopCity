@@ -55,3 +55,18 @@ export function pickGround(
   }
   return p;
 }
+
+/** Altitude du sol (m) en un point (x, y) en mètres ; plat tant que le relief n'est pas chargé. */
+let groundHeight: (x: number, y: number) => number = () => 0;
+
+export function setGroundHeight(fn: (x: number, y: number) => number): void {
+  groundHeight = fn;
+}
+
+/** Comme tileToWorld, mais posé sur le relief (coordonnées en tuiles). */
+export function groundToWorld(x: number, y: number): { x: number; y: number } {
+  return tileToWorld(x, y, groundHeight(x * TILE_M, y * TILE_M));
+}
+
+/** Facteur entre l'ancienne case de 64 px et la case actuelle, pour les dessins provisoires. */
+export const LEGACY_SCALE = TILE_W / 64;

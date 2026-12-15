@@ -21,6 +21,7 @@
         background: rgba(0, 0, 0, 0.45);
         border-radius: 6px;
         font-variant-numeric: tabular-nums;
+        padding-bottom: 22px;
       }
       #hud,
       #help {
@@ -40,11 +41,14 @@
       }
       #tools {
         position: fixed;
-        top: 12px;
+        bottom: 34px;
         left: 50%;
         transform: translateX(-50%);
         display: flex;
-        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: calc(100vw - 24px);
+        gap: 2px;
         padding: 4px;
         background: rgba(0, 0, 0, 0.45);
         border-radius: 8px;
@@ -56,7 +60,7 @@
         background: transparent;
         border: 1px solid transparent;
         border-radius: 6px;
-        padding: 6px 12px;
+        padding: 6px 10px;
         cursor: pointer;
         white-space: nowrap;
       }
@@ -99,12 +103,53 @@
         pointer-events: none;
         z-index: 2;
       }
+      /* Jauges de demande RCI : axe au milieu, barre vers le haut ou le bas. */
+      #demand {
+        display: flex;
+        gap: 10px;
+        margin-top: 4px;
+      }
+      #demand .bar {
+        position: relative;
+        width: 14px;
+        height: 44px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 2px;
+      }
+      #demand .bar i {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 0;
+      }
+      #demand .bar b {
+        position: absolute;
+        bottom: -16px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 11px;
+        font-weight: normal;
+      }
+      #demand-r {
+        background: #3fbf5f;
+      }
+      #demand-c {
+        background: #3d8bfd;
+      }
+      #demand-i {
+        background: #f0b429;
+      }
+      #hud .short {
+        color: #ff8a8d;
+      }
       #cost.too-expensive {
         color: #ff8a8d;
       }
       #toast {
         position: fixed;
-        bottom: 48px;
+        bottom: 96px;
         left: 50%;
         transform: translateX(-50%);
         padding: 8px 16px;
@@ -121,6 +166,14 @@
       <div><span id="fps">0</span> images/s</div>
       <div>Tuile <span id="tile">–</span></div>
       <div>Caisse <span id="funds">–</span></div>
+      <div>Électricité <span id="power">–</span></div>
+      <div>Eau <span id="water">–</span></div>
+      <div>Habitants <span id="population">0</span> · Emplois <span id="jobs">0</span></div>
+      <div id="demand" title="Demande résidentielle, commerciale et industrielle">
+        <span class="bar"><i id="demand-r"></i><b>R</b></span>
+        <span class="bar"><i id="demand-c"></i><b>C</b></span>
+        <span class="bar"><i id="demand-i"></i><b>I</b></span>
+      </div>
     </div>
     <div id="tools">
       <button data-tool="select" class="active" title="Sélection (Échap)">Sélection</button>
@@ -128,14 +181,20 @@
       <button data-tool="zoneR" class="zone-r" title="Zone résidentielle (1)">Résidentiel</button>
       <button data-tool="zoneC" class="zone-c" title="Zone commerciale (2)">Commerce</button>
       <button data-tool="zoneI" class="zone-i" title="Zone industrielle (3)">Industrie</button>
+      <button data-tool="powerLine" title="Ligne électrique (L)">Ligne</button>
+      <button data-tool="coalPlant" title="Centrale au charbon, 3 000 § (C)">Centrale</button>
+      <button data-tool="waterPipe" title="Tuyau d'eau (T)">Tuyau</button>
+      <button data-tool="waterPump" title="Pompe à eau au bord de l'eau, 1 200 § (P)">Pompe</button>
       <button data-tool="bulldoze" title="Bulldozer (B)">Bulldozer</button>
       <button id="undo" title="Annuler (Ctrl+Z)">Annuler</button>
+      <button data-view="power" title="Vue électricité (E)">Vue élec</button>
+      <button data-view="water" title="Vue eau (O)">Vue eau</button>
     </div>
     <div id="cost" hidden></div>
     <div id="toast" hidden></div>
     <div id="help">
       Clic gauche + glisser : construire · Clic droit + glisser ou flèches/ZQSD : déplacer · Molette
-      : zoom · Ctrl+Z : annuler
+      : zoom · Ctrl+Z : annuler · E / O : vues électricité et eau
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
