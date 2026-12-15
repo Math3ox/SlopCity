@@ -13,6 +13,7 @@ import {
   loadBuildingTextures,
   loadCivicTextures,
 } from './render/BuildingRenderer';
+import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
 import { GameClock, loadPendingSave } from './ui/GameClock';
@@ -155,10 +156,20 @@ async function boot(): Promise<void> {
     heights,
     { structures, modules, textures: await loadCivicTextures() },
   );
+  // Piétons décoratifs sur les trottoirs, sous les bâtiments.
+  const pedestrians = new PedestrianRenderer(
+    ground.roadLayer.roads,
+    ground.zoneLayer.zones,
+    buildingLayer.buildings,
+    terrain,
+    heights,
+    MAP_SIZE,
+  );
   world.addChild(
     ground.container,
     treeLayer.container,
     utilityLayer.overlayContainer,
+    pedestrians.container,
     buildingLayer.container,
     utilityLayer.container,
   );
@@ -284,6 +295,9 @@ async function boot(): Promise<void> {
     treeLayer.cull(view, visible);
     utilityLayer.cull(view, visible);
     buildingLayer.cull(view, visible);
+    // Les piétons s'arrêtent quand le temps est en pause.
+    const paused = document.body.classList.contains('paused');
+    pedestrians.update(paused ? 0 : ticker.deltaMS / 1000, view, camera.level);
     treeLayer.setZoom(camera.level);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {
@@ -321,6 +335,7 @@ async function boot(): Promise<void> {
       sim,
       clock,
       inspector,
+      pedestrians,
     },
   });
 }
