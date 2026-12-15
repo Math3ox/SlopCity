@@ -44,3 +44,23 @@ sim.budget.addExpense({
 ```
 
 Le montant est recalculé chaque mois et apparaît tout seul dans le panneau Finances. Pour sauvegarder une nouvelle grille, ajouter son nom à `SAVED_LAYERS` dans `src/sim/simulation.ts`.
+
+## Les habitants
+
+La population est simulée par foyers (1 à 5 personnes) dans `src/sim/population.ts` : chaque foyer a un logement, un lieu de travail, un bonheur de 0 à 100 et un avis qu'on lit en cliquant sur un bâtiment avec l'outil Sélection. Les gens arrivent quand il y a des logements libres et que la ville attire, et repartent s'ils restent malheureux.
+
+Un nouveau service se branche sur le bonheur comme une dépense sur le budget :
+
+```ts
+sim.population.addFactor({
+  id: 'police',
+  label: 'Quartier mal protégé',
+  weight: 2,
+  perHome: true, // la note ne dépend que du logement
+  score: (s, home) => couverturePolice(s, home), // de 0 à 1, ou null si sans objet
+  complaint: 'On n’ose plus sortir le soir.',
+  praise: 'Le quartier est très sûr.',
+});
+```
+
+`sim.population.happinessAt(tuile)` et `sim.population.averageHappiness` donnent le bonheur, et `sim.population.commutes()` les trajets domicile-travail regroupés (format `Commute` de `src/shared/commute.ts`).

@@ -2,6 +2,7 @@ import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
 import type { SaveData } from './save';
+import type { TileReport } from './population';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 
@@ -19,6 +20,10 @@ export interface SimSnapshot {
   jobs: number;
   /** Demande RCI entre -1 et 1. */
   demand: { r: number; c: number; i: number };
+  /** Bonheur moyen des habitants (0 à 100), ou null dans une ville vide. */
+  happiness: number | null;
+  /** Actifs sans emploi. */
+  unemployed: number;
   /** Bâtiments qui ont poussé ou décliné pendant ce tick : [index, niveau…]. */
   buildingChanges: number[];
   /** Arbres abattus par la croissance : [index, 0…]. */
@@ -90,6 +95,8 @@ export interface SimApi {
   /** Renvoie une copie de la valeur du terrain. */
   getLandValue(): Uint8Array;
   getSnapshot(): SimSnapshot;
+  /** Fiche d'un bâtiment des zones (habitants, avis, employés), ou null. */
+  inspectTile(tile: Tile): TileReport | null;
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
   buildRoad(from: Tile, to: Tile): ActionResult;
   /** Démolit les routes du rectangle entre deux tuiles. */

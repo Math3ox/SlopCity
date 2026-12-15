@@ -50,6 +50,9 @@
       <span class="stat" title="Habitants">
         <i class="ico" style="--i: 16"></i><span id="population">0</span>
       </span>
+      <span class="stat" title="Bonheur moyen des habitants">
+        <i id="mood-icon" class="ico hab" style="--i: 1"></i><span id="happiness">–</span>
+      </span>
       <span class="stat" title="Emplois">
         <i class="ico" style="--i: 19"></i><span id="jobs">0</span>
       </span>
@@ -232,6 +235,15 @@
           </tr>
         </tfoot>
       </table>
+    </div>
+
+    <!-- Fiche d'un bâtiment, ouverte d'un clic avec l'outil Sélection. -->
+    <div id="inspector" class="panel" hidden>
+      <header>
+        <h2 id="inspector-title">–</h2>
+        <button id="inspector-close" class="flat" title="Fermer (Échap)">×</button>
+      </header>
+      <div id="inspector-body"></div>
     </div>
 
     <!-- Bulle d'aide en bas : outil survolé, ou case sous la souris. -->
