@@ -4,6 +4,7 @@ import type { Camera } from '../render/Camera';
 import { TILE_H, TILE_W, tileToWorld, worldToTile } from '../render/iso';
 import type { RoadRenderer } from '../render/RoadRenderer';
 import type { TreeRenderer } from '../render/TreeRenderer';
+import type { BuildingRenderer } from '../render/BuildingRenderer';
 import type { UtilityRenderer } from '../render/UtilityRenderer';
 import { ZONE_COLORS, type ZoneRenderer } from '../render/ZoneRenderer';
 import type { ActionResult, SimApi } from '../shared/api';
@@ -89,6 +90,7 @@ export class ToolController {
     private readonly trees: TreeRenderer,
     private readonly zones: ZoneRenderer,
     private readonly utilities: UtilityRenderer,
+    private readonly buildings: BuildingRenderer,
     private readonly ui: ToolUi,
   ) {
     canvas.addEventListener('pointermove', (e) => {
@@ -321,6 +323,7 @@ export class ToolController {
     this.roads.applyChanges(result.roadChanges);
     this.trees.applyChanges(result.treeChanges);
     this.zones.applyChanges(result.zoneChanges);
+    this.buildings.applyChanges(result.buildingChanges);
     this.utilities.applyChanges(result.netChanges, result.structureChanges);
     if (result.zoneChanges.length) this.utilities.zonesChanged();
     if (result.services) this.utilities.setServices(result.services);

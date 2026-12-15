@@ -9,6 +9,14 @@ export interface SimSnapshot {
   /** Production et demande d'électricité et d'eau, en tuiles. */
   power: NetworkStats;
   water: NetworkStats;
+  population: number;
+  jobs: number;
+  /** Demande RCI entre -1 et 1. */
+  demand: { r: number; c: number; i: number };
+  /** Bâtiments qui ont poussé ou décliné pendant ce tick : [index, niveau…]. */
+  buildingChanges: number[];
+  /** Arbres abattus par la croissance : [index, 0…]. */
+  treeChanges: number[];
 }
 
 /** Résultat d'une action du joueur (construire, démolir, annuler). */
@@ -28,6 +36,8 @@ export interface ActionResult {
   netChanges: number[];
   /** Bâtiments de service modifiés, même format. */
   structureChanges: number[];
+  /** Bâtiments des zones rasés ou rendus par l'annulation, même format. */
+  buildingChanges: number[];
   /** Nouvelle carte des services (bits Service), présente quand l'action a réussi. */
   services?: Uint8Array;
 }
@@ -50,6 +60,8 @@ export interface SimApi {
   getStructures(): Uint8Array;
   /** Renvoie une copie des services reçus par tuile (bits Service). */
   getServices(): Uint8Array;
+  /** Renvoie une copie des niveaux de bâtiments des zones. */
+  getBuildings(): Uint8Array;
   getSnapshot(): SimSnapshot;
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
   buildRoad(from: Tile, to: Tile): ActionResult;

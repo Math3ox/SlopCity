@@ -50,6 +50,10 @@ const api: SimApi = {
     const copy = sim.services.slice();
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getBuildings() {
+    const copy = sim.buildings.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
   getSnapshot() {
     return sim.snapshot();
   },
