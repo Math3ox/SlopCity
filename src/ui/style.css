@@ -1,0 +1,451 @@
+/*
+ * Interface de SlopCity, maquette « colonne classique » : panneaux de grès à biseau,
+ * contour sombre, coins coupés, icônes et police pixel affichées à l'échelle ×2.
+ * Un pixel d'interface = 2 px CSS.
+ */
+@font-face {
+  font-family: 'SlopCity Pixel';
+  src: url('../assets/slopcity-pixel.ttf') format('truetype');
+  font-display: block;
+}
+
+:root {
+  /*
+   * Fonds à 99 % d'opacité : un panneau totalement opaque posé sur le canvas WebGL
+   * déclenche chez Chrome (rendu logiciel) un calcul d'occultation qui laisse des bandes
+   * noires sur la carte. L'écart de teinte est invisible.
+   */
+  --base: rgb(214 196 160 / 0.99);
+  --hover: rgb(224 208 174 / 0.99);
+  --light: #f4e8cc;
+  --dark: #96805c;
+  --press: rgb(176 154 116 / 0.99);
+  --ink: #3c2a1c;
+  --red: #963228;
+  --green: #2e6b2e;
+  --r: #3fa44f;
+  --c: #3d78c8;
+  --i: #d09a1c;
+  --px: 2px;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #1b2430;
+  color: var(--ink);
+  font:
+    16px/20px 'SlopCity Pixel',
+    monospace;
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  user-select: none;
+}
+canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* Panneau de base : biseau clair en haut à gauche, sombre en bas à droite, coins coupés. */
+.panel {
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+  clip-path: polygon(
+    var(--px) 0,
+    calc(100% - var(--px)) 0,
+    100% var(--px),
+    100% calc(100% - var(--px)),
+    calc(100% - var(--px)) 100%,
+    var(--px) 100%,
+    0 calc(100% - var(--px)),
+    0 var(--px)
+  );
+  z-index: 1;
+}
+
+/* Icône 16×16 de la planche src/assets/icones.png, affichée en 32×32. */
+.ico {
+  display: inline-block;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: url('../assets/icones.png') no-repeat;
+  background-size: 736px 32px;
+  background-position: calc(var(--i) * -32px) 0;
+  image-rendering: pixelated;
+}
+
+/* Bouton carré à biseau de la colonne ; enfoncé quand il est actif. */
+.btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+}
+.btn:hover {
+  background: var(--hover);
+}
+.btn.active,
+.btn.open,
+.btn:active {
+  background: var(--press);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--dark),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #c4ae86;
+}
+.btn.active .ico,
+.btn.open .ico,
+.btn:active .ico {
+  transform: translate(var(--px), var(--px));
+}
+
+/* Bouton plat de la barre du haut (vitesse, menu). */
+.flat {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 2px;
+  display: inline-grid;
+  place-items: center;
+  background: transparent;
+  border: var(--px) solid transparent;
+}
+.flat:hover {
+  background: var(--hover);
+}
+.flat.active {
+  background: var(--press);
+  border-color: var(--ink);
+  box-shadow: inset var(--px) var(--px) 0 var(--dark);
+}
+body.paused #speed .flat.active {
+  background: rgb(217 138 90 / 0.99);
+}
+body.paused #date {
+  color: var(--red);
+}
+
+/* ---------------------------------------------------------------- barre du haut */
+#topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+  padding: 0 8px 0 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow: visible;
+  clip-path: none;
+  border-width: 0 0 var(--px);
+  font-variant-numeric: tabular-nums;
+  z-index: 3;
+}
+#topbar .sep {
+  align-self: stretch;
+  margin: 6px 2px;
+  border-left: var(--px) solid var(--dark);
+  border-right: var(--px) solid var(--light);
+}
+#topbar .fill {
+  flex: 1;
+}
+#clock,
+#speed,
+.stat {
+  display: inline-flex;
+  align-items: center;
+}
+#date {
+  min-width: 160px;
+  padding-left: 4px;
+}
+#speed {
+  gap: 2px;
+}
+.stat {
+  gap: 4px;
+}
+#month-net {
+  margin-left: 4px;
+}
+.positive {
+  color: var(--green);
+}
+.negative,
+.short {
+  color: var(--red);
+}
+
+/* Menu principal déroulant. */
+#menu {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  width: 560px;
+  padding: 10px 12px;
+}
+#menu > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+#menu > button:hover {
+  background: var(--light);
+}
+#menu > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#menu .help {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--px) solid var(--dark);
+}
+#menu .help p {
+  margin: 0 0 4px;
+}
+
+/* Jauges RCI horizontales : axe au milieu, barre vers la droite ou la gauche. */
+#demand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#demand b {
+  font-weight: normal;
+  margin-left: 6px;
+}
+#demand b.r {
+  color: var(--r);
+}
+#demand b.c {
+  color: var(--c);
+}
+#demand b.i {
+  color: #a8780c;
+}
+#demand .bar {
+  position: relative;
+  width: 44px;
+  height: 14px;
+  background: var(--ink);
+}
+#demand .bar::after {
+  content: '';
+  position: absolute;
+  left: 21px;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--light);
+}
+#demand .bar i {
+  position: absolute;
+  left: 22px;
+  top: 2px;
+  height: 10px;
+  width: 0;
+}
+#demand-r {
+  background: var(--r);
+}
+#demand-c {
+  background: var(--c);
+}
+#demand-i {
+  background: #f0c040;
+}
+
+/* ---------------------------------------------------------------- colonne d'outils */
+#tools {
+  position: fixed;
+  top: 48px;
+  left: 0;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  clip-path: none;
+}
+#tools .hsep {
+  height: 0;
+  margin: 3px 2px;
+  border-top: var(--px) solid var(--dark);
+  border-bottom: var(--px) solid var(--light);
+}
+
+/* Volets Zones et Services, à droite de la colonne. */
+.flyout {
+  position: absolute;
+  left: 62px;
+  width: 400px;
+  padding: 4px 4px 6px;
+}
+.flyout h2 {
+  margin: 0 0 4px;
+  padding: 2px 8px;
+  font: inherit;
+  color: #faecd2;
+  background: var(--red);
+}
+.flyout button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0 8px 0 2px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.flyout button span {
+  flex: 1;
+}
+.flyout button em {
+  font-style: normal;
+  color: var(--red);
+}
+.flyout button:hover,
+.flyout button.active {
+  background: var(--light);
+}
+
+/* ---------------------------------------------------------------- bulle d'aide et messages */
+#status {
+  position: fixed;
+  left: 62px;
+  bottom: 6px;
+  min-width: 420px;
+  max-width: calc(100vw - 80px);
+  padding: 6px 10px;
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+#status .fps {
+  opacity: 0.6;
+}
+#cost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  padding: 4px 8px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  z-index: 4;
+}
+#cost.too-expensive {
+  color: var(--red);
+}
+#toast {
+  position: fixed;
+  bottom: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ---------------------------------------------------------------- finances */
+#budget {
+  position: fixed;
+  right: 8px;
+  top: 48px;
+  width: 440px;
+  padding: 6px 14px 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#budget header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px;
+  padding: 0 4px 0 10px;
+  background: var(--red);
+  color: #faecd2;
+}
+#budget h2 {
+  margin: 0;
+  font: inherit;
+}
+#budget header .flat {
+  height: 28px;
+  color: inherit;
+}
+#budget h3 {
+  margin: 12px 0 6px;
+  font: inherit;
+  color: var(--red);
+}
+.tax {
+  display: grid;
+  grid-template-columns: 150px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.tax output {
+  text-align: right;
+}
+.tax input {
+  accent-color: var(--red);
+}
+#budget table {
+  width: 100%;
+  border-collapse: collapse;
+}
+#budget td {
+  padding: 2px 0;
+}
+#budget td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+#budget-income td:last-child {
+  color: var(--green);
+}
+#budget-expenses td:last-child {
+  color: var(--red);
+}
+#budget tr.empty td {
+  opacity: 0.6;
+  color: inherit;
+}
+#budget tfoot td {
+  border-top: var(--px) solid var(--dark);
+  padding-top: 6px;
+}
+#budget tfoot tr.last td {
+  border-top: none;
+  padding-top: 0;
+  opacity: 0.7;
+}

@@ -11,6 +11,8 @@ import { TreeRenderer } from './render/TreeRenderer';
 import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
+import { Toolbar } from './ui/Toolbar';
+import './ui/style.css';
 import { takeLoadRequest } from './ui/saves';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
@@ -41,7 +43,7 @@ async function boot(): Promise<void> {
   const waterEl = byId('water');
   const showServices = (s: SimSnapshot) => {
     const fmt = (n: { capacity: number; demand: number }) =>
-      n.capacity === 0 ? 'aucune production' : `${n.demand} / ${n.capacity} tuiles`;
+      n.capacity === 0 ? 'aucune' : `${n.demand}/${n.capacity}`;
     powerEl.textContent = fmt(s.power);
     waterEl.textContent = fmt(s.water);
     powerEl.classList.toggle('short', s.power.demand > s.power.capacity);
@@ -53,9 +55,9 @@ async function boot(): Promise<void> {
       ['i', demandI],
     ] as const) {
       const v = s.demand[key];
-      // Barre vers le haut si la demande est positive, vers le bas sinon.
-      el.style.height = `${Math.round(Math.abs(v) * 20)}px`;
-      el.style.transform = v >= 0 ? 'translateY(-100%)' : 'none';
+      // Barre vers la droite si la demande est positive, vers la gauche sinon (pixels pairs).
+      el.style.width = `${2 * Math.round(Math.abs(v) * 10)}px`;
+      el.style.transform = v >= 0 ? 'none' : 'translateX(-100%)';
     }
     waterEl.classList.toggle('short', s.water.demand > s.water.capacity);
   };
@@ -145,6 +147,7 @@ async function boot(): Promise<void> {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toastEl.hidden = true), 2400);
   };
+  const toolbar = new Toolbar();
   const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
   const viewButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-view]');
   const tools = new ToolController(
@@ -166,6 +169,7 @@ async function boot(): Promise<void> {
       },
       setActiveTool(tool) {
         toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+        toolbar.setActiveTool(tool);
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         ground.gridVisible = tool !== 'select';
       },

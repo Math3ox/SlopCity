@@ -4,349 +4,145 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SlopCity</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        background: #1b2430;
-        color: #e8edf2;
-        font-family: system-ui, sans-serif;
-      }
-      #hud {
-        position: fixed;
-        top: 12px;
-        left: 12px;
-        padding: 8px 12px;
-        background: rgba(0, 0, 0, 0.45);
-        border-radius: 6px;
-        font-variant-numeric: tabular-nums;
-        padding-bottom: 22px;
-      }
-      #hud,
-      #help {
-        z-index: 1;
-        pointer-events: none;
-      }
-      #help {
-        position: fixed;
-        bottom: 12px;
-        left: 12px;
-        font-size: 13px;
-        opacity: 0.75;
-      }
-      canvas {
-        display: block;
-        image-rendering: pixelated;
-      }
-      #tools {
-        position: fixed;
-        bottom: 34px;
-        left: 50%;
-        transform: translateX(-50%);
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        max-width: calc(100vw - 24px);
-        gap: 2px;
-        padding: 4px;
-        background: rgba(0, 0, 0, 0.45);
-        border-radius: 8px;
-        z-index: 1;
-      }
-      #tools button {
-        font: inherit;
-        color: inherit;
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: 6px;
-        padding: 6px 10px;
-        cursor: pointer;
-        white-space: nowrap;
-      }
-      #tools button:hover {
-        background: rgba(255, 255, 255, 0.1);
-      }
-      #tools button.active {
-        background: #2f6fb0;
-        border-color: #5a9be0;
-      }
-      /* Pastille de couleur des outils de zonage. */
-      #tools button.zone-r::before,
-      #tools button.zone-c::before,
-      #tools button.zone-i::before {
-        content: '';
-        display: inline-block;
-        width: 9px;
-        height: 9px;
-        margin-right: 6px;
-        border-radius: 2px;
-      }
-      #tools button.zone-r::before {
-        background: #3fbf5f;
-      }
-      #tools button.zone-c::before {
-        background: #3d8bfd;
-      }
-      #tools button.zone-i::before {
-        background: #f0b429;
-      }
-      #clock {
-        position: fixed;
-        top: 12px;
-        right: 12px;
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        padding: 4px 4px 4px 12px;
-        background: rgba(0, 0, 0, 0.55);
-        border-radius: 8px;
-        z-index: 1;
-        font-variant-numeric: tabular-nums;
-      }
-      #date {
-        min-width: 112px;
-        margin-right: 4px;
-      }
-      #speed {
-        display: flex;
-        margin-right: 6px;
-      }
-      #clock button,
-      #budget button {
-        font: inherit;
-        color: inherit;
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: 6px;
-        padding: 4px 10px;
-        cursor: pointer;
-        white-space: nowrap;
-      }
-      #speed button {
-        font-size: 11px;
-        letter-spacing: -2px;
-        padding: 6px 10px 6px 8px;
-      }
-      #clock button:hover,
-      #budget button:hover {
-        background: rgba(255, 255, 255, 0.1);
-      }
-      #clock button:disabled {
-        opacity: 0.4;
-        cursor: default;
-      }
-      #speed button.active {
-        background: #2f6fb0;
-        border-color: #5a9be0;
-      }
-      body.paused #speed button.active {
-        background: #a0522d;
-        border-color: #d98a5a;
-      }
-      body.paused #date {
-        color: #ffb07a;
-      }
-      .positive {
-        color: #8fe39a;
-      }
-      .negative {
-        color: #ff8a8d;
-      }
-      #month-net {
-        font-size: 12px;
-      }
-      #budget {
-        position: fixed;
-        right: 12px;
-        top: 60px;
-        width: 320px;
-        padding: 10px 14px 12px;
-        background: rgba(18, 24, 32, 0.92);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 8px;
-        z-index: 2;
-        font-size: 14px;
-        font-variant-numeric: tabular-nums;
-      }
-      #budget header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      #budget h3 {
-        margin: 12px 0 6px;
-        font-size: 12px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        opacity: 0.6;
-      }
-      .tax {
-        display: grid;
-        grid-template-columns: 100px 1fr 44px;
-        align-items: center;
-        gap: 8px;
-        margin: 4px 0;
-      }
-      .tax output {
-        text-align: right;
-      }
-      .tax.zone-r input {
-        accent-color: #3fbf5f;
-      }
-      .tax.zone-c input {
-        accent-color: #3d8bfd;
-      }
-      .tax.zone-i input {
-        accent-color: #f0b429;
-      }
-      #budget table {
-        width: 100%;
-        border-collapse: collapse;
-      }
-      #budget td {
-        padding: 2px 0;
-      }
-      #budget td:last-child {
-        text-align: right;
-        white-space: nowrap;
-      }
-      #budget-income td:last-child {
-        color: #8fe39a;
-      }
-      #budget-expenses td:last-child {
-        color: #ff8a8d;
-      }
-      #budget tr.empty td {
-        opacity: 0.5;
-        color: inherit;
-      }
-      #budget tfoot td {
-        border-top: 1px solid rgba(255, 255, 255, 0.15);
-        padding-top: 6px;
-        font-weight: 600;
-      }
-      #budget tfoot tr.last td {
-        border-top: none;
-        padding-top: 0;
-        font-weight: normal;
-        opacity: 0.7;
-      }
-      #cost {
-        position: fixed;
-        top: 0;
-        left: 0;
-        padding: 2px 8px;
-        border-radius: 4px;
-        background: rgba(0, 0, 0, 0.7);
-        font-size: 13px;
-        font-variant-numeric: tabular-nums;
-        pointer-events: none;
-        z-index: 2;
-      }
-      /* Jauges de demande RCI : axe au milieu, barre vers le haut ou le bas. */
-      #demand {
-        display: flex;
-        gap: 10px;
-        margin-top: 4px;
-      }
-      #demand .bar {
-        position: relative;
-        width: 14px;
-        height: 44px;
-        background: rgba(255, 255, 255, 0.08);
-        border-radius: 2px;
-      }
-      #demand .bar i {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: 50%;
-        height: 0;
-      }
-      #demand .bar b {
-        position: absolute;
-        bottom: -16px;
-        left: 0;
-        right: 0;
-        text-align: center;
-        font-size: 11px;
-        font-weight: normal;
-      }
-      #demand-r {
-        background: #3fbf5f;
-      }
-      #demand-c {
-        background: #3d8bfd;
-      }
-      #demand-i {
-        background: #f0b429;
-      }
-      #hud .short {
-        color: #ff8a8d;
-      }
-      #cost.too-expensive {
-        color: #ff8a8d;
-      }
-      #toast {
-        position: fixed;
-        bottom: 96px;
-        left: 50%;
-        transform: translateX(-50%);
-        padding: 8px 16px;
-        border-radius: 6px;
-        background: rgba(0, 0, 0, 0.75);
-        pointer-events: none;
-        z-index: 2;
-      }
-    </style>
   </head>
   <body>
-    <div id="hud">
-      <div><span id="fps">0</span> images/s</div>
-      <div>Tuile <span id="tile">–</span></div>
-      <div>Caisse <span id="funds">–</span> <span id="month-net"></span></div>
-      <div>Électricité <span id="power">–</span></div>
-      <div>Eau <span id="water">–</span></div>
-      <div>Habitants <span id="population">0</span> · Emplois <span id="jobs">0</span></div>
+    <!-- Barre du haut : menu, date et vitesse, caisse, population, réseaux, demande RCI. -->
+    <div id="topbar" class="panel">
+      <button id="menu-toggle" class="flat" title="Menu">
+        <i class="ico" style="--i: 11"></i>
+      </button>
+      <div id="menu" class="panel" hidden>
+        <button id="load" title="Reprendre la dernière sauvegarde">
+          <i class="ico" style="--i: 10"></i>Charger la partie
+        </button>
+        <div class="help">
+          <p>Clic gauche + glisser : construire</p>
+          <p>Clic droit + glisser, flèches ou ZQSD : déplacer</p>
+          <p>Molette : zoom · Ctrl+Z : annuler</p>
+          <p>E / O : vues électricité et eau</p>
+          <p>Espace : pause · F : finances · Ctrl+S : enregistrer</p>
+        </div>
+      </div>
+      <span class="sep"></span>
+      <span id="clock">
+        <span id="date">–</span>
+        <span id="speed">
+          <button class="flat" data-speed="0" title="Pause (Espace)">
+            <i class="ico" style="--i: 12"></i>
+          </button>
+          <button class="flat" data-speed="1" title="Vitesse ×1">
+            <i class="ico" style="--i: 13"></i>
+          </button>
+          <button class="flat" data-speed="2" title="Vitesse ×2">
+            <i class="ico" style="--i: 14"></i>
+          </button>
+          <button class="flat" data-speed="3" title="Vitesse ×3">
+            <i class="ico" style="--i: 15"></i>
+          </button>
+        </span>
+      </span>
+      <span class="sep"></span>
+      <span class="stat" title="Caisse et solde du mois dernier">
+        <i class="ico" style="--i: 8"></i><span id="funds">–</span>
+        <span id="month-net"></span>
+      </span>
+      <span class="stat" title="Habitants">
+        <i class="ico" style="--i: 16"></i><span id="population">0</span>
+      </span>
+      <span class="stat" title="Emplois">
+        <i class="ico" style="--i: 19"></i><span id="jobs">0</span>
+      </span>
+      <span class="stat" title="Électricité : tuiles desservies / capacité">
+        <i class="ico" style="--i: 6"></i><span id="power">–</span>
+      </span>
+      <span class="stat" title="Eau : tuiles desservies / capacité">
+        <i class="ico" style="--i: 7"></i><span id="water">–</span>
+      </span>
+      <span class="fill"></span>
       <div id="demand" title="Demande résidentielle, commerciale et industrielle">
-        <span class="bar"><i id="demand-r"></i><b>R</b></span>
-        <span class="bar"><i id="demand-c"></i><b>C</b></span>
-        <span class="bar"><i id="demand-i"></i><b>I</b></span>
+        <b class="r">R</b><span class="bar"><i id="demand-r"></i></span> <b class="c">C</b
+        ><span class="bar"><i id="demand-c"></i></span> <b class="i">I</b
+        ><span class="bar"><i id="demand-i"></i></span>
       </div>
     </div>
-    <div id="tools">
-      <button data-tool="select" class="active" title="Sélection (Échap)">Sélection</button>
-      <button data-tool="road" title="Route (R)">Route</button>
-      <button data-tool="zoneR" class="zone-r" title="Zone résidentielle (1)">Résidentiel</button>
-      <button data-tool="zoneC" class="zone-c" title="Zone commerciale (2)">Commerce</button>
-      <button data-tool="zoneI" class="zone-i" title="Zone industrielle (3)">Industrie</button>
-      <button data-tool="powerLine" title="Ligne électrique (L)">Ligne</button>
-      <button data-tool="coalPlant" title="Centrale au charbon, 3 000 § (C)">Centrale</button>
-      <button data-tool="waterPipe" title="Tuyau d'eau (T)">Tuyau</button>
-      <button data-tool="waterPump" title="Pompe à eau au bord de l'eau, 1 200 § (P)">Pompe</button>
-      <button data-tool="bulldoze" title="Bulldozer (B)">Bulldozer</button>
-      <button id="undo" title="Annuler (Ctrl+Z)">Annuler</button>
-      <button data-view="power" title="Vue électricité (E)">Vue élec</button>
-      <button data-view="water" title="Vue eau (O)">Vue eau</button>
+
+    <!-- Colonne d'outils à gauche ; Zones et Services ouvrent un volet. -->
+    <div id="tools" class="panel">
+      <button class="btn" data-tool="select" data-help="Sélection : regarder une case (Échap)">
+        <i class="ico" style="--i: 0"></i>
+      </button>
+      <button class="btn" data-tool="road" data-help="Route : 10 § par case (R)">
+        <i class="ico" style="--i: 1"></i>
+      </button>
+      <button class="btn" data-group="zones" data-help="Zones : résidentiel, commerce, industrie">
+        <i class="ico" style="--i: 2"></i>
+      </button>
+      <button class="btn" data-group="services" data-help="Services : électricité et eau">
+        <i class="ico" style="--i: 3"></i>
+      </button>
+      <button class="btn" data-tool="bulldoze" data-help="Bulldozer : démolir (B)">
+        <i class="ico" style="--i: 4"></i>
+      </button>
+      <button class="btn" id="undo" data-help="Annuler la dernière action (Ctrl+Z)">
+        <i class="ico" style="--i: 5"></i>
+      </button>
+      <span class="hsep"></span>
+      <button class="btn" data-view="power" data-help="Vue électricité (E)">
+        <i class="ico" style="--i: 6"></i>
+      </button>
+      <button class="btn" data-view="water" data-help="Vue eau (O)">
+        <i class="ico" style="--i: 7"></i>
+      </button>
+      <span class="hsep"></span>
+      <button class="btn" id="budget-toggle" data-help="Finances : impôts et dépenses (F)">
+        <i class="ico" style="--i: 8"></i>
+      </button>
+      <button class="btn" id="save" data-help="Enregistrer la partie (Ctrl+S)">
+        <i class="ico" style="--i: 9"></i>
+      </button>
+
+      <div class="flyout panel" data-flyout="zones" hidden>
+        <h2>Zones</h2>
+        <button data-tool="zoneR" data-help="Zone résidentielle : des logements poussent (1)">
+          <i class="ico" style="--i: 17"></i><span>Résidentiel</span><em>5 §</em>
+        </button>
+        <button data-tool="zoneC" data-help="Zone commerciale : boutiques et bureaux (2)">
+          <i class="ico" style="--i: 18"></i><span>Commerce</span><em>8 §</em>
+        </button>
+        <button data-tool="zoneI" data-help="Zone industrielle : usines et emplois (3)">
+          <i class="ico" style="--i: 19"></i><span>Industrie</span><em>6 §</em>
+        </button>
+      </div>
+      <div class="flyout panel" data-flyout="services" hidden>
+        <h2>Services</h2>
+        <button
+          data-tool="powerLine"
+          data-help="Ligne électrique : relie la centrale aux zones (L)"
+        >
+          <i class="ico" style="--i: 20"></i><span>Ligne électrique</span><em>5 §/c</em>
+        </button>
+        <button
+          data-tool="coalPlant"
+          data-help="Centrale au charbon : 3×3 cases, 800 cases desservies, 250 §/mois (C)"
+        >
+          <i class="ico" style="--i: 21"></i><span>Centrale charbon</span><em>3 000 §</em>
+        </button>
+        <button data-tool="waterPipe" data-help="Canalisation : passe sous l'eau et les routes (T)">
+          <i class="ico" style="--i: 22"></i><span>Canalisation</span><em>6 §/c</em>
+        </button>
+        <button
+          data-tool="waterPump"
+          data-help="Pompe à eau : 2×2 cases au bord de l'eau, 500 cases, 100 §/mois (P)"
+        >
+          <i class="ico" style="--i: 7"></i><span>Pompe à eau</span><em>1 200 §</em>
+        </button>
+      </div>
     </div>
-    <div id="clock">
-      <span id="date">–</span>
-      <span id="speed">
-        <button data-speed="0" title="Pause (Espace)">❚❚</button>
-        <button data-speed="1" title="Vitesse ×1">▶</button>
-        <button data-speed="2" title="Vitesse ×2">▶▶</button>
-        <button data-speed="3" title="Vitesse ×3">▶▶▶</button>
-      </span>
-      <button id="budget-toggle" title="Finances (F)">Finances</button>
-      <button id="save" title="Enregistrer (Ctrl+S)">Enregistrer</button>
-      <button id="load" title="Reprendre la dernière sauvegarde">Charger</button>
-    </div>
-    <div id="budget" hidden>
+
+    <div id="budget" class="panel" hidden>
       <header>
-        <strong>Finances</strong>
-        <button id="budget-close" title="Fermer (F)">×</button>
+        <h2>Finances</h2>
+        <button id="budget-close" class="flat" title="Fermer (F)">×</button>
       </header>
       <h3>Impôts</h3>
       <div id="taxes"></div>
@@ -366,13 +162,15 @@
         </tfoot>
       </table>
     </div>
-    <div id="cost" hidden></div>
-    <div id="toast" hidden></div>
-    <div id="help">
-      Clic gauche + glisser : construire · Clic droit + glisser ou flèches/ZQSD : déplacer · Molette
-      : zoom · Ctrl+Z : annuler · E / O : vues électricité et eau · Espace : pause · F : finances ·
-      Ctrl+S : enregistrer
+
+    <!-- Bulle d'aide en bas : outil survolé, ou case sous la souris. -->
+    <div id="status" class="panel">
+      <span id="status-tile">Case <span id="tile">–</span></span>
+      <span id="status-help" hidden></span>
+      <span class="fps"><span id="fps">0</span> img/s</span>
     </div>
+    <div id="cost" class="panel" hidden></div>
+    <div id="toast" class="panel" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
