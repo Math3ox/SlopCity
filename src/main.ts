@@ -41,6 +41,7 @@ async function boot(): Promise<void> {
   const demandC = byId('demand-c');
   const demandI = byId('demand-i');
   const waterEl = byId('water');
+  const commuteEl = byId('commute');
   const showServices = (s: SimSnapshot) => {
     const fmt = (n: { capacity: number; demand: number }) =>
       n.capacity === 0 ? 'aucune' : `${n.demand}/${n.capacity}`;
@@ -60,6 +61,11 @@ async function boot(): Promise<void> {
       el.style.transform = v >= 0 ? 'none' : 'translateX(-100%)';
     }
     waterEl.classList.toggle('short', s.water.demand > s.water.capacity);
+    const t = s.traffic;
+    commuteEl.textContent = t.commuters
+      ? `${Math.round(t.averageMinutes)} min` + (t.stranded ? ` (${t.stranded} sans)` : '')
+      : '–';
+    commuteEl.classList.toggle('short', t.stranded > 0 || t.jammedTiles > 0);
   };
   const costEl = byId('cost');
   const toastEl = byId('toast');
@@ -81,18 +87,29 @@ async function boot(): Promise<void> {
     }
   }
   if (!loaded) await sim.newGame(seed);
-  const [terrain, roads, trees, zones, nets, structures, services, buildings, snapshot] =
-    await Promise.all([
-      sim.getTerrain(),
-      sim.getRoads(),
-      sim.getTrees(),
-      sim.getZones(),
-      sim.getNets(),
-      sim.getStructures(),
-      sim.getServices(),
-      sim.getBuildings(),
-      sim.getSnapshot(),
-    ]);
+  const [
+    terrain,
+    roads,
+    trees,
+    zones,
+    nets,
+    structures,
+    services,
+    buildings,
+    snapshot,
+    trafficLevels,
+  ] = await Promise.all([
+    sim.getTerrain(),
+    sim.getRoads(),
+    sim.getTrees(),
+    sim.getZones(),
+    sim.getNets(),
+    sim.getStructures(),
+    sim.getServices(),
+    sim.getBuildings(),
+    sim.getSnapshot(),
+    sim.getTrafficLevels(),
+  ]);
 
   const app = new Application();
   const dpr = window.devicePixelRatio || 1;
@@ -115,6 +132,7 @@ async function boot(): Promise<void> {
   const heights = new Heightmap(terrain, MAP_SIZE, seed);
   setGroundHeight((x, y) => heights.heightAt(x, y));
   const ground = new GroundRenderer(terrain, roads, zones, trees.slice(), heights, MAP_SIZE);
+  ground.setTrafficLevels(trafficLevels);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   const buildingLayer = new BuildingRenderer(
@@ -174,6 +192,8 @@ async function boot(): Promise<void> {
         ground.gridVisible = tool !== 'select';
       },
       setView(view) {
+        // Les vues électricité/eau et la vue trafic s'excluent.
+        if (view !== 'normal') ground.trafficView = false;
         viewButtons.forEach((b) => b.classList.toggle('active', b.dataset.view === view));
       },
     },
@@ -183,11 +203,22 @@ async function boot(): Promise<void> {
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
   );
   byId('undo').addEventListener('click', () => void tools.undo());
+  const toggleTraffic = () => {
+    const on = !ground.trafficView;
+    if (on && utilityLayer.currentView !== 'normal') tools.toggleView(utilityLayer.currentView);
+    ground.trafficView = on;
+    viewButtons.forEach((b) => b.classList.toggle('active', on && b.dataset.view === 'traffic'));
+  };
   viewButtons.forEach((b) =>
-    b.addEventListener('click', () =>
-      tools.toggleView(b.dataset.view === 'water' ? 'water' : 'power'),
-    ),
+    b.addEventListener('click', () => {
+      if (b.dataset.view === 'traffic') toggleTraffic();
+      else tools.toggleView(b.dataset.view === 'water' ? 'water' : 'power');
+    }),
   );
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'v') toggleTraffic();
+  });
   showServices(snapshot);
 
   const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
@@ -198,6 +229,7 @@ async function boot(): Promise<void> {
       clock.onTick(s);
       showServices(s);
       buildingLayer.applyChanges(s.buildingChanges);
+      if (s.trafficLevels) ground.setTrafficLevels(s.trafficLevels);
       treeLayer.applyChanges(s.treeChanges);
     }),
   );

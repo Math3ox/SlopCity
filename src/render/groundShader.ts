@@ -41,11 +41,12 @@ in float vH;
 in float vKind;
 
 uniform sampler2D uTiles;   // R terrain, G route (16 + connexions), B zone, A arbres
-uniform sampler2D uPreview; // R code de couleur de l'aperçu
+uniform sampler2D uPreview; // R code de couleur de l'aperçu, G niveau de trafic
 uniform float uLevel;       // palier de zoom (1 = taille réelle)
 uniform float uGrid;
 uniform float uTime;
 uniform float uMapTiles;
+uniform float uTraffic;     // 1 = vue trafic
 
 out vec4 finalColor;
 
@@ -61,6 +62,8 @@ const int WALK[4] = int[4](0x77726a, 0x868176, 0x959084, 0xa39d90);
 const int EARTH[4] = int[4](0x5b4330, 0x4e3928, 0x6a4f37, 0x45332a);
 const int LEAF[4] = int[4](0x1d3518, 0x2a4a1c, 0x36602a, 0x4a7a33);
 const int PREVIEW[8] = int[8](0, 0xffffff, 0x46c46a, 0xf5a524, 0xe5484d, 0x3fbf5f, 0x3d8bfd, 0xf0b429);
+// Vue trafic : vide, fluide, dense, chargé, saturé, bloqué.
+const int TRAFFIC[6] = int[6](0x5a5d63, 0x46c46a, 0xc8d04a, 0xf5a524, 0xe5484d, 0x9c1f2e);
 const int ZONE[4] = int[4](0, 0x3fbf5f, 0x3d8bfd, 0xf0b429);
 const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
                                   3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -239,6 +242,19 @@ void main() {
       col = mk == 1 ? C(0xd8d2b8) : mk == 2 ? C(0xcfcab9) : C(ASPHALT[rampIndex(4, rs, ip, f)]);
     } else if (band(c, mask, 6.0)) {
       col = C(WALK[rampIndex(4, rs, ip, f)]);
+    }
+  }
+
+  if (uTraffic > 0.5) {
+    // Tout est assombri et désaturé, sauf les routes colorées selon leur charge.
+    vec3 grey = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
+    col = mix(col, grey, 0.7) * 0.6;
+    if (road && band(c, mask, 4.6)) {
+      int lv = int(texelFetch(uPreview, tile, 0).g * 255.0 + 0.5);
+      int k = lv == 0 ? 0 : lv < 48 ? 1 : lv < 96 ? 2 : lv < 128 ? 3 : lv < 192 ? 4 : 5;
+      col = C(TRAFFIC[k]);
+      // Contour sombre d'un pixel au bord de la chaussée, comme le reste du style.
+      if (!band(c, mask, 3.6)) col *= 0.55;
     }
   }
 

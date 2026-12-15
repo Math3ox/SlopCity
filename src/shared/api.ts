@@ -2,6 +2,7 @@ import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
 import type { SaveData } from './save';
+import type { TrafficStats } from './traffic';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 
@@ -19,6 +20,9 @@ export interface SimSnapshot {
   jobs: number;
   /** Demande RCI entre -1 et 1. */
   demand: { r: number; c: number; i: number };
+  traffic: TrafficStats;
+  /** Niveau de trafic par case (0 à 255), présent quand un nouveau calcul vient d'aboutir. */
+  trafficLevels?: Uint8Array;
   /** Bâtiments qui ont poussé ou décliné pendant ce tick : [index, niveau…]. */
   buildingChanges: number[];
   /** Arbres abattus par la croissance : [index, 0…]. */
@@ -75,6 +79,8 @@ export interface SimApi {
   getStructures(): Uint8Array;
   /** Renvoie une copie des services reçus par tuile (bits Service). */
   getServices(): Uint8Array;
+  /** Renvoie une copie du niveau de trafic par case (0 à 255). */
+  getTrafficLevels(): Uint8Array;
   /** Renvoie une copie des niveaux de bâtiments des zones. */
   getBuildings(): Uint8Array;
   getSnapshot(): SimSnapshot;

@@ -132,3 +132,20 @@ describe('zones', () => {
     expect(r.cost).toBe(0);
   });
 });
+
+describe('trafic', () => {
+  it('envoie les niveaux de trafic quand un calcul se termine', () => {
+    const sim = flatSim();
+    sim.buildRoad({ x: 0, y: 5 }, { x: 15, y: 5 });
+    sim.zones[tileIndex(1, 4, 16)] = Zone.Residential;
+    sim.buildings[tileIndex(1, 4, 16)] = 2;
+    sim.zones[tileIndex(14, 6, 16)] = Zone.Industrial;
+    sim.buildings[tileIndex(14, 6, 16)] = 2;
+    const first = sim.step();
+    expect(first.trafficLevels).toBeInstanceOf(Uint8Array);
+    expect(first.traffic.commuters).toBeGreaterThan(0);
+    expect(first.trafficLevels?.[tileIndex(8, 5, 16)]).toBeGreaterThan(0);
+    // Le tick suivant n'a rien de neuf à envoyer.
+    expect(sim.step().trafficLevels).toBeUndefined();
+  });
+});

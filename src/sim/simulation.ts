@@ -21,6 +21,8 @@ import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { Budget } from './budget';
 import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
 import { createRng, generateTerrain, generateTrees } from './mapgen';
+import type { CommuteProvider } from '../shared/commute';
+import { Traffic } from './traffic';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -86,6 +88,10 @@ export class Simulation {
   funds = START_FUNDS;
   readonly budget = new Budget();
   private readonly history: HistoryEntry[] = [];
+  /** Circulation domicile-travail, recalculée par morceaux à chaque tick. */
+  readonly traffic: Traffic;
+  /** Dernière version du trafic envoyée à l'affichage. */
+  private sentTrafficVersion = 0;
 
   constructor(seed = 1, size = MAP_SIZE) {
     this.seed = seed;
@@ -99,6 +105,16 @@ export class Simulation {
     this.services = new Uint8Array(size * size);
     this.buildings = new Uint8Array(size * size);
     this.rng = createRng(seed * 7919 + 17);
+    this.traffic = new Traffic(this);
+  }
+
+  /** Source des trajets domicile-travail (par défaut : emploi libre le plus proche). */
+  get commuteProvider(): CommuteProvider {
+    return this.traffic.provider;
+  }
+
+  set commuteProvider(p: CommuteProvider) {
+    this.traffic.provider = p;
   }
 
   /** Recalcule l'électricité et l'eau de toute la carte. */
@@ -128,8 +144,14 @@ export class Simulation {
     );
     this.stats = cityStats(this.zones, this.buildings);
     this.demand = computeDemand(this.stats);
+    this.traffic.tick();
     if (isMonthStart(this.tickCount)) this.closeMonth();
-    return { ...this.snapshot(), ...growth };
+    const snap: SimSnapshot = { ...this.snapshot(), ...growth };
+    if (this.traffic.version !== this.sentTrafficVersion) {
+      this.sentTrafficVersion = this.traffic.version;
+      snap.trafficLevels = this.traffic.levels.slice();
+    }
+    return snap;
   }
 
   /** Fin du mois : on encaisse les impôts et on paie l'entretien. */
@@ -149,6 +171,7 @@ export class Simulation {
       population: this.stats.population,
       jobs: this.stats.commercialJobs + this.stats.industrialJobs,
       demand: this.demand,
+      traffic: this.traffic.stats,
       buildingChanges: [],
       treeChanges: [],
     };
@@ -186,6 +209,7 @@ export class Simulation {
     sim.updateServices();
     sim.stats = cityStats(sim.zones, sim.buildings);
     sim.demand = computeDemand(sim.stats);
+    sim.traffic.computeNow();
     return sim;
   }
 
