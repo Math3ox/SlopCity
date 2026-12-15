@@ -76,6 +76,9 @@ const api: SimApi = {
   getSnapshot() {
     return sim.snapshot();
   },
+  inspectTile(tile) {
+    return sim.inspectTile(tile.x, tile.y);
+  },
   buildRoad(from, to) {
     return sim.buildRoad(from, to);
   },

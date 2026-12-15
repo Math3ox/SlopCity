@@ -449,3 +449,107 @@ body.paused #date {
   padding-top: 0;
   opacity: 0.7;
 }
+
+/* ---------------------------------------------------------------- habitants */
+/* Planche des humeurs (src/assets/icones-habitants.png) : 0 content, 1 mitigé, 2 mécontent. */
+.ico.hab {
+  background-image: url('../assets/icones-habitants.png');
+  background-size: 96px 32px;
+}
+.ico.hab.small {
+  width: 16px;
+  height: 16px;
+  background-size: 48px 16px;
+  background-position: calc(var(--i) * -16px) 0;
+}
+#inspector {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  width: 440px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding: 6px 14px 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#inspector header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px 8px;
+  padding: 0 4px 0 10px;
+  background: var(--r);
+  color: #faecd2;
+}
+#inspector header.work-c {
+  background: var(--c);
+}
+#inspector header.work-i {
+  background: var(--i);
+}
+#inspector h2 {
+  margin: 0;
+  font: inherit;
+}
+#inspector header .flat {
+  height: 28px;
+  color: inherit;
+}
+#inspector h3 {
+  margin: 10px 0 4px;
+  font: inherit;
+  color: var(--red);
+}
+#inspector .facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+}
+#inspector .facts span:nth-child(even) {
+  text-align: right;
+}
+#inspector .meter {
+  display: inline-block;
+  vertical-align: middle;
+  width: 100px;
+  height: 10px;
+  border: var(--px) solid var(--ink);
+  background: var(--dark);
+}
+#inspector .meter i {
+  display: block;
+  height: 100%;
+  background: var(--r);
+}
+#inspector .meter.low i {
+  background: var(--red);
+}
+#inspector ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.household {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 0 8px;
+  align-items: start;
+  padding: 5px 0;
+  border-top: var(--px) solid var(--dark);
+}
+.household .ico {
+  margin-top: 2px;
+}
+.household q {
+  grid-column: 2 / 4;
+  font-style: normal;
+  opacity: 0.85;
+}
+.household .who {
+  font-weight: normal;
+}
+.household small {
+  font-size: inherit;
+  opacity: 0.7;
+}

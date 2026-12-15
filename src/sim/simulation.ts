@@ -1,4 +1,5 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
+import type { TileReport } from '../shared/population';
 import { isMonthStart } from '../shared/calendar';
 import { SAVE_VERSION, type SaveData } from '../shared/save';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
@@ -23,6 +24,7 @@ import { type CityStats, type Demand, cityStats, computeDemand, growthStep } fro
 import { createRng, generateTerrain, generateTrees } from './mapgen';
 import type { CommuteProvider } from '../shared/commute';
 import { FallbackCommutes, Traffic, commuteDemandPenalty } from './traffic';
+import { Population } from './population';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -87,6 +89,8 @@ export class Simulation {
   water: NetworkStats = { capacity: 0, demand: 0 };
   funds = START_FUNDS;
   readonly budget = new Budget();
+  /** Les habitants, par foyers (voir population.ts). */
+  readonly population: Population;
   private readonly history: HistoryEntry[] = [];
   /** Circulation domicile-travail, recalculée par morceaux à chaque tick. */
   readonly traffic: Traffic;
@@ -105,16 +109,32 @@ export class Simulation {
     this.services = new Uint8Array(size * size);
     this.buildings = new Uint8Array(size * size);
     this.rng = createRng(seed * 7919 + 17);
-    this.traffic = new Traffic(this);
+    this.population = new Population(size, seed);
+    this.traffic = new Traffic(this, this.population);
   }
 
-  /** Source des trajets domicile-travail (par défaut : emploi libre le plus proche). */
+  /** Source des trajets domicile-travail (par défaut : les foyers de la population). */
   get commuteProvider(): CommuteProvider {
     return this.traffic.provider;
   }
 
   set commuteProvider(p: CommuteProvider) {
     this.traffic.provider = p;
+  }
+
+  /**
+   * Statistiques de la ville : la demande résidentielle se calcule sur les
+   * logements construits, puis baisse si les habitants sont malheureux ;
+   * la population affichée et imposée est celle des foyers installés.
+   */
+  private updateStats(): void {
+    const built = cityStats(this.zones, this.buildings);
+    this.demand = computeDemand(built);
+    const mood = this.population.averageHappiness;
+    if (mood !== null && this.demand.r > 0) {
+      this.demand.r *= Math.min(1, Math.max(0.2, mood / 60));
+    }
+    this.stats = { ...built, population: this.population.people };
   }
 
   /** Recalcule l'électricité et l'eau de toute la carte. */
@@ -144,8 +164,8 @@ export class Simulation {
       this.rng,
       Math.ceil((this.size * this.size) / 16),
     );
-    this.stats = cityStats(this.zones, this.buildings);
-    this.demand = computeDemand(this.stats);
+    this.population.step(this, this.tickCount);
+    this.updateStats();
     this.traffic.tick();
     // Trajets impossibles ou trop longs : moins de monde veut s'installer. Avec la vraie
     // population, c'est la satisfaction des habitants qui s'en charge (pas de double peine).
@@ -180,15 +200,23 @@ export class Simulation {
       jobs: this.stats.commercialJobs + this.stats.industrialJobs,
       demand: this.demand,
       traffic: this.traffic.stats,
+      happiness: this.population.averageHappiness,
+      unemployed: this.population.unemployed,
       buildingChanges: [],
       treeChanges: [],
     };
+  }
+
+  /** Fiche d'une tuile pour l'outil de sélection. */
+  inspectTile(x: number, y: number): TileReport | null {
+    return this.population.inspect(this, x, y, this.tickCount);
   }
 
   /** Exporte la partie (copie des grilles). */
   toSave(): SaveData {
     const layers: Record<string, Uint8Array> = {};
     for (const name of SAVED_LAYERS) layers[name] = this[name].slice();
+    layers.households = this.population.toBytes();
     return {
       version: SAVE_VERSION,
       seed: this.seed,
@@ -215,8 +243,9 @@ export class Simulation {
     }
     // Les services se déduisent des réseaux : inutile de les sauvegarder.
     sim.updateServices();
-    sim.stats = cityStats(sim.zones, sim.buildings);
-    sim.demand = computeDemand(sim.stats);
+    const households = data.layers.households;
+    if (households) sim.population.loadBytes(households);
+    sim.updateStats();
     sim.traffic.computeNow();
     return sim;
   }
@@ -366,6 +395,7 @@ export class Simulation {
     }
     this.funds += entry.cost;
     this.updateServices();
+    this.population.markRoadsDirty();
     return this.result(-entry.cost, changes);
   }
 
@@ -403,6 +433,7 @@ export class Simulation {
     this.history.push({ previous: edits.previous, cost });
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
     this.updateServices();
+    this.population.markRoadsDirty();
     return this.result(cost, edits.changes);
   }
 

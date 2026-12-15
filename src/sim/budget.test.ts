@@ -48,9 +48,13 @@ describe('budget', () => {
 
   it('encaisse les impôts de la population en fin de mois', () => {
     const sim = flatSim();
-    // Quelques maisons déjà construites, sans routes ni services.
+    // Quelques maisons déjà construites et habitées.
     sim.zone({ x: 0, y: 0 }, { x: 3, y: 0 }, Zone.Residential);
-    for (let x = 0; x < 4; x++) sim.buildings[tileIndex(x, 0, 16)] = 1;
+    for (let x = 0; x < 4; x++) {
+      sim.buildings[tileIndex(x, 0, 16)] = 1;
+      // Un foyer de 4 personnes déjà installé dans chaque maison.
+      sim.population.add(tileIndex(x, 0, 16), 4, 0);
+    }
     const funds = sim.funds;
     sim.step();
     const perMonth = sim.budget.report(sim).net;

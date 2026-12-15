@@ -12,6 +12,7 @@ import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRendere
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
+import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
 import { takeLoadRequest } from './ui/saves';
@@ -43,6 +44,8 @@ async function boot(): Promise<void> {
   const demandI = byId('demand-i');
   const waterEl = byId('water');
   const commuteEl = byId('commute');
+  const happinessEl = byId('happiness');
+  const moodEl = byId('mood-icon');
   const showServices = (s: SimSnapshot) => {
     const fmt = (n: { capacity: number; demand: number }) =>
       n.capacity === 0 ? 'aucune' : `${n.demand}/${n.capacity}`;
@@ -51,6 +54,12 @@ async function boot(): Promise<void> {
     powerEl.classList.toggle('short', s.power.demand > s.power.capacity);
     popEl.textContent = s.population.toLocaleString('fr-FR');
     jobsEl.textContent = s.jobs.toLocaleString('fr-FR');
+    happinessEl.textContent = s.happiness === null ? '–' : `${s.happiness} %`;
+    moodEl.style.setProperty('--i', String(moodIcon(s.happiness)));
+    happinessEl.parentElement?.setAttribute(
+      'title',
+      `Bonheur moyen des habitants${s.unemployed ? ` · ${s.unemployed.toLocaleString('fr-FR')} sans emploi` : ''}`,
+    );
     for (const [key, el] of [
       ['r', demandR],
       ['c', demandC],
@@ -228,6 +237,18 @@ async function boot(): Promise<void> {
   });
   showServices(snapshot);
 
+  // Outil Sélection : un clic sur un bâtiment ouvre sa fiche (habitants, avis, employés).
+  const inspector = new Inspector(sim);
+  app.canvas.addEventListener('click', () => {
+    if (tools.tool !== 'select') return;
+    const t = tools.hovered();
+    if (t) void inspector.open(t);
+    else inspector.close();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && inspector.isOpen) inspector.close();
+  });
+
   const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
   clock.onTick(snapshot);
   if (loadMessage) toast(loadMessage);
@@ -294,6 +315,7 @@ async function boot(): Promise<void> {
       tools,
       sim,
       clock,
+      inspector,
     },
   });
 }
