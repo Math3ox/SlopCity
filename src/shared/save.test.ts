@@ -29,6 +29,8 @@ describe('sauvegarde', () => {
     expect(copy.trees).toEqual(sim.trees);
     expect(copy.nets).toEqual(sim.nets);
     expect(copy.structures).toEqual(sim.structures);
+    expect(copy.buildings).toEqual(sim.buildings);
+    expect(copy.stats).toEqual(sim.stats);
     // Les services sont recalculés au chargement.
     expect(copy.services).toEqual(sim.services);
     expect((copy.services[tileIndex(10, 11, 32)] ?? 0) & Service.Power).toBeTruthy();

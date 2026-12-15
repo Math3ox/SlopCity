@@ -19,7 +19,8 @@ import {
 } from '../shared/utilities';
 import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { Budget } from './budget';
-import { generateTerrain, generateTrees } from './mapgen';
+import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
+import { createRng, generateTerrain, generateTrees } from './mapgen';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -29,17 +30,25 @@ const HISTORY_LIMIT = 50;
 const BULLDOZE_NET_COST = 1;
 
 /** Calques modifiables par le joueur. */
-type Layer = 'roads' | 'trees' | 'zones' | 'nets' | 'structures';
-const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones', 'nets', 'structures'];
+type Layer = 'roads' | 'trees' | 'zones' | 'nets' | 'structures' | 'buildings';
+const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones', 'nets', 'structures', 'buildings'];
 
 /** Grilles écrites dans les sauvegardes. Ajouter ici chaque nouveau calque. */
-const SAVED_LAYERS = ['terrain', 'roads', 'trees', 'zones', 'nets', 'structures'] as const;
+const SAVED_LAYERS = [
+  'terrain',
+  'roads',
+  'trees',
+  'zones',
+  'nets',
+  'structures',
+  'buildings',
+] as const;
 
 /** Modifications par calque, à plat : [index, valeur, index, valeur…]. */
 type Changes = Record<Layer, number[]>;
 
 function emptyChanges(): Changes {
-  return { roads: [], trees: [], zones: [], nets: [], structures: [] };
+  return { roads: [], trees: [], zones: [], nets: [], structures: [], buildings: [] };
 }
 
 interface HistoryEntry {
@@ -67,6 +76,11 @@ export class Simulation {
   readonly structures: Uint8Array;
   /** Services reçus par chaque tuile (bits Service), recalculés après chaque action. */
   services: Uint8Array;
+  /** Niveau du bâtiment poussé sur chaque tuile zonée (0 = terrain vide). */
+  readonly buildings: Uint8Array;
+  stats: CityStats = { population: 0, commercialJobs: 0, industrialJobs: 0 };
+  demand: Demand = computeDemand(this.stats);
+  private readonly rng: () => number;
   power: NetworkStats = { capacity: 0, demand: 0 };
   water: NetworkStats = { capacity: 0, demand: 0 };
   funds = START_FUNDS;
@@ -83,6 +97,8 @@ export class Simulation {
     this.nets = new Uint8Array(size * size);
     this.structures = new Uint8Array(size * size);
     this.services = new Uint8Array(size * size);
+    this.buildings = new Uint8Array(size * size);
+    this.rng = createRng(seed * 7919 + 17);
   }
 
   /** Recalcule l'électricité et l'eau de toute la carte. */
@@ -96,8 +112,24 @@ export class Simulation {
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
   step(): SimSnapshot {
     this.tickCount += 1;
+    // Chaque tick examine environ 1/16 de la carte : une zone pousse en quelques secondes.
+    const growth = growthStep(
+      {
+        size: this.size,
+        zones: this.zones,
+        roads: this.roads,
+        services: this.services,
+        buildings: this.buildings,
+        trees: this.trees,
+      },
+      this.demand,
+      this.rng,
+      Math.ceil((this.size * this.size) / 16),
+    );
+    this.stats = cityStats(this.zones, this.buildings);
+    this.demand = computeDemand(this.stats);
     if (isMonthStart(this.tickCount)) this.closeMonth();
-    return this.snapshot();
+    return { ...this.snapshot(), ...growth };
   }
 
   /** Fin du mois : on encaisse les impôts et on paie l'entretien. */
@@ -114,6 +146,11 @@ export class Simulation {
       lastMonthNet: this.budget.lastReport?.net ?? null,
       power: this.power,
       water: this.water,
+      population: this.stats.population,
+      jobs: this.stats.commercialJobs + this.stats.industrialJobs,
+      demand: this.demand,
+      buildingChanges: [],
+      treeChanges: [],
     };
   }
 
@@ -147,6 +184,8 @@ export class Simulation {
     }
     // Les services se déduisent des réseaux : inutile de les sauvegarder.
     sim.updateServices();
+    sim.stats = cityStats(sim.zones, sim.buildings);
+    sim.demand = computeDemand(sim.stats);
     return sim;
   }
 
@@ -312,6 +351,15 @@ export class Simulation {
         previous[layer].push(i, old);
         grid[i] = value;
         changes[layer].push(i, value);
+        // Changer ou effacer la zone rase le bâtiment qui y avait poussé.
+        if (layer === 'zones') {
+          const b = this.buildings[i] ?? 0;
+          if (b) {
+            previous.buildings.push(i, b);
+            this.buildings[i] = 0;
+            changes.buildings.push(i, 0);
+          }
+        }
       },
     };
   }
@@ -336,6 +384,7 @@ export class Simulation {
       zoneChanges: changes.zones,
       netChanges: changes.nets,
       structureChanges: changes.structures,
+      buildingChanges: changes.buildings,
       services: this.services,
     };
   }
@@ -351,6 +400,7 @@ export class Simulation {
       zoneChanges: [],
       netChanges: [],
       structureChanges: [],
+      buildingChanges: [],
     };
   }
 }

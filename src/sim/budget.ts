@@ -30,22 +30,25 @@ export const ROAD_UPKEEP = 0.5;
 export const NET_UPKEEP = 0.2;
 
 /**
- * Valeur imposable d'une tuile de zone, en § par mois.
- * Provisoire : tant que les bâtiments ne poussent pas, on taxe les tuiles
- * zonées. L'étape « croissance » remplacera `taxBase` par la population
- * et les emplois réels.
+ * Valeur imposable mensuelle d'un habitant (zone R) ou d'un emploi (zones C et I), en §.
+ * L'impôt du mois vaut assiette × taux : 1 000 habitants à 9 % rapportent 900 § par mois.
  */
-export const TAX_BASE_PER_TILE: Record<TaxedZone, number> = {
-  [Zone.Residential]: 20,
-  [Zone.Commercial]: 30,
-  [Zone.Industrial]: 25,
+export const TAX_BASE_PER_PERSON: Record<TaxedZone, number> = {
+  [Zone.Residential]: 10,
+  [Zone.Commercial]: 12,
+  [Zone.Industrial]: 12,
 };
 
-/** Assiette fiscale par défaut : nombre de tuiles zonées × valeur par tuile. */
-export function zonedTilesTaxBase(sim: Simulation, zone: TaxedZone): number {
-  let n = 0;
-  for (let i = 0; i < sim.zones.length; i++) if (sim.zones[i] === zone) n++;
-  return n * TAX_BASE_PER_TILE[zone];
+/** Assiette fiscale : habitants pour le résidentiel, emplois pour le commerce et l'industrie. */
+export function populationTaxBase(sim: Simulation, zone: TaxedZone): number {
+  const s = sim.stats;
+  const people =
+    zone === Zone.Residential
+      ? s.population
+      : zone === Zone.Commercial
+        ? s.commercialJobs
+        : s.industrialJobs;
+  return people * TAX_BASE_PER_PERSON[zone];
 }
 
 function countNonZero(grid: Uint8Array): number {
@@ -104,7 +107,7 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
 export class Budget {
   taxRates: TaxRates = defaultTaxRates();
   /** Assiette fiscale mensuelle d'un type de zone, avant application du taux. */
-  taxBase: (sim: Simulation, zone: TaxedZone) => number = zonedTilesTaxBase;
+  taxBase: (sim: Simulation, zone: TaxedZone) => number = populationTaxBase;
   private readonly incomes: BudgetItem[] = [];
   private readonly expenses: BudgetItem[] = [...DEFAULT_EXPENSES];
   /** Bilan du dernier mois écoulé, pour l'afficher. */

@@ -21,6 +21,7 @@
         background: rgba(0, 0, 0, 0.45);
         border-radius: 6px;
         font-variant-numeric: tabular-nums;
+        padding-bottom: 22px;
       }
       #hud,
       #help {
@@ -243,6 +244,44 @@
         pointer-events: none;
         z-index: 2;
       }
+      /* Jauges de demande RCI : axe au milieu, barre vers le haut ou le bas. */
+      #demand {
+        display: flex;
+        gap: 10px;
+        margin-top: 4px;
+      }
+      #demand .bar {
+        position: relative;
+        width: 14px;
+        height: 44px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 2px;
+      }
+      #demand .bar i {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 0;
+      }
+      #demand .bar b {
+        position: absolute;
+        bottom: -16px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 11px;
+        font-weight: normal;
+      }
+      #demand-r {
+        background: #3fbf5f;
+      }
+      #demand-c {
+        background: #3d8bfd;
+      }
+      #demand-i {
+        background: #f0b429;
+      }
       #hud .short {
         color: #ff8a8d;
       }
@@ -269,6 +308,12 @@
       <div>Caisse <span id="funds">–</span> <span id="month-net"></span></div>
       <div>Électricité <span id="power">–</span></div>
       <div>Eau <span id="water">–</span></div>
+      <div>Habitants <span id="population">0</span> · Emplois <span id="jobs">0</span></div>
+      <div id="demand" title="Demande résidentielle, commerciale et industrielle">
+        <span class="bar"><i id="demand-r"></i><b>R</b></span>
+        <span class="bar"><i id="demand-c"></i><b>C</b></span>
+        <span class="bar"><i id="demand-i"></i><b>I</b></span>
+      </div>
     </div>
     <div id="tools">
       <button data-tool="select" class="active" title="Sélection (Échap)">Sélection</button>

@@ -3,7 +3,7 @@ import { MAX_TAX_RATE } from '../shared/budget';
 import { Terrain, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import { Net, STRUCTURES, Structure } from '../shared/utilities';
-import { NET_UPKEEP, ROAD_UPKEEP, TAX_BASE_PER_TILE } from './budget';
+import { NET_UPKEEP, ROAD_UPKEEP, TAX_BASE_PER_PERSON } from './budget';
 import { START_FUNDS, Simulation } from './simulation';
 
 function flatSim(size = 16): Simulation {
@@ -28,28 +28,44 @@ describe('budget', () => {
     expect(sim.snapshot().lastMonthNet).toBeNull();
   });
 
-  it('encaisse les impôts de chaque type de zone en fin de mois', () => {
+  it('ne taxe pas des zones vides', () => {
     const sim = flatSim();
     sim.zone({ x: 0, y: 0 }, { x: 9, y: 0 }, Zone.Residential);
-    sim.zone({ x: 0, y: 1 }, { x: 9, y: 1 }, Zone.Industrial);
-    const funds = sim.funds;
-    runFirstMonth(sim);
-    const expected =
-      Math.round((10 * TAX_BASE_PER_TILE[Zone.Residential] * 9) / 100) +
-      Math.round((10 * TAX_BASE_PER_TILE[Zone.Industrial] * 9) / 100);
-    expect(sim.funds - funds).toBe(expected);
-    expect(sim.snapshot().lastMonthNet).toBe(expected);
+    expect(sim.budget.report(sim).net).toBe(0);
   });
 
-  it('applique le taux choisi et le borne entre 0 et 20 %', () => {
+  it('taxe les habitants et les emplois selon le taux de chaque zone', () => {
     const sim = flatSim();
-    sim.zone({ x: 0, y: 0 }, { x: 9, y: 0 }, Zone.Commercial);
+    sim.stats = { population: 1000, commercialJobs: 100, industrialJobs: 200 };
+    sim.budget.setTaxRate(Zone.Industrial, 5);
+    const income = sim.budget.report(sim).income.map((l) => l.amount);
+    expect(income).toEqual([
+      Math.round((1000 * TAX_BASE_PER_PERSON[Zone.Residential] * 9) / 100),
+      Math.round((100 * TAX_BASE_PER_PERSON[Zone.Commercial] * 9) / 100),
+      Math.round((200 * TAX_BASE_PER_PERSON[Zone.Industrial] * 5) / 100),
+    ]);
+  });
+
+  it('encaisse les impôts de la population en fin de mois', () => {
+    const sim = flatSim();
+    // Quelques maisons déjà construites, sans routes ni services.
+    sim.zone({ x: 0, y: 0 }, { x: 3, y: 0 }, Zone.Residential);
+    for (let x = 0; x < 4; x++) sim.buildings[tileIndex(x, 0, 16)] = 1;
+    const funds = sim.funds;
+    sim.step();
+    const perMonth = sim.budget.report(sim).net;
+    expect(perMonth).toBeGreaterThan(0);
+    for (let d = 1; d < 31; d++) sim.step();
+    expect(sim.snapshot().lastMonthNet).not.toBeNull();
+    expect(sim.funds).not.toBe(funds);
+  });
+
+  it('borne le taux entre 0 et 20 %', () => {
+    const sim = flatSim();
     sim.budget.setTaxRate(Zone.Commercial, 50);
     expect(sim.budget.taxRates[Zone.Commercial]).toBe(MAX_TAX_RATE);
-    sim.budget.setTaxRate(Zone.Commercial, 0);
-    const funds = sim.funds;
-    runFirstMonth(sim);
-    expect(sim.funds).toBe(funds);
+    sim.budget.setTaxRate(Zone.Commercial, -3);
+    expect(sim.budget.taxRates[Zone.Commercial]).toBe(0);
   });
 
   it('paie l’entretien des routes', () => {

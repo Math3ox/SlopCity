@@ -8,6 +8,7 @@ import { MapRenderer } from './render/MapRenderer';
 import { RoadRenderer } from './render/RoadRenderer';
 import { buildTerrainTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
+import { BuildingRenderer } from './render/BuildingRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { ZoneRenderer } from './render/ZoneRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
@@ -33,6 +34,11 @@ async function boot(): Promise<void> {
   const tileEl = byId('tile');
   const fundsEl = byId('funds');
   const powerEl = byId('power');
+  const popEl = byId('population');
+  const jobsEl = byId('jobs');
+  const demandR = byId('demand-r');
+  const demandC = byId('demand-c');
+  const demandI = byId('demand-i');
   const waterEl = byId('water');
   const showServices = (s: SimSnapshot) => {
     const fmt = (n: { capacity: number; demand: number }) =>
@@ -40,6 +46,18 @@ async function boot(): Promise<void> {
     powerEl.textContent = fmt(s.power);
     waterEl.textContent = fmt(s.water);
     powerEl.classList.toggle('short', s.power.demand > s.power.capacity);
+    popEl.textContent = s.population.toLocaleString('fr-FR');
+    jobsEl.textContent = s.jobs.toLocaleString('fr-FR');
+    for (const [key, el] of [
+      ['r', demandR],
+      ['c', demandC],
+      ['i', demandI],
+    ] as const) {
+      const v = s.demand[key];
+      // Barre vers le haut si la demande est positive, vers le bas sinon.
+      el.style.height = `${Math.round(Math.abs(v) * 20)}px`;
+      el.style.transform = v >= 0 ? 'translateY(-100%)' : 'none';
+    }
     waterEl.classList.toggle('short', s.water.demand > s.water.capacity);
   };
   const costEl = byId('cost');
@@ -62,16 +80,18 @@ async function boot(): Promise<void> {
     }
   }
   if (!loaded) await sim.newGame(seed);
-  const [terrain, roads, trees, zones, nets, structures, services, snapshot] = await Promise.all([
-    sim.getTerrain(),
-    sim.getRoads(),
-    sim.getTrees(),
-    sim.getZones(),
-    sim.getNets(),
-    sim.getStructures(),
-    sim.getServices(),
-    sim.getSnapshot(),
-  ]);
+  const [terrain, roads, trees, zones, nets, structures, services, buildings, snapshot] =
+    await Promise.all([
+      sim.getTerrain(),
+      sim.getRoads(),
+      sim.getTrees(),
+      sim.getZones(),
+      sim.getNets(),
+      sim.getStructures(),
+      sim.getServices(),
+      sim.getBuildings(),
+      sim.getSnapshot(),
+    ]);
 
   const app = new Application();
   await app.init({
@@ -92,6 +112,7 @@ async function boot(): Promise<void> {
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, textures);
   const zoneLayer = new ZoneRenderer(zones, MAP_SIZE);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
+  const buildingLayer = new BuildingRenderer(buildings, zones, MAP_SIZE);
   const preview = new Graphics();
   world.addChild(
     map.container,
@@ -100,6 +121,7 @@ async function boot(): Promise<void> {
     map.grid,
     preview,
     treeLayer.container,
+    buildingLayer.container,
     utilityLayer.container,
   );
 
@@ -131,6 +153,7 @@ async function boot(): Promise<void> {
     treeLayer,
     zoneLayer,
     utilityLayer,
+    buildingLayer,
     {
       costLabel: costEl,
       toast,
@@ -166,6 +189,8 @@ async function boot(): Promise<void> {
     Comlink.proxy((s) => {
       clock.onTick(s);
       showServices(s);
+      buildingLayer.applyChanges(s.buildingChanges);
+      treeLayer.applyChanges(s.treeChanges);
     }),
   );
 
@@ -181,6 +206,7 @@ async function boot(): Promise<void> {
     treeLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     zoneLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     utilityLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
+    buildingLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     treeLayer.setZoom(camera.zoom);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {
