@@ -1,42 +1,54 @@
-import { Container, Graphics, type Rectangle } from 'pixi.js';
+import { Assets, Container, Rectangle, Sprite, Texture, type Rectangle as Rect } from 'pixi.js';
+import atlasUrl from '../assets/batiments.png';
 import { tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import { CHUNK_SIZE } from './GroundRenderer';
-import { LEGACY_SCALE, groundToWorld } from './iso';
+import type { Heightmap } from './heightmap';
+import { TILE_M, tileToWorld } from './iso';
 
-interface Palette {
-  top: number;
-  left: number;
-  right: number;
+/**
+ * Planche générée par tools/art/batiments.py : 9 colonnes (R, C, I × niveaux 1 à 3)
+ * et 3 lignes de variantes. Le coin nord de la case de jeu est en (ORIGIN_X, ORIGIN_Y) dans chaque case.
+ */
+const CELL_W = 160;
+const CELL_H = 280;
+const ORIGIN_X = 80;
+const ORIGIN_Y = 212;
+const VARIANTS = 3;
+const ZONE_COLUMN: Partial<Record<number, number>> = {
+  [Zone.Residential]: 0,
+  [Zone.Commercial]: 3,
+  [Zone.Industrial]: 6,
+};
+
+/** Textures des bâtiments : [zone][niveau - 1][variante]. */
+export type BuildingTextures = Partial<Record<number, Texture[][]>>;
+
+/** Charge la planche des bâtiments (pixels nets au zoom 1 et plus, lissés en dézoomant). */
+export async function loadBuildingTextures(): Promise<BuildingTextures> {
+  const atlas = await Assets.load<Texture>(atlasUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  const out: BuildingTextures = {};
+  for (const [zone, col] of Object.entries(ZONE_COLUMN)) {
+    if (col === undefined) continue;
+    out[Number(zone)] = [0, 1, 2].map((level) =>
+      Array.from(
+        { length: VARIANTS },
+        (_, v) =>
+          new Texture({
+            source,
+            frame: new Rectangle((col + level) * CELL_W, v * CELL_H, CELL_W, CELL_H),
+          }),
+      ),
+    );
+  }
+  return out;
 }
-
-/** Hauteur en pixels selon le type de zone et le niveau. */
-const HEIGHTS: Record<number, readonly number[]> = {
-  [Zone.Residential]: [0, 12, 26, 58],
-  [Zone.Commercial]: [0, 14, 34, 72],
-  [Zone.Industrial]: [0, 12, 20, 28],
-};
-
-/** Quelques teintes par type de zone, choisies selon la tuile pour varier les façades. */
-const PALETTES: Record<number, readonly Palette[]> = {
-  [Zone.Residential]: [
-    { top: 0xa2452b, left: 0xd9c49a, right: 0xb39f78 },
-    { top: 0x8e3a23, left: 0x9b4a32, right: 0x74331f },
-    { top: 0x7d7b76, left: 0xc9b39f, right: 0xa38f7c },
-  ],
-  [Zone.Commercial]: [
-    { top: 0x7d7b76, left: 0xa7a9a6, right: 0x868884 },
-    { top: 0x716f6a, left: 0x8fa6c0, right: 0x6d849c },
-    { top: 0x7d7b76, left: 0xb6b0a0, right: 0x948e7f },
-  ],
-  [Zone.Industrial]: [
-    { top: 0x5f6266, left: 0x9a8f7a, right: 0x786e5c },
-    { top: 0x6b6e72, left: 0x8a8d90, right: 0x6b6e71 },
-  ],
-};
-
-const WINDOW = 0x2f4058;
-const WINDOW_LIT = 0xe5c46a;
 
 /** Petit hachage stable pour varier les bâtiments d'une tuile à l'autre. */
 function hash(x: number, y: number): number {
@@ -45,76 +57,35 @@ function hash(x: number, y: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** Bloc isométrique sur une partie de la tuile (inset en fraction de tuile), haut de h pixels. */
-function box(g: Graphics, x: number, y: number, inset: number, h: number, p: Palette): void {
-  const t = groundToWorld(x + inset, y + inset);
-  const r = groundToWorld(x + 1 - inset, y + inset);
-  const b = groundToWorld(x + 1 - inset, y + 1 - inset);
-  const l = groundToWorld(x + inset, y + 1 - inset);
-  g.poly([l.x, l.y, b.x, b.y, b.x, b.y - h, l.x, l.y - h]).fill(p.left);
-  g.poly([b.x, b.y, r.x, r.y, r.x, r.y - h, b.x, b.y - h]).fill(p.right);
-  g.poly([t.x, t.y - h, r.x, r.y - h, b.x, b.y - h, l.x, l.y - h]).fill(p.top);
-  // Rangées de fenêtres sur les deux façades, une tous les 8 pixels de hauteur.
-  if (h < 10) return;
-  const seed = hash(x, y);
-  for (let row = 6; row < h - 3; row += 8) {
-    for (const [a, c] of [
-      [l, b],
-      [b, r],
-    ] as const) {
-      for (let k = 1; k <= 3; k++) {
-        const f = k / 4;
-        const wx = a.x + (c.x - a.x) * f;
-        const wy = a.y + (c.y - a.y) * f - row;
-        const lit = (seed >>> (row + k)) % 7 === 0;
-        g.rect(wx - 1.5, wy - 4, 3, 4).fill(lit ? WINDOW_LIT : WINDOW);
-      }
-    }
-  }
-}
-
-/** Dessine le bâtiment qui a poussé sur la tuile. */
-function drawBuilding(g: Graphics, x: number, y: number, zone: number, level: number): void {
-  const palettes = PALETTES[zone];
-  const h = (HEIGHTS[zone]?.[level] ?? 0) * LEGACY_SCALE;
-  if (!palettes || !h) return;
-  const p = palettes[hash(x, y) % palettes.length] ?? palettes[0];
-  if (!p) return;
-  const inset = level === 3 ? 0.08 : 0.16;
-  box(g, x, y, inset, h, p);
-  if (zone === Zone.Industrial) {
-    // Cheminée d'usine.
-    box(g, x + 0.55, y + 0.15, 0.08, h + 18 * LEGACY_SCALE, {
-      top: 0x2b2b2b,
-      left: 0x8a4a35,
-      right: 0x6a3828,
-    });
-  } else if (zone === Zone.Residential && level === 1) {
-    // Petite maison : toit en pente simplifié.
-    const t = groundToWorld(x + 0.5, y + 0.16);
-    const r = groundToWorld(x + 0.84, y + 0.5);
-    const l = groundToWorld(x + 0.16, y + 0.84);
-    g.poly([l.x, l.y - h, t.x, t.y - h - 8 * LEGACY_SCALE, r.x, r.y - h]).fill(p.top);
-  }
-}
-
-/** Calque des bâtiments des zones, découpé en blocs et dessiné du fond vers l'avant. */
+/**
+ * Calque des bâtiments des zones : un sprite pixel art par tuile construite, posé sur le relief
+ * au pixel entier près, trié de l'arrière vers l'avant. Seuls les blocs modifiés sont reconstruits.
+ */
 export class BuildingRenderer {
   readonly container = new Container();
-  private readonly chunks: Graphics[] = [];
+  private readonly chunks: Container[] = [];
   private readonly perSide: number;
 
   constructor(
     readonly buildings: Uint8Array,
     private readonly zones: Uint8Array,
     private readonly size: number,
+    private readonly textures: BuildingTextures,
+    private readonly heights: Heightmap,
   ) {
     this.perSide = Math.ceil(size / CHUNK_SIZE);
+    const order: number[] = [];
     for (let i = 0; i < this.perSide * this.perSide; i++) {
-      const g = new Graphics();
-      this.chunks.push(g);
-      this.container.addChild(g);
-      this.redrawChunk(i % this.perSide, Math.floor(i / this.perSide));
+      order.push(i);
+      this.chunks.push(new Container({ isRenderGroup: true }));
+    }
+    // Blocs empilés dans l'ordre isométrique : un bloc avant passe devant un bloc arrière.
+    const diag = (i: number) => (i % this.perSide) + Math.floor(i / this.perSide);
+    order.sort((a, b) => diag(a) - diag(b));
+    for (const i of order) {
+      const c = this.chunks[i];
+      if (c) this.container.addChild(c);
+      this.rebuild(i);
     }
   }
 
@@ -127,28 +98,45 @@ export class BuildingRenderer {
       const y = Math.floor(i / this.size);
       dirty.add(Math.floor(y / CHUNK_SIZE) * this.perSide + Math.floor(x / CHUNK_SIZE));
     }
-    for (const c of dirty) this.redrawChunk(c % this.perSide, Math.floor(c / this.perSide));
+    for (const c of dirty) this.rebuild(c);
   }
 
-  private redrawChunk(cx: number, cy: number): void {
-    const g = this.chunks[cy * this.perSide + cx];
-    if (!g) return;
-    g.clear();
+  /** Texture du bâtiment de la tuile, ou rien si elle est vide. */
+  private textureAt(x: number, y: number, i: number): Texture | undefined {
+    const level = this.buildings[i] ?? 0;
+    if (!level) return undefined;
+    const variants = this.textures[this.zones[i] ?? 0]?.[level - 1];
+    return variants?.[hash(x, y) % variants.length];
+  }
+
+  private rebuild(index: number): void {
+    const chunk = this.chunks[index];
+    if (!chunk) return;
+    for (const child of chunk.removeChildren()) child.destroy();
+    const cx = index % this.perSide;
+    const cy = Math.floor(index / this.perSide);
     const x0 = cx * CHUNK_SIZE;
     const y0 = cy * CHUNK_SIZE;
     const x1 = Math.min(this.size, x0 + CHUNK_SIZE);
     const y1 = Math.min(this.size, y0 + CHUNK_SIZE);
+    // Parcours par diagonales (x + y croissant) : l'arrière d'abord.
     for (let s = x0 + y0; s <= x1 + y1 - 2; s++) {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
         const y = s - x;
-        const i = tileIndex(x, y, this.size);
-        const level = this.buildings[i] ?? 0;
-        if (level) drawBuilding(g, x, y, this.zones[i] ?? 0, level);
+        const tex = this.textureAt(x, y, tileIndex(x, y, this.size));
+        if (!tex) continue;
+        // Le lot est posé à plat à l'altitude du centre de la tuile.
+        const z = Math.max(0, this.heights.heightAt((x + 0.5) * TILE_M, (y + 0.5) * TILE_M));
+        const p = tileToWorld(x, y, z);
+        const sprite = new Sprite(tex);
+        sprite.anchor.set(ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
+        sprite.position.set(Math.round(p.x), Math.round(p.y));
+        chunk.addChild(sprite);
       }
     }
   }
 
-  cull(view: Rectangle, isVisible: (index: number, view: Rectangle) => boolean): void {
-    this.chunks.forEach((g, i) => (g.visible = isVisible(i, view)));
+  cull(view: Rect, isVisible: (index: number, view: Rect) => boolean): void {
+    this.chunks.forEach((c, i) => (c.visible = isVisible(i, view)));
   }
 }
