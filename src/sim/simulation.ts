@@ -1,4 +1,5 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
+import type { TileReport } from '../shared/population';
 import { isMonthStart } from '../shared/calendar';
 import { SAVE_VERSION, type SaveData } from '../shared/save';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
@@ -21,6 +22,7 @@ import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { Budget } from './budget';
 import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
 import { createRng, generateTerrain, generateTrees } from './mapgen';
+import { Population } from './population';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -85,6 +87,8 @@ export class Simulation {
   water: NetworkStats = { capacity: 0, demand: 0 };
   funds = START_FUNDS;
   readonly budget = new Budget();
+  /** Les habitants, par foyers (voir population.ts). */
+  readonly population: Population;
   private readonly history: HistoryEntry[] = [];
 
   constructor(seed = 1, size = MAP_SIZE) {
@@ -99,6 +103,22 @@ export class Simulation {
     this.services = new Uint8Array(size * size);
     this.buildings = new Uint8Array(size * size);
     this.rng = createRng(seed * 7919 + 17);
+    this.population = new Population(size, seed);
+  }
+
+  /**
+   * Statistiques de la ville : la demande résidentielle se calcule sur les
+   * logements construits, puis baisse si les habitants sont malheureux ;
+   * la population affichée et imposée est celle des foyers installés.
+   */
+  private updateStats(): void {
+    const built = cityStats(this.zones, this.buildings);
+    this.demand = computeDemand(built);
+    const mood = this.population.averageHappiness;
+    if (mood !== null && this.demand.r > 0) {
+      this.demand.r *= Math.min(1, Math.max(0.2, mood / 60));
+    }
+    this.stats = { ...built, population: this.population.people };
   }
 
   /** Recalcule l'électricité et l'eau de toute la carte. */
@@ -126,8 +146,8 @@ export class Simulation {
       this.rng,
       Math.ceil((this.size * this.size) / 16),
     );
-    this.stats = cityStats(this.zones, this.buildings);
-    this.demand = computeDemand(this.stats);
+    this.population.step(this, this.tickCount);
+    this.updateStats();
     if (isMonthStart(this.tickCount)) this.closeMonth();
     return { ...this.snapshot(), ...growth };
   }
@@ -149,15 +169,23 @@ export class Simulation {
       population: this.stats.population,
       jobs: this.stats.commercialJobs + this.stats.industrialJobs,
       demand: this.demand,
+      happiness: this.population.averageHappiness,
+      unemployed: this.population.unemployed,
       buildingChanges: [],
       treeChanges: [],
     };
+  }
+
+  /** Fiche d'une tuile pour l'outil de sélection. */
+  inspectTile(x: number, y: number): TileReport | null {
+    return this.population.inspect(this, x, y, this.tickCount);
   }
 
   /** Exporte la partie (copie des grilles). */
   toSave(): SaveData {
     const layers: Record<string, Uint8Array> = {};
     for (const name of SAVED_LAYERS) layers[name] = this[name].slice();
+    layers.households = this.population.toBytes();
     return {
       version: SAVE_VERSION,
       seed: this.seed,
@@ -184,8 +212,9 @@ export class Simulation {
     }
     // Les services se déduisent des réseaux : inutile de les sauvegarder.
     sim.updateServices();
-    sim.stats = cityStats(sim.zones, sim.buildings);
-    sim.demand = computeDemand(sim.stats);
+    const households = data.layers.households;
+    if (households) sim.population.loadBytes(households);
+    sim.updateStats();
     return sim;
   }
 
@@ -334,6 +363,7 @@ export class Simulation {
     }
     this.funds += entry.cost;
     this.updateServices();
+    this.population.markRoadsDirty();
     return this.result(-entry.cost, changes);
   }
 
@@ -371,6 +401,7 @@ export class Simulation {
     this.history.push({ previous: edits.previous, cost });
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
     this.updateServices();
+    this.population.markRoadsDirty();
     return this.result(cost, edits.changes);
   }
 
