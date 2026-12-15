@@ -2,7 +2,8 @@ import type { Remote } from 'comlink';
 import type { Camera } from '../render/Camera';
 import { type DataLayer, ZONE_COLORS } from '../render/GroundRenderer';
 import type { BuildingRenderer } from '../render/BuildingRenderer';
-import type { UtilityRenderer } from '../render/UtilityRenderer';
+import { COVERAGE_VIEWS, type ServiceView, type UtilityRenderer } from '../render/UtilityRenderer';
+import { isCivic } from '../shared/civic';
 import type { ActionResult, SimApi } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
@@ -29,7 +30,11 @@ export type ToolName =
   | 'powerLine'
   | 'waterPipe'
   | 'coalPlant'
-  | 'waterPump';
+  | 'waterPump'
+  | 'policeStation'
+  | 'fireStation'
+  | 'clinic'
+  | 'school';
 
 /** Réseau posé par les outils de ligne et de tuyau. */
 const NET_TOOLS: Partial<Record<ToolName, number>> = {
@@ -41,6 +46,10 @@ const NET_TOOLS: Partial<Record<ToolName, number>> = {
 const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   coalPlant: Structure.CoalPlant,
   waterPump: Structure.WaterPump,
+  policeStation: Structure.PoliceStation,
+  fireStation: Structure.FireStation,
+  clinic: Structure.Clinic,
+  school: Structure.School,
 };
 
 /** Type de zone tracé par chaque outil de zonage. */
@@ -66,7 +75,9 @@ interface ToolUi {
   /** Mise à jour du bouton d'outil actif. */
   setActiveTool(tool: ToolName): void;
   /** Mise à jour des boutons de vue. */
-  setView?(view: 'normal' | 'power' | 'water'): void;
+  setView?(view: ServiceView): void;
+  /** Clic avec l'outil de sélection sur un bâtiment de service (ou ailleurs : undefined). */
+  inspect?(tile: Tile | undefined): void;
 }
 
 /**
@@ -105,7 +116,11 @@ export class ToolController {
       this.refresh();
     });
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || this.tool === 'select') return;
+      if (e.button !== 0) return;
+      if (this.tool === 'select') {
+        this.inspectHovered();
+        return;
+      }
       const t = this.hovered();
       if (!t) return;
       this.start = t;
@@ -136,6 +151,11 @@ export class ToolController {
       else if (key === 'p') this.setTool('waterPump');
       else if (key === 'e') this.toggleView('power');
       else if (key === 'o') this.toggleView('water');
+      else if (key === 'v') this.nextCoverageView();
+      else if (key === '4') this.setTool('policeStation');
+      else if (key === '5') this.setTool('fireStation');
+      else if (key === '6') this.setTool('clinic');
+      else if (key === '7') this.setTool('school');
       else if (key === 'escape') {
         if (this.start) this.cancel();
         else this.setTool('select');
@@ -155,8 +175,30 @@ export class ToolController {
     this.ui.setActiveTool(tool);
   }
 
-  /** Bascule entre la vue normale et la vue électricité ou eau. */
-  toggleView(view: 'power' | 'water'): void {
+  /** Ouvre la fiche du bâtiment de service sous le curseur, ou la ferme. */
+  private inspectHovered(): void {
+    const t = this.hovered();
+    const v = t ? (this.utilities.structures[tileIndex(t.x, t.y)] ?? 0) : 0;
+    this.ui.inspect?.(t && isCivic(structureType(v)) ? t : undefined);
+  }
+
+  /** Fait défiler les vues de couverture (touche V), puis revient à la vue normale. */
+  nextCoverageView(): void {
+    const k = (COVERAGE_VIEWS as readonly string[]).indexOf(this.utilities.currentView);
+    const next = COVERAGE_VIEWS[k + 1] ?? 'normal';
+    this.utilities.setView(next);
+    this.ui.setView?.(next);
+  }
+
+  /** Installe un module sur le bâtiment de service qui occupe `at`. */
+  async addModule(at: Tile, module: number): Promise<boolean> {
+    const result = await this.sim.addModule(at, module);
+    this.handle(result, result.ok ? 'Module installé' : undefined);
+    return result.ok;
+  }
+
+  /** Bascule entre la vue normale et une vue de service. */
+  toggleView(view: Exclude<ServiceView, 'normal'>): void {
     const next = this.utilities.currentView === view ? 'normal' : view;
     this.utilities.setView(next);
     this.ui.setView?.(next);
@@ -231,6 +273,8 @@ export class ToolController {
     if (zone !== undefined) return ZONE_COLORS[zone] ?? 0xffffff;
     if (this.tool === 'powerLine' || this.tool === 'coalPlant') return 0xffd84a;
     if (this.tool === 'waterPipe' || this.tool === 'waterPump') return 0x5cc8ff;
+    const structure = STRUCTURE_TOOLS[this.tool];
+    if (structure !== undefined && isCivic(structure)) return 0x8fb0ff;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
@@ -313,6 +357,10 @@ export class ToolController {
     this.zones.applyChanges(result.zoneChanges);
     this.buildings.applyChanges(result.buildingChanges);
     this.utilities.applyChanges(result.netChanges, result.structureChanges);
+    this.buildings.applyCivicChanges(result.structureChanges, result.moduleChanges);
+    if (result.coverage && result.landValue) {
+      this.utilities.setCoverage(result.coverage, result.landValue);
+    }
     if (result.zoneChanges.length) this.utilities.zonesChanged();
     if (result.services) this.utilities.setServices(result.services);
     this.setFunds(result.funds);

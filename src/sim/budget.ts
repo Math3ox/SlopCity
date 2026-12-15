@@ -9,6 +9,7 @@ import {
   defaultTaxRates,
   sumLines,
 } from '../shared/budget';
+import { CIVIC, CIVIC_STRUCTURES, civicBuildings, civicStats } from '../shared/civic';
 import { Net, STRUCTURES, Structure, structureType } from '../shared/utilities';
 import { ZONE_NAMES, Zone } from '../shared/zones';
 import type { Simulation } from './simulation';
@@ -96,6 +97,15 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
     label: 'Pompes à eau',
     monthly: (sim) => structureUpkeep(sim, Structure.WaterPump),
   },
+  // Services publics : bâtiment et modules installés.
+  ...CIVIC_STRUCTURES.map((type) => ({
+    id: `service-${type}`,
+    label: CIVIC[type].label,
+    monthly: (sim: Simulation) =>
+      civicBuildings(sim.structures, sim.modules, sim.size)
+        .filter((b) => b.type === type)
+        .reduce((sum, b) => sum + civicStats(b.type, b.modules).upkeep, 0),
+  })),
 ];
 
 /**

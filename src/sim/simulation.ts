@@ -17,6 +17,13 @@ import {
   structureOrigin,
   structureType,
 } from '../shared/utilities';
+import {
+  CIVIC,
+  type CivicStructure,
+  computeCoverage,
+  computeLandValue,
+  isCivic,
+} from '../shared/civic';
 import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { Budget } from './budget';
 import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
@@ -30,8 +37,16 @@ const HISTORY_LIMIT = 50;
 const BULLDOZE_NET_COST = 1;
 
 /** Calques modifiables par le joueur. */
-type Layer = 'roads' | 'trees' | 'zones' | 'nets' | 'structures' | 'buildings';
-const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones', 'nets', 'structures', 'buildings'];
+type Layer = 'roads' | 'trees' | 'zones' | 'nets' | 'structures' | 'buildings' | 'modules';
+const LAYERS: readonly Layer[] = [
+  'roads',
+  'trees',
+  'zones',
+  'nets',
+  'structures',
+  'buildings',
+  'modules',
+];
 
 /** Grilles écrites dans les sauvegardes. Ajouter ici chaque nouveau calque. */
 const SAVED_LAYERS = [
@@ -42,13 +57,22 @@ const SAVED_LAYERS = [
   'nets',
   'structures',
   'buildings',
+  'modules',
 ] as const;
 
 /** Modifications par calque, à plat : [index, valeur, index, valeur…]. */
 type Changes = Record<Layer, number[]>;
 
 function emptyChanges(): Changes {
-  return { roads: [], trees: [], zones: [], nets: [], structures: [], buildings: [] };
+  return {
+    roads: [],
+    trees: [],
+    zones: [],
+    nets: [],
+    structures: [],
+    buildings: [],
+    modules: [],
+  };
 }
 
 interface HistoryEntry {
@@ -78,6 +102,12 @@ export class Simulation {
   services: Uint8Array;
   /** Niveau du bâtiment poussé sur chaque tuile zonée (0 = terrain vide). */
   readonly buildings: Uint8Array;
+  /** Modules installés sur les bâtiments de service (bits, sur la tuile d'origine). */
+  readonly modules: Uint8Array;
+  /** Couverture police, pompiers, santé, écoles (voir computeCoverage). */
+  coverage: Uint8Array;
+  /** Valeur du terrain de chaque tuile, de 0 à 100. */
+  landValue: Uint8Array;
   stats: CityStats = { population: 0, commercialJobs: 0, industrialJobs: 0 };
   demand: Demand = computeDemand(this.stats);
   private readonly rng: () => number;
@@ -98,6 +128,9 @@ export class Simulation {
     this.structures = new Uint8Array(size * size);
     this.services = new Uint8Array(size * size);
     this.buildings = new Uint8Array(size * size);
+    this.modules = new Uint8Array(size * size);
+    this.coverage = computeCoverage(this.structures, this.modules, this.services, this.roads, size);
+    this.landValue = computeLandValue(this.coverage, size);
     this.rng = createRng(seed * 7919 + 17);
   }
 
@@ -107,6 +140,15 @@ export class Simulation {
     this.services = r.service;
     this.power = r.power;
     this.water = r.water;
+    // Les services publics ont besoin de courant : leur couverture suit le réseau.
+    this.coverage = computeCoverage(
+      this.structures,
+      this.modules,
+      this.services,
+      this.roads,
+      this.size,
+    );
+    this.landValue = computeLandValue(this.coverage, this.size);
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
@@ -121,6 +163,7 @@ export class Simulation {
         services: this.services,
         buildings: this.buildings,
         trees: this.trees,
+        landValue: this.landValue,
       },
       this.demand,
       this.rng,
@@ -238,7 +281,8 @@ export class Simulation {
       edits.set('zones', i, 0);
       edits.set('nets', i, 0);
     }
-    for (const tiles of buildings.values()) {
+    for (const [origin, tiles] of buildings) {
+      edits.set('modules', origin, 0);
       for (const { x, y } of tiles) edits.set('structures', tileIndex(x, y, this.size), 0);
     }
     return this.commit(edits, cost);
@@ -309,6 +353,24 @@ export class Simulation {
       edits.set('trees', i, 0);
     }
     return this.commit(edits, cost);
+  }
+
+  /** Installe un module sur le bâtiment de service qui occupe la tuile `at`. */
+  addModule(at: Tile, module: number): ActionResult {
+    if (!inBounds(at.x, at.y, this.size)) return this.refuse('Hors de la carte', 0);
+    const v = this.structures[tileIndex(at.x, at.y, this.size)] ?? 0;
+    const type = structureType(v);
+    if (!isCivic(type)) return this.refuse('Pas de bâtiment de service ici', 0);
+    const spec = CIVIC[type as CivicStructure].modules[module];
+    if (!spec) return this.refuse('Module inconnu', 0);
+    const o = structureOrigin(v, at.x, at.y);
+    const i = tileIndex(o.x, o.y, this.size);
+    const bits = this.modules[i] ?? 0;
+    if (bits & (1 << module)) return this.refuse('Module déjà installé', 0);
+    if (spec.cost > this.funds) return this.refuse('Pas assez d’argent', spec.cost);
+    const edits = this.edits();
+    edits.set('modules', i, bits | (1 << module));
+    return this.commit(edits, spec.cost);
   }
 
   /** Coût pour effacer les zones présentes dans la zone. */
@@ -385,7 +447,10 @@ export class Simulation {
       netChanges: changes.nets,
       structureChanges: changes.structures,
       buildingChanges: changes.buildings,
+      moduleChanges: changes.modules,
       services: this.services,
+      coverage: this.coverage,
+      landValue: this.landValue,
     };
   }
 
@@ -401,6 +466,7 @@ export class Simulation {
       netChanges: [],
       structureChanges: [],
       buildingChanges: [],
+      moduleChanges: [],
     };
   }
 }

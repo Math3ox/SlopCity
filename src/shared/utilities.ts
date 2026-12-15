@@ -8,7 +8,15 @@ export const Net = { PowerLine: 1, WaterPipe: 2 } as const;
 export const Service = { Power: 1, Water: 2 } as const;
 
 /** Bâtiments de service public. */
-export const Structure = { None: 0, CoalPlant: 1, WaterPump: 2 } as const;
+export const Structure = {
+  None: 0,
+  CoalPlant: 1,
+  WaterPump: 2,
+  PoliceStation: 3,
+  FireStation: 4,
+  Clinic: 5,
+  School: 6,
+} as const;
 export type Structure = (typeof Structure)[keyof typeof Structure];
 
 export interface StructureSpec {
@@ -40,6 +48,39 @@ export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
     upkeep: 100,
     service: Service.Water,
     capacity: 500,
+  },
+  // Services publics : leur rayon et leurs modules sont dans civic.ts.
+  [Structure.PoliceStation]: {
+    name: 'Commissariat',
+    size: 2,
+    cost: 1500,
+    upkeep: 120,
+    service: 0,
+    capacity: 0,
+  },
+  [Structure.FireStation]: {
+    name: 'Caserne de pompiers',
+    size: 2,
+    cost: 1400,
+    upkeep: 110,
+    service: 0,
+    capacity: 0,
+  },
+  [Structure.Clinic]: {
+    name: 'Centre de santé',
+    size: 2,
+    cost: 2000,
+    upkeep: 150,
+    service: 0,
+    capacity: 0,
+  },
+  [Structure.School]: {
+    name: 'École',
+    size: 3,
+    cost: 2500,
+    upkeep: 160,
+    service: 0,
+    capacity: 0,
   },
 };
 

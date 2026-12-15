@@ -1,11 +1,40 @@
 import { Container, Graphics, type Rectangle } from 'pixi.js';
+import { BASE_LAND_VALUE, CIVIC_COUNT, Civic } from '../shared/civic';
 import { Net, STRUCTURES, Service, Structure, structureType } from '../shared/utilities';
 import { tileIndex } from '../shared/world';
 import { CHUNK_SIZE } from './GroundRenderer';
 import { LEGACY_SCALE as K, groundToWorld } from './iso';
 
-/** Vue de la carte : normale, ou réseau électrique, ou réseau d'eau. */
-export type ServiceView = 'normal' | 'power' | 'water';
+/**
+ * Vue de la carte : normale, réseau électrique ou d'eau, couverture d'un service public,
+ * ou valeur du terrain.
+ */
+export type ServiceView =
+  'normal' | 'power' | 'water' | 'police' | 'fire' | 'health' | 'school' | 'value';
+
+/** Vues de couverture, dans l'ordre où la touche V les fait défiler. */
+export const COVERAGE_VIEWS = ['police', 'fire', 'health', 'school', 'value'] as const;
+export type CoverageView = (typeof COVERAGE_VIEWS)[number];
+
+const COVERAGE_SERVICE: Record<Exclude<CoverageView, 'value'>, Civic> = {
+  police: Civic.Police,
+  fire: Civic.Fire,
+  health: Civic.Health,
+  school: Civic.School,
+};
+
+const COVERAGE_COLOR: Record<Exclude<CoverageView, 'value'>, number> = {
+  police: 0x5a8ee0,
+  fire: 0xf07040,
+  health: 0x50d080,
+  school: 0xf0c43c,
+};
+
+/** Couleur de la valeur du terrain : rouge (faible), jaune, vert (forte). */
+export function valueColor(v: number): number {
+  const steps = [0xc8413a, 0xd8803a, 0xe0c040, 0x9ccc48, 0x4cbc5a];
+  return steps[Math.min(steps.length - 1, Math.floor(v / 20))] ?? 0;
+}
 
 const WIRE = 0x2a2522;
 const POLE = 0x6b4a2e;
@@ -73,6 +102,8 @@ function drawStructure(g: Graphics, type: Structure, x: number, y: number): void
  */
 export class UtilityRenderer {
   readonly container = new Container();
+  /** Teinte des vues, à placer sous les bâtiments pour qu'elle ne les voile pas. */
+  readonly overlayContainer = new Container();
   /** Teinte des vues de service, sous les bâtiments. */
   private readonly overlay: Graphics[] = [];
   private readonly chunks: Graphics[] = [];
@@ -80,18 +111,22 @@ export class UtilityRenderer {
   private view: ServiceView = 'normal';
   /** Afficher les tuyaux même hors de la vue eau (outil tuyau actif). */
   private showPipes = false;
+  /** Couverture des services publics et valeur du terrain, pour les vues de couverture. */
+  coverage: Uint8Array;
+  landValue: Uint8Array;
 
   constructor(
     readonly nets: Uint8Array,
     readonly structures: Uint8Array,
-    private services: Uint8Array,
+    public services: Uint8Array,
     private readonly zones: Uint8Array,
     private readonly size: number,
   ) {
+    this.coverage = new Uint8Array(CIVIC_COUNT * size * size);
+    this.landValue = new Uint8Array(size * size);
     this.perSide = Math.ceil(size / CHUNK_SIZE);
-    const overlayLayer = new Container();
-    const mainLayer = new Container();
-    this.container.addChild(overlayLayer, mainLayer);
+    const overlayLayer = this.overlayContainer;
+    const mainLayer = this.container;
     for (let i = 0; i < this.perSide * this.perSide; i++) {
       const o = new Graphics();
       const g = new Graphics();
@@ -152,6 +187,17 @@ export class UtilityRenderer {
     if (this.view !== 'normal') this.redrawAll();
   }
 
+  /** Nouvelle couverture des services publics et valeur du terrain. */
+  setCoverage(coverage: Uint8Array, landValue: Uint8Array): void {
+    this.coverage = coverage;
+    this.landValue = landValue;
+    if (this.isCoverageView()) this.redrawAll();
+  }
+
+  private isCoverageView(): boolean {
+    return (COVERAGE_VIEWS as readonly string[]).includes(this.view);
+  }
+
   /** À appeler après un changement de zones, pour la teinte des vues. */
   zonesChanged(): void {
     if (this.view !== 'normal') this.redrawAll();
@@ -186,11 +232,30 @@ export class UtilityRenderer {
       o.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color: 0x0b1020, alpha: 0.45 });
     }
 
+    const coverageView = this.isCoverageView();
+    const area = this.size * this.size;
+    const svc = this.view in COVERAGE_SERVICE ? COVERAGE_SERVICE[this.view as 'police'] : -1;
+    const svcColor = svc >= 0 ? COVERAGE_COLOR[this.view as 'police'] : 0;
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         const i = tileIndex(x, y, this.size);
-        // Teinte des vues : tuiles qui consomment (zones) ou qui produisent (bâtiments).
-        if (this.view !== 'normal' && (this.zones[i] || this.structures[i])) {
+        if (coverageView) {
+          // Couverture : plus la teinte est opaque, mieux la tuile est servie.
+          if (svc >= 0) {
+            const c = this.coverage[svc * area + i] ?? 0;
+            if (c > 0) {
+              const a = 0.2 + 0.55 * Math.ceil((c / 100) * 4) * 0.25;
+              diamond(o, x, y).fill({ color: svcColor, alpha: a });
+            }
+          } else {
+            // Valeur : sur les zones, et partout où un service la fait monter.
+            const v = this.landValue[i] ?? 0;
+            if (this.zones[i] || v > BASE_LAND_VALUE) {
+              diamond(o, x, y).fill({ color: valueColor(v), alpha: 0.55 });
+            }
+          }
+        } else if (this.view !== 'normal' && (this.zones[i] || this.structures[i])) {
+          // Teinte des vues : tuiles qui consomment (zones) ou qui produisent (bâtiments).
           const ok = ((this.services[i] ?? 0) & bit) !== 0;
           diamond(o, x, y).fill({ color: ok ? served : UNSERVED, alpha: 0.6 });
         }

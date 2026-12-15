@@ -8,8 +8,13 @@ import { Heightmap } from './render/heightmap';
 import { setGroundHeight, tileToWorld } from './render/iso';
 import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
-import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRenderer';
-import { UtilityRenderer } from './render/UtilityRenderer';
+import {
+  BuildingRenderer,
+  loadBuildingTextures,
+  loadCivicTextures,
+} from './render/BuildingRenderer';
+import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
+import { CivicPanel } from './ui/CivicPanel';
 import { GameClock, loadPendingSave } from './ui/GameClock';
 import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
@@ -81,18 +86,33 @@ async function boot(): Promise<void> {
     }
   }
   if (!loaded) await sim.newGame(seed);
-  const [terrain, roads, trees, zones, nets, structures, services, buildings, snapshot] =
-    await Promise.all([
-      sim.getTerrain(),
-      sim.getRoads(),
-      sim.getTrees(),
-      sim.getZones(),
-      sim.getNets(),
-      sim.getStructures(),
-      sim.getServices(),
-      sim.getBuildings(),
-      sim.getSnapshot(),
-    ]);
+  const [
+    terrain,
+    roads,
+    trees,
+    zones,
+    nets,
+    structures,
+    services,
+    buildings,
+    snapshot,
+    modules,
+    coverage,
+    landValue,
+  ] = await Promise.all([
+    sim.getTerrain(),
+    sim.getRoads(),
+    sim.getTrees(),
+    sim.getZones(),
+    sim.getNets(),
+    sim.getStructures(),
+    sim.getServices(),
+    sim.getBuildings(),
+    sim.getSnapshot(),
+    sim.getModules(),
+    sim.getCoverage(),
+    sim.getLandValue(),
+  ]);
 
   const app = new Application();
   const dpr = window.devicePixelRatio || 1;
@@ -117,16 +137,19 @@ async function boot(): Promise<void> {
   const ground = new GroundRenderer(terrain, roads, zones, trees.slice(), heights, MAP_SIZE);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
+  utilityLayer.setCoverage(coverage, landValue);
   const buildingLayer = new BuildingRenderer(
     buildings,
     zones,
     MAP_SIZE,
     await loadBuildingTextures(),
     heights,
+    { structures, modules, textures: await loadCivicTextures() },
   );
   world.addChild(
     ground.container,
     treeLayer.container,
+    utilityLayer.overlayContainer,
     buildingLayer.container,
     utilityLayer.container,
   );
@@ -150,6 +173,19 @@ async function boot(): Promise<void> {
   const toolbar = new Toolbar();
   const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
   const viewButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-view]');
+  const viewsGroup = document.querySelector<HTMLButtonElement>('#tools [data-group="views"]');
+  let funds = snapshot.funds;
+  // Fiche des services publics ; `tools` n'est appelé qu'au clic, une fois créé.
+  const civicPanel = new CivicPanel(
+    {
+      structures,
+      modules,
+      roads: ground.roadLayer.roads,
+      services: () => utilityLayer.services,
+      funds: () => funds,
+    },
+    (at, m) => tools.addModule(at, m),
+  );
   const tools = new ToolController(
     sim,
     camera,
@@ -164,8 +200,10 @@ async function boot(): Promise<void> {
     {
       costLabel: costEl,
       toast,
-      setFunds(funds) {
-        fundsEl.textContent = `${funds.toLocaleString('fr-FR')} §`;
+      setFunds(f) {
+        fundsEl.textContent = `${f.toLocaleString('fr-FR')} §`;
+        funds = f;
+        civicPanel.refresh();
       },
       setActiveTool(tool) {
         toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
@@ -175,6 +213,13 @@ async function boot(): Promise<void> {
       },
       setView(view) {
         viewButtons.forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+        viewsGroup?.classList.toggle(
+          'active',
+          (COVERAGE_VIEWS as readonly string[]).includes(view),
+        );
+      },
+      inspect(tile) {
+        civicPanel.show(tile);
       },
     },
   );
@@ -185,7 +230,7 @@ async function boot(): Promise<void> {
   byId('undo').addEventListener('click', () => void tools.undo());
   viewButtons.forEach((b) =>
     b.addEventListener('click', () =>
-      tools.toggleView(b.dataset.view === 'water' ? 'water' : 'power'),
+      tools.toggleView((b.dataset.view ?? 'power') as Exclude<ServiceView, 'normal'>),
     ),
   );
   showServices(snapshot);
@@ -197,6 +242,10 @@ async function boot(): Promise<void> {
     Comlink.proxy((s) => {
       clock.onTick(s);
       showServices(s);
+      if (s.funds !== funds) {
+        funds = s.funds;
+        civicPanel.refresh();
+      }
       buildingLayer.applyChanges(s.buildingChanges);
       treeLayer.applyChanges(s.treeChanges);
     }),
@@ -225,7 +274,8 @@ async function boot(): Promise<void> {
       const i = tileIndex(t.x, t.y);
       const z = (zones[i] ?? 0) as Zone;
       const zoneText = z ? `, zone ${ZONE_NAMES[z]}` : '';
-      tileEl.textContent = `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText})`;
+      const value = utilityLayer.landValue[i] ?? 0;
+      tileEl.textContent = `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value})`;
     } else {
       tileEl.textContent = '–';
     }

@@ -82,7 +82,7 @@ button {
   width: 32px;
   height: 32px;
   background: url('../assets/icones.png') no-repeat;
-  background-size: 736px 32px;
+  background-size: 928px 32px;
   background-position: calc(var(--i) * -32px) 0;
   image-rendering: pixelated;
 }
@@ -375,6 +375,82 @@ body.paused #date {
 }
 
 /* ---------------------------------------------------------------- finances */
+#civic-panel {
+  position: fixed;
+  right: 8px;
+  bottom: 52px;
+  width: 400px;
+  padding: 6px 14px 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#civic-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px;
+  padding: 0 4px 0 10px;
+  background: var(--red);
+  color: #faecd2;
+}
+#civic-panel h2 {
+  margin: 0;
+  font: inherit;
+}
+#civic-panel header .flat {
+  height: 28px;
+  color: inherit;
+}
+#civic-panel h3 {
+  margin: 10px 0 4px;
+  font: inherit;
+  color: var(--red);
+}
+#civic-panel table {
+  width: 100%;
+  border-collapse: collapse;
+}
+#civic-panel td:last-child {
+  text-align: right;
+}
+#civic-status {
+  margin: 6px 0;
+  color: var(--green);
+}
+#civic-status.off {
+  color: var(--red);
+}
+.module {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+.module small {
+  grid-column: 1;
+  opacity: 0.75;
+}
+.module button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  min-width: 96px;
+  height: 32px;
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+}
+.module button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.module.installed span::after {
+  content: ' ✓';
+  color: var(--green);
+}
+
 #budget {
   position: fixed;
   right: 8px;
