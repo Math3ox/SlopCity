@@ -1,6 +1,7 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { MAP_SIZE, inBounds, tileIndex } from '../shared/world';
+import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { generateTerrain, generateTrees } from './mapgen';
 
 /** Argent au début d'une partie, en §. */
@@ -8,11 +9,20 @@ export const START_FUNDS = 20_000;
 /** Nombre d'actions qu'on peut annuler. */
 const HISTORY_LIMIT = 50;
 
+/** Calques modifiables par le joueur. */
+type Layer = 'roads' | 'trees' | 'zones';
+const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones'];
+
+/** Modifications par calque, à plat : [index, valeur, index, valeur…]. */
+type Changes = Record<Layer, number[]>;
+
+function emptyChanges(): Changes {
+  return { roads: [], trees: [], zones: [] };
+}
+
 interface HistoryEntry {
-  /** Routes précédentes : [index, ancienne valeur…]. */
-  previous: number[];
-  /** Arbres abattus : [index, ancienne densité…]. */
-  previousTrees: number[];
+  /** Anciennes valeurs, pour pouvoir revenir en arrière. */
+  previous: Changes;
   cost: number;
 }
 
@@ -26,6 +36,7 @@ export class Simulation {
   readonly terrain: Uint8Array;
   readonly roads: Uint8Array;
   readonly trees: Uint8Array;
+  readonly zones: Uint8Array;
   funds = START_FUNDS;
   private readonly history: HistoryEntry[] = [];
 
@@ -34,6 +45,7 @@ export class Simulation {
     this.terrain = generateTerrain(seed, size);
     this.roads = new Uint8Array(size * size);
     this.trees = generateTrees(seed, this.terrain, size);
+    this.zones = new Uint8Array(size * size);
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
@@ -50,75 +62,113 @@ export class Simulation {
     const path = planLine(from, to).filter((t) => inBounds(t.x, t.y, this.size));
     const cost = roadPathCost(path, this.terrain, this.roads, this.size);
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
-    return this.apply(path, 1, cost, true);
+    // La route abat les arbres et remplace la zone qui se trouvait là.
+    const edits = this.edits();
+    for (const { x, y } of path) {
+      const i = tileIndex(x, y, this.size);
+      edits.set('roads', i, 1);
+      edits.set('trees', i, 0);
+      edits.set('zones', i, 0);
+    }
+    return this.commit(edits, cost);
   }
 
   bulldoze(from: Tile, to: Tile): ActionResult {
     const area = planRect(from, to).filter((t) => inBounds(t.x, t.y, this.size));
-    const cost = bulldozeCost(area, this.roads, this.size);
+    const cost = bulldozeCost(area, this.roads, this.size) + this.dezoneCost(area);
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
-    return this.apply(area, 0, cost);
+    const edits = this.edits();
+    for (const { x, y } of area) {
+      const i = tileIndex(x, y, this.size);
+      edits.set('roads', i, 0);
+      edits.set('zones', i, 0);
+    }
+    return this.commit(edits, cost);
+  }
+
+  /** Trace une zone sur le rectangle entre deux tuiles (hors eau et routes). */
+  zone(from: Tile, to: Tile, zone: Zone): ActionResult {
+    const area = planRect(from, to);
+    const targets = zoneTargets(area, zone, this.terrain, this.roads, this.zones, this.size);
+    const cost = zoneCost(area, zone, this.terrain, this.roads, this.zones, this.size);
+    if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
+    const edits = this.edits();
+    for (const { x, y } of targets) edits.set('zones', tileIndex(x, y, this.size), zone);
+    return this.commit(edits, cost);
+  }
+
+  /** Coût pour effacer les zones présentes dans la zone. */
+  private dezoneCost(area: readonly Tile[]): number {
+    let n = 0;
+    for (const { x, y } of area) if (this.zones[tileIndex(x, y, this.size)]) n++;
+    return n * DEZONE_COST;
   }
 
   undo(): ActionResult {
     const entry = this.history.pop();
     if (!entry) return this.refuse('Rien à annuler', 0);
-    const roadChanges: number[] = [];
-    for (let k = 0; k < entry.previous.length; k += 2) {
-      const i = entry.previous[k] ?? 0;
-      const v = entry.previous[k + 1] ?? 0;
-      this.roads[i] = v;
-      roadChanges.push(i, v);
-    }
-    const treeChanges: number[] = [];
-    for (let k = 0; k < entry.previousTrees.length; k += 2) {
-      const i = entry.previousTrees[k] ?? 0;
-      const v = entry.previousTrees[k + 1] ?? 0;
-      this.trees[i] = v;
-      treeChanges.push(i, v);
-    }
-    this.funds += entry.cost;
-    return { ok: true, cost: -entry.cost, funds: this.funds, roadChanges, treeChanges };
-  }
-
-  /**
-   * Écrit `value` dans le calque des routes sur ces tuiles. Avec `clearTrees`,
-   * abat aussi les arbres qui s'y trouvent.
-   */
-  private apply(
-    tiles: readonly Tile[],
-    value: number,
-    cost: number,
-    clearTrees = false,
-  ): ActionResult {
-    const previous: number[] = [];
-    const roadChanges: number[] = [];
-    const previousTrees: number[] = [];
-    const treeChanges: number[] = [];
-    for (const { x, y } of tiles) {
-      const i = tileIndex(x, y, this.size);
-      const old = this.roads[i] ?? 0;
-      if (old === value) continue;
-      previous.push(i, old);
-      this.roads[i] = value;
-      roadChanges.push(i, value);
-      const tree = this.trees[i] ?? 0;
-      if (clearTrees && tree) {
-        previousTrees.push(i, tree);
-        this.trees[i] = 0;
-        treeChanges.push(i, 0);
+    const changes = emptyChanges();
+    for (const layer of LAYERS) {
+      const prev = entry.previous[layer];
+      // On restaure dans l'ordre inverse pour retrouver la toute première valeur.
+      for (let k = prev.length - 2; k >= 0; k -= 2) {
+        const i = prev[k] ?? 0;
+        const v = prev[k + 1] ?? 0;
+        this[layer][i] = v;
+        changes[layer].push(i, v);
       }
     }
-    if (roadChanges.length === 0) {
-      return { ok: true, cost: 0, funds: this.funds, roadChanges, treeChanges };
-    }
+    this.funds += entry.cost;
+    return this.result(-entry.cost, changes);
+  }
+
+  /** Prépare un lot de modifications, appliquées et mémorisées ensemble. */
+  private edits() {
+    const previous = emptyChanges();
+    const changes = emptyChanges();
+    return {
+      previous,
+      changes,
+      set: (layer: Layer, i: number, value: number) => {
+        const grid = this[layer];
+        const old = grid[i] ?? 0;
+        if (old === value) return;
+        previous[layer].push(i, old);
+        grid[i] = value;
+        changes[layer].push(i, value);
+      },
+    };
+  }
+
+  private commit(edits: { previous: Changes; changes: Changes }, cost: number): ActionResult {
+    const changed = LAYERS.some((l) => edits.changes[l].length > 0);
+    if (!changed) return this.result(0, edits.changes);
     this.funds -= cost;
-    this.history.push({ previous, previousTrees, cost });
+    this.history.push({ previous: edits.previous, cost });
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
-    return { ok: true, cost, funds: this.funds, roadChanges, treeChanges };
+    return this.result(cost, edits.changes);
+  }
+
+  private result(cost: number, changes: Changes): ActionResult {
+    return {
+      ok: true,
+      cost,
+      funds: this.funds,
+      roadChanges: changes.roads,
+      treeChanges: changes.trees,
+      zoneChanges: changes.zones,
+    };
   }
 
   private refuse(reason: string, cost: number): ActionResult {
-    return { ok: false, reason, cost, funds: this.funds, roadChanges: [], treeChanges: [] };
+    return {
+      ok: false,
+      reason,
+      cost,
+      funds: this.funds,
+      roadChanges: [],
+      treeChanges: [],
+      zoneChanges: [],
+    };
   }
 }
