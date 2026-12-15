@@ -1,7 +1,10 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
+import { isMonthStart } from '../shared/calendar';
+import { SAVE_VERSION, type SaveData } from '../shared/save';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { MAP_SIZE, inBounds, tileIndex } from '../shared/world';
 import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
+import { Budget } from './budget';
 import { generateTerrain, generateTrees } from './mapgen';
 
 /** Argent au début d'une partie, en §. */
@@ -12,6 +15,9 @@ const HISTORY_LIMIT = 50;
 /** Calques modifiables par le joueur. */
 type Layer = 'roads' | 'trees' | 'zones';
 const LAYERS: readonly Layer[] = ['roads', 'trees', 'zones'];
+
+/** Grilles écrites dans les sauvegardes. Ajouter ici chaque nouveau calque. */
+const SAVED_LAYERS = ['terrain', 'roads', 'trees', 'zones'] as const;
 
 /** Modifications par calque, à plat : [index, valeur, index, valeur…]. */
 type Changes = Record<Layer, number[]>;
@@ -31,16 +37,20 @@ interface HistoryEntry {
  * pour pouvoir le tester avec Vitest.
  */
 export class Simulation {
+  /** Jours écoulés depuis le début de la partie (un tick = un jour). */
   private tickCount = 0;
+  readonly seed: number;
   readonly size: number;
   readonly terrain: Uint8Array;
   readonly roads: Uint8Array;
   readonly trees: Uint8Array;
   readonly zones: Uint8Array;
   funds = START_FUNDS;
+  readonly budget = new Budget();
   private readonly history: HistoryEntry[] = [];
 
   constructor(seed = 1, size = MAP_SIZE) {
+    this.seed = seed;
     this.size = size;
     this.terrain = generateTerrain(seed, size);
     this.roads = new Uint8Array(size * size);
@@ -51,11 +61,54 @@ export class Simulation {
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
   step(): SimSnapshot {
     this.tickCount += 1;
+    if (isMonthStart(this.tickCount)) this.closeMonth();
     return this.snapshot();
   }
 
+  /** Fin du mois : on encaisse les impôts et on paie l'entretien. */
+  private closeMonth(): void {
+    const report = this.budget.report(this);
+    this.funds += report.net;
+    this.budget.lastReport = report;
+  }
+
   snapshot(): SimSnapshot {
-    return { tick: this.tickCount, funds: this.funds };
+    return {
+      tick: this.tickCount,
+      funds: this.funds,
+      lastMonthNet: this.budget.lastReport?.net ?? null,
+    };
+  }
+
+  /** Exporte la partie (copie des grilles). */
+  toSave(): SaveData {
+    const layers: Record<string, Uint8Array> = {};
+    for (const name of SAVED_LAYERS) layers[name] = this[name].slice();
+    return {
+      version: SAVE_VERSION,
+      seed: this.seed,
+      size: this.size,
+      day: this.tickCount,
+      funds: this.funds,
+      taxRates: { ...this.budget.taxRates },
+      layers,
+      savedAt: Date.now(),
+    };
+  }
+
+  /** Recrée une partie depuis une sauvegarde. L'historique d'annulation repart à zéro. */
+  static fromSave(data: SaveData): Simulation {
+    const sim = new Simulation(data.seed, data.size);
+    sim.tickCount = data.day;
+    sim.funds = data.funds;
+    for (const [zone, rate] of Object.entries(data.taxRates)) {
+      sim.budget.setTaxRate(Number(zone) as keyof typeof data.taxRates, rate);
+    }
+    for (const name of SAVED_LAYERS) {
+      const grid = data.layers[name];
+      if (grid && grid.length === sim[name].length) sim[name].set(grid);
+    }
+    return sim;
   }
 
   buildRoad(from: Tile, to: Tile): ActionResult {

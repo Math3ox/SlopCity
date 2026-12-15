@@ -31,6 +31,7 @@
         position: fixed;
         bottom: 12px;
         left: 12px;
+        max-width: calc(100% - 620px);
         font-size: 13px;
         opacity: 0.75;
       }
@@ -86,6 +87,148 @@
       #tools button.zone-i::before {
         background: #f0b429;
       }
+      #clock {
+        position: fixed;
+        bottom: 12px;
+        right: 12px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 4px 4px 12px;
+        background: rgba(0, 0, 0, 0.55);
+        border-radius: 8px;
+        z-index: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      #date {
+        min-width: 112px;
+        margin-right: 4px;
+      }
+      #speed {
+        display: flex;
+        margin-right: 6px;
+      }
+      #clock button,
+      #budget button {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 4px 10px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      #speed button {
+        font-size: 11px;
+        letter-spacing: -2px;
+        padding: 6px 10px 6px 8px;
+      }
+      #clock button:hover,
+      #budget button:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+      #clock button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      #speed button.active {
+        background: #2f6fb0;
+        border-color: #5a9be0;
+      }
+      body.paused #speed button.active {
+        background: #a0522d;
+        border-color: #d98a5a;
+      }
+      body.paused #date {
+        color: #ffb07a;
+      }
+      .positive {
+        color: #8fe39a;
+      }
+      .negative {
+        color: #ff8a8d;
+      }
+      #month-net {
+        font-size: 12px;
+      }
+      #budget {
+        position: fixed;
+        right: 12px;
+        bottom: 60px;
+        width: 320px;
+        padding: 10px 14px 12px;
+        background: rgba(18, 24, 32, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 8px;
+        z-index: 2;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      #budget header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      #budget h3 {
+        margin: 12px 0 6px;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        opacity: 0.6;
+      }
+      .tax {
+        display: grid;
+        grid-template-columns: 100px 1fr 44px;
+        align-items: center;
+        gap: 8px;
+        margin: 4px 0;
+      }
+      .tax output {
+        text-align: right;
+      }
+      .tax.zone-r input {
+        accent-color: #3fbf5f;
+      }
+      .tax.zone-c input {
+        accent-color: #3d8bfd;
+      }
+      .tax.zone-i input {
+        accent-color: #f0b429;
+      }
+      #budget table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      #budget td {
+        padding: 2px 0;
+      }
+      #budget td:last-child {
+        text-align: right;
+        white-space: nowrap;
+      }
+      #budget-income td:last-child {
+        color: #8fe39a;
+      }
+      #budget-expenses td:last-child {
+        color: #ff8a8d;
+      }
+      #budget tr.empty td {
+        opacity: 0.5;
+        color: inherit;
+      }
+      #budget tfoot td {
+        border-top: 1px solid rgba(255, 255, 255, 0.15);
+        padding-top: 6px;
+        font-weight: 600;
+      }
+      #budget tfoot tr.last td {
+        border-top: none;
+        padding-top: 0;
+        font-weight: normal;
+        opacity: 0.7;
+      }
       #cost {
         position: fixed;
         top: 0;
@@ -116,10 +259,9 @@
   </head>
   <body>
     <div id="hud">
-      <div>Tick <span id="tick">0</span></div>
       <div><span id="fps">0</span> images/s</div>
       <div>Tuile <span id="tile">–</span></div>
-      <div>Caisse <span id="funds">–</span></div>
+      <div>Caisse <span id="funds">–</span> <span id="month-net"></span></div>
     </div>
     <div id="tools">
       <button data-tool="select" class="active" title="Sélection (Échap)">Sélection</button>
@@ -130,11 +272,46 @@
       <button data-tool="bulldoze" title="Bulldozer (B)">Bulldozer</button>
       <button id="undo" title="Annuler (Ctrl+Z)">Annuler</button>
     </div>
+    <div id="clock">
+      <span id="date">–</span>
+      <span id="speed">
+        <button data-speed="0" title="Pause (Espace)">❚❚</button>
+        <button data-speed="1" title="Vitesse ×1">▶</button>
+        <button data-speed="2" title="Vitesse ×2">▶▶</button>
+        <button data-speed="3" title="Vitesse ×3">▶▶▶</button>
+      </span>
+      <button id="budget-toggle" title="Finances (F)">Finances</button>
+      <button id="save" title="Enregistrer (Ctrl+S)">Enregistrer</button>
+      <button id="load" title="Reprendre la dernière sauvegarde">Charger</button>
+    </div>
+    <div id="budget" hidden>
+      <header>
+        <strong>Finances</strong>
+        <button id="budget-close" title="Fermer (F)">×</button>
+      </header>
+      <h3>Impôts</h3>
+      <div id="taxes"></div>
+      <h3>Prévision du mois</h3>
+      <table>
+        <tbody id="budget-income"></tbody>
+        <tbody id="budget-expenses"></tbody>
+        <tfoot>
+          <tr>
+            <td>Solde mensuel</td>
+            <td id="budget-net">–</td>
+          </tr>
+          <tr class="last">
+            <td>Mois dernier</td>
+            <td id="budget-last">–</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
     <div id="cost" hidden></div>
     <div id="toast" hidden></div>
     <div id="help">
       Clic gauche + glisser : construire · Clic droit + glisser ou flèches/ZQSD : déplacer · Molette
-      : zoom · Ctrl+Z : annuler
+      : zoom · Ctrl+Z : annuler · Espace : pause · F : finances · Ctrl+S : enregistrer
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

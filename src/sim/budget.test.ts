@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { MAX_TAX_RATE } from '../shared/budget';
+import { Terrain, tileIndex } from '../shared/world';
+import { Zone } from '../shared/zones';
+import { ROAD_UPKEEP, TAX_BASE_PER_TILE } from './budget';
+import { START_FUNDS, Simulation } from './simulation';
+
+function flatSim(size = 16): Simulation {
+  const sim = new Simulation(1, size);
+  sim.terrain.fill(Terrain.Grass);
+  sim.trees.fill(0);
+  return sim;
+}
+
+/** Avance jusqu'au premier jour du mois suivant (janvier → février). */
+function runFirstMonth(sim: Simulation): void {
+  for (let d = 0; d < 31; d++) sim.step();
+}
+
+describe('budget', () => {
+  it('ne bouge pas la caisse avant la fin du mois', () => {
+    const sim = flatSim();
+    sim.zone({ x: 0, y: 0 }, { x: 9, y: 0 }, Zone.Residential);
+    const funds = sim.funds;
+    for (let d = 0; d < 30; d++) sim.step();
+    expect(sim.funds).toBe(funds);
+    expect(sim.snapshot().lastMonthNet).toBeNull();
+  });
+
+  it('encaisse les impôts de chaque type de zone en fin de mois', () => {
+    const sim = flatSim();
+    sim.zone({ x: 0, y: 0 }, { x: 9, y: 0 }, Zone.Residential);
+    sim.zone({ x: 0, y: 1 }, { x: 9, y: 1 }, Zone.Industrial);
+    const funds = sim.funds;
+    runFirstMonth(sim);
+    const expected =
+      Math.round((10 * TAX_BASE_PER_TILE[Zone.Residential] * 9) / 100) +
+      Math.round((10 * TAX_BASE_PER_TILE[Zone.Industrial] * 9) / 100);
+    expect(sim.funds - funds).toBe(expected);
+    expect(sim.snapshot().lastMonthNet).toBe(expected);
+  });
+
+  it('applique le taux choisi et le borne entre 0 et 20 %', () => {
+    const sim = flatSim();
+    sim.zone({ x: 0, y: 0 }, { x: 9, y: 0 }, Zone.Commercial);
+    sim.budget.setTaxRate(Zone.Commercial, 50);
+    expect(sim.budget.taxRates[Zone.Commercial]).toBe(MAX_TAX_RATE);
+    sim.budget.setTaxRate(Zone.Commercial, 0);
+    const funds = sim.funds;
+    runFirstMonth(sim);
+    expect(sim.funds).toBe(funds);
+  });
+
+  it('paie l’entretien des routes', () => {
+    const sim = flatSim();
+    sim.buildRoad({ x: 0, y: 0 }, { x: 9, y: 0 });
+    const funds = sim.funds;
+    runFirstMonth(sim);
+    expect(sim.funds - funds).toBe(-Math.round(10 * ROAD_UPKEEP));
+  });
+
+  it('accepte de nouveaux postes de dépense (centrales, etc.)', () => {
+    const sim = flatSim();
+    sim.budget.addExpense({ id: 'centrales', label: 'Centrales', monthly: () => 120 });
+    const report = sim.budget.report(sim);
+    expect(report.expenses).toContainEqual({ id: 'centrales', label: 'Centrales', amount: 120 });
+    expect(report.net).toBe(-120);
+    runFirstMonth(sim);
+    expect(sim.funds).toBe(START_FUNDS - 120);
+  });
+
+  it('remplace un poste qui porte le même identifiant', () => {
+    const sim = flatSim();
+    sim.budget.addExpense({ id: 'x', label: 'X', monthly: () => 10 });
+    sim.budget.addExpense({ id: 'x', label: 'X', monthly: () => 30 });
+    expect(sim.budget.report(sim).net).toBe(-30);
+  });
+
+  it('laisse brancher une autre assiette fiscale (population réelle)', () => {
+    const sim = flatSim();
+    sim.budget.taxBase = (_s, zone) => (zone === Zone.Residential ? 1000 : 0);
+    expect(sim.budget.report(sim).net).toBe(90);
+    expect(sim.zones[tileIndex(0, 0, 16)]).toBe(0);
+  });
+});
