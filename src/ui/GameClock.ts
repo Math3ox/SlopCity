@@ -91,6 +91,11 @@ export class GameClock {
     }
   }
 
+  /** Le temps s'écoule-t-il (pas en pause) ? */
+  get running(): boolean {
+    return this.speed !== 0;
+  }
+
   setSpeed(speed: Speed): void {
     this.speed = speed;
     if (speed !== 0) this.resumeSpeed = speed;

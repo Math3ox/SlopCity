@@ -22,7 +22,7 @@ import { Budget } from './budget';
 import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
 import { createRng, generateTerrain, generateTrees } from './mapgen';
 import type { CommuteProvider } from '../shared/commute';
-import { Traffic } from './traffic';
+import { Traffic, commuteDemandPenalty } from './traffic';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -145,11 +145,14 @@ export class Simulation {
     this.stats = cityStats(this.zones, this.buildings);
     this.demand = computeDemand(this.stats);
     this.traffic.tick();
+    // Trajets impossibles ou trop longs : moins de monde veut s'installer.
+    this.demand.r = Math.max(-1, this.demand.r - commuteDemandPenalty(this.traffic.stats));
     if (isMonthStart(this.tickCount)) this.closeMonth();
     const snap: SimSnapshot = { ...this.snapshot(), ...growth };
     if (this.traffic.version !== this.sentTrafficVersion) {
       this.sentTrafficVersion = this.traffic.version;
       snap.trafficLevels = this.traffic.levels.slice();
+      snap.carPaths = this.traffic.carPaths;
     }
     return snap;
   }

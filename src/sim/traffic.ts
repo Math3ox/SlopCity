@@ -1,5 +1,5 @@
 import type { Commute, CommuteProvider } from '../shared/commute';
-import { ROAD_SPECS, type TrafficStats, trafficLevel } from '../shared/traffic';
+import { type CarPaths, ROAD_SPECS, type TrafficStats, trafficLevel } from '../shared/traffic';
 import { Zone } from '../shared/zones';
 import { CAPACITY, ROAD_REACH } from './growth';
 
@@ -26,6 +26,8 @@ const SMOOTHING = 0.5;
 export const ORIGINS_PER_TICK = 64;
 /** Temps de calcul maximal par tick (ms), pour laisser la main au reste de la simulation. */
 export const TICK_BUDGET_MS = 4;
+/** Nombre d'itinéraires gardés pour animer les voitures à l'écran. */
+export const SAMPLE_PATHS = 256;
 /** Un nouveau calcul complet démarre au plus tous les 7 jours. */
 export const CYCLE_MIN_TICKS = 7;
 
@@ -70,6 +72,9 @@ interface Cycle {
   seconds: number;
   commuters: number;
   stranded: number;
+  jobless: number;
+  /** Itinéraires tirés au sort, chacun avec sa clé de tirage (échantillon pondéré). */
+  samples: { key: number; path: Int32Array; people: number }[];
 }
 
 export interface TrafficWorld {
@@ -94,9 +99,18 @@ export class Traffic {
   private readonly slowdown: Float32Array;
   /** Temps pour traverser chaque case (s), figé au début de chaque calcul. */
   private readonly cost: Float32Array;
-  stats: TrafficStats = { averageMinutes: 0, commuters: 0, stranded: 0, jammedTiles: 0 };
+  stats: TrafficStats = {
+    averageMinutes: 0,
+    commuters: 0,
+    stranded: 0,
+    jobless: 0,
+    jammedTiles: 0,
+  };
   /** Augmente à chaque calcul complet terminé. */
   version = 0;
+  /** Itinéraires échantillonnés au dernier calcul, pour les voitures. */
+  carPaths: CarPaths = { tiles: new Int32Array(0), people: new Float32Array(0) };
+  private seed = 12345;
   private cycle: Cycle | undefined;
   private ticksSinceStart = 0;
   /** Durées connues entre deux cases de route (s), issues du dernier calcul. */
@@ -222,6 +236,8 @@ export class Traffic {
       seconds: 0,
       commuters: 0,
       stranded,
+      jobless: 0,
+      samples: [],
     };
   }
 
@@ -260,10 +276,12 @@ export class Traffic {
     }
     this.load = c.load;
     this.times = this.nextTimes;
+    this.carPaths = packPaths(c.samples);
     this.stats = {
       averageMinutes: c.commuters ? c.seconds / c.commuters / 60 : 0,
       commuters: Math.round(c.commuters),
       stranded: Math.round(c.stranded),
+      jobless: Math.round(c.jobless),
       jammedTiles: jammed,
     };
     this.cycle = undefined;
@@ -379,12 +397,13 @@ export class Traffic {
     const wanted = dests.get(ANY_JOB) ?? 0;
     // Plus aucun emploi libre en ville : ceux-là restent chez eux sans chercher.
     const hopeless = c.jobsTotal <= 0 ? wanted : 0;
-    c.stranded += hopeless;
+    c.jobless += hopeless;
     let anyJob = wanted - hopeless;
     let pending = dests.size - (wanted > 0 ? 1 : 0);
     if (pending <= 0 && anyJob <= 0) return;
     const record = (node: number, seconds: number, people: number) => {
       this.addPath(node, people, c.load);
+      if (node !== origin) this.sample(node, people, c);
       c.seconds += (seconds + DOOR_S) * people;
       c.commuters += people;
       this.nextTimes.set(origin * n + node, seconds);
@@ -407,13 +426,33 @@ export class Traffic {
       }
       return pending > 0 || anyJob > 0;
     });
-    // Ceux qui n'ont pas trouvé de chemin ou d'emploi libre restent chez eux.
-    c.stranded += anyJob;
+    // Ceux qui n'ont pas trouvé d'emploi libre restent chez eux : faute de route
+    // s'il reste des postes ailleurs, faute de postes sinon.
+    if (c.jobsTotal > 0) c.stranded += anyJob;
+    else c.jobless += anyJob;
     if (pending > 0) {
       for (const [node, people] of dests) {
         if (node !== ANY_JOB && !this.nextTimes.has(origin * n + node)) c.stranded += people;
       }
     }
+  }
+
+  /** Tirage pondéré (algorithme A-Res) : garde SAMPLE_PATHS itinéraires, plus souvent les plus fréquentés. */
+  private sample(node: number, people: number, c: Cycle): void {
+    this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0;
+    const key = ((this.seed >>> 8) / 16777216 + 1e-9) ** (1 / people);
+    const s = c.samples;
+    let min = 0;
+    if (s.length >= SAMPLE_PATHS) {
+      for (let k = 1; k < s.length; k++) if ((s[k]?.key ?? 0) < (s[min]?.key ?? 0)) min = k;
+      if (key <= (s[min]?.key ?? 0)) return;
+    }
+    const tiles: number[] = [];
+    for (let v = node; v >= 0; v = this.parent[v] ?? -1) tiles.push(v);
+    tiles.reverse();
+    const entry = { key, path: Int32Array.from(tiles), people };
+    if (s.length < SAMPLE_PATHS) s.push(entry);
+    else s[min] = entry;
   }
 
   /** Durée d'un seul trajet entre deux cases de route (s), sans toucher à la charge. */
@@ -427,4 +466,30 @@ export class Traffic {
     if (found !== Infinity) this.times.set(from * this.w.size * this.w.size + to, found);
     return found;
   }
+}
+
+function packPaths(samples: readonly { path: Int32Array; people: number }[]): CarPaths {
+  let len = 0;
+  for (const s of samples) len += s.path.length + 1;
+  const tiles = new Int32Array(len);
+  const people = new Float32Array(samples.length);
+  let k = 0;
+  samples.forEach((s, j) => {
+    tiles.set(s.path, k);
+    k += s.path.length;
+    tiles[k++] = -1;
+    people[j] = s.people;
+  });
+  return { tiles, people };
+}
+
+/**
+ * Effet de la circulation sur l'envie d'habiter la ville (à retrancher à la demande R) :
+ * actifs sans trajet possible, et trajets moyens au-delà de 6 minutes.
+ */
+export function commuteDemandPenalty(stats: TrafficStats): number {
+  const workers = stats.commuters + stats.stranded;
+  const strandedShare = workers > 0 ? stats.stranded / workers : 0;
+  const slow = Math.min(0.5, Math.max(0, (stats.averageMinutes - 6) / 10));
+  return 0.6 * strandedShare + slow;
 }

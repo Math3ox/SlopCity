@@ -26,8 +26,18 @@ export interface TrafficStats {
   averageMinutes: number;
   /** Actifs qui ont trouvé un trajet. */
   commuters: number;
-  /** Actifs sans emploi joignable par la route. */
+  /** Actifs sans route jusqu'à un emploi (logement isolé, réseau coupé). */
   stranded: number;
+  /** Actifs sans emploi parce qu'il n'y a plus de poste libre en ville. */
+  jobless: number;
   /** Cases de route chargées au-delà de leur capacité. */
   jammedTiles: number;
+}
+
+/** Itinéraires échantillonnés pour l'affichage des voitures. */
+export interface CarPaths {
+  /** Cases de route de chaque itinéraire, du départ à l'arrivée, séparés par -1. */
+  tiles: Int32Array;
+  /** Actifs représentés par chaque itinéraire. */
+  people: Float32Array;
 }

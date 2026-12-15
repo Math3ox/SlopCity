@@ -2,7 +2,7 @@ import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
 import type { SaveData } from './save';
-import type { TrafficStats } from './traffic';
+import type { CarPaths, TrafficStats } from './traffic';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 
@@ -23,6 +23,8 @@ export interface SimSnapshot {
   traffic: TrafficStats;
   /** Niveau de trafic par case (0 à 255), présent quand un nouveau calcul vient d'aboutir. */
   trafficLevels?: Uint8Array;
+  /** Itinéraires tirés au sort pour animer les voitures, envoyés avec trafficLevels. */
+  carPaths?: CarPaths;
   /** Bâtiments qui ont poussé ou décliné pendant ce tick : [index, niveau…]. */
   buildingChanges: number[];
   /** Arbres abattus par la croissance : [index, 0…]. */
@@ -81,6 +83,8 @@ export interface SimApi {
   getServices(): Uint8Array;
   /** Renvoie une copie du niveau de trafic par case (0 à 255). */
   getTrafficLevels(): Uint8Array;
+  /** Renvoie les itinéraires des voitures du dernier calcul. */
+  getCarPaths(): CarPaths;
   /** Renvoie une copie des niveaux de bâtiments des zones. */
   getBuildings(): Uint8Array;
   getSnapshot(): SimSnapshot;

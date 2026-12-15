@@ -70,6 +70,9 @@ const api: SimApi = {
     const copy = sim.traffic.levels.slice();
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getCarPaths() {
+    return sim.traffic.carPaths;
+  },
   getSnapshot() {
     return sim.snapshot();
   },

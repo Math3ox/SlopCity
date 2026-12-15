@@ -9,6 +9,7 @@ import { setGroundHeight, tileToWorld } from './render/iso';
 import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
 import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRenderer';
+import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
 import { Toolbar } from './ui/Toolbar';
@@ -98,6 +99,7 @@ async function boot(): Promise<void> {
     buildings,
     snapshot,
     trafficLevels,
+    carPaths,
   ] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
@@ -109,6 +111,7 @@ async function boot(): Promise<void> {
     sim.getBuildings(),
     sim.getSnapshot(),
     sim.getTrafficLevels(),
+    sim.getCarPaths(),
   ]);
 
   const app = new Application();
@@ -142,8 +145,12 @@ async function boot(): Promise<void> {
     await loadBuildingTextures(),
     heights,
   );
+  // Les voitures passent sous les arbres et les bâtiments qui sont devant elles.
+  const carLayer = new CarRenderer(await loadCarTextures(), trafficLevels, MAP_SIZE, heights);
+  carLayer.setPaths(carPaths, snapshot.traffic.commuters);
   world.addChild(
     ground.container,
+    carLayer.container,
     treeLayer.container,
     buildingLayer.container,
     utilityLayer.container,
@@ -229,7 +236,11 @@ async function boot(): Promise<void> {
       clock.onTick(s);
       showServices(s);
       buildingLayer.applyChanges(s.buildingChanges);
-      if (s.trafficLevels) ground.setTrafficLevels(s.trafficLevels);
+      if (s.trafficLevels) {
+        ground.setTrafficLevels(s.trafficLevels);
+        carLayer.levels = s.trafficLevels;
+      }
+      if (s.carPaths) carLayer.setPaths(s.carPaths, s.traffic.commuters);
       treeLayer.applyChanges(s.treeChanges);
     }),
   );
@@ -240,6 +251,7 @@ async function boot(): Promise<void> {
   let lastCam = '';
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
+    carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     const view = camera.viewRect();
     ground.update(view, camera.level, performance.now() / 1000);
     const visible = (i: number, v: typeof view) => ground.isChunkVisible(i, v);
@@ -272,7 +284,17 @@ async function boot(): Promise<void> {
 
   // Accès de débogage depuis la console du navigateur.
   Object.assign(window, {
-    slop: { app, camera, ground, trees: treeLayer, buildings: buildingLayer, tools, sim, clock },
+    slop: {
+      app,
+      camera,
+      ground,
+      cars: carLayer,
+      trees: treeLayer,
+      buildings: buildingLayer,
+      tools,
+      sim,
+      clock,
+    },
   });
 }
 
