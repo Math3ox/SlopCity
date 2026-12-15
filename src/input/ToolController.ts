@@ -151,7 +151,7 @@ export class ToolController {
       else if (key === 'p') this.setTool('waterPump');
       else if (key === 'e') this.toggleView('power');
       else if (key === 'o') this.toggleView('water');
-      else if (key === 'v') this.nextCoverageView();
+      else if (key === 'u') this.nextCoverageView();
       else if (key === '4') this.setTool('policeStation');
       else if (key === '5') this.setTool('fireStation');
       else if (key === '6') this.setTool('clinic');
@@ -182,7 +182,7 @@ export class ToolController {
     this.ui.inspect?.(t && isCivic(structureType(v)) ? t : undefined);
   }
 
-  /** Fait défiler les vues de couverture (touche V), puis revient à la vue normale. */
+  /** Fait défiler les vues de couverture (touche U), puis revient à la vue normale. */
   nextCoverageView(): void {
     const k = (COVERAGE_VIEWS as readonly string[]).indexOf(this.utilities.currentView);
     const next = COVERAGE_VIEWS[k + 1] ?? 'normal';
