@@ -13,7 +13,7 @@ export function createRng(seed: number): () => number {
 }
 
 /** Bruit de valeur lissé : grille aléatoire grossière interpolée. */
-function valueNoise(size: number, cell: number, rng: () => number): Float32Array {
+export function valueNoise(size: number, cell: number, rng: () => number): Float32Array {
   const grid = Math.ceil(size / cell) + 2;
   const lattice = new Float32Array(grid * grid);
   for (let i = 0; i < lattice.length; i++) lattice[i] = rng();
@@ -75,4 +75,23 @@ export function generateTerrain(seed: number, size = MAP_SIZE): Uint8Array {
     }
   }
   return terrain;
+}
+
+/**
+ * Place des forêts sur l'herbe : 0 = aucun arbre, 1 à 3 = densité.
+ * Les forêts suivent un bruit lisse pour former des bosquets plutôt qu'un semis uniforme.
+ */
+export function generateTrees(seed: number, terrain: Uint8Array, size = MAP_SIZE): Uint8Array {
+  const rng = createRng(seed ^ 0x5eed7);
+  const coarse = valueNoise(size, 16, rng);
+  const fine = valueNoise(size, 4, rng);
+  const trees = new Uint8Array(size * size);
+  for (let i = 0; i < trees.length; i++) {
+    if (terrain[i] !== Terrain.Grass) continue;
+    const f = (coarse[i] ?? 0) * 0.7 + (fine[i] ?? 0) * 0.3;
+    if (f > 0.68) trees[i] = 3;
+    else if (f > 0.62) trees[i] = 2;
+    else if (f > 0.57 || rng() < 0.015) trees[i] = 1;
+  }
+  return trees;
 }

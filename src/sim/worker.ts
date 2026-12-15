@@ -30,6 +30,10 @@ const api: SimApi = {
     const copy = sim.roads.slice();
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getTrees() {
+    const copy = sim.trees.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
   getSnapshot() {
     return sim.snapshot();
   },

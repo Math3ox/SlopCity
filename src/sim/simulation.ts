@@ -1,7 +1,7 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { MAP_SIZE, inBounds, tileIndex } from '../shared/world';
-import { generateTerrain } from './mapgen';
+import { generateTerrain, generateTrees } from './mapgen';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -9,8 +9,10 @@ export const START_FUNDS = 20_000;
 const HISTORY_LIMIT = 50;
 
 interface HistoryEntry {
-  /** Valeurs précédentes : [index, ancienne valeur…]. */
+  /** Routes précédentes : [index, ancienne valeur…]. */
   previous: number[];
+  /** Arbres abattus : [index, ancienne densité…]. */
+  previousTrees: number[];
   cost: number;
 }
 
@@ -23,6 +25,7 @@ export class Simulation {
   readonly size: number;
   readonly terrain: Uint8Array;
   readonly roads: Uint8Array;
+  readonly trees: Uint8Array;
   funds = START_FUNDS;
   private readonly history: HistoryEntry[] = [];
 
@@ -30,6 +33,7 @@ export class Simulation {
     this.size = size;
     this.terrain = generateTerrain(seed, size);
     this.roads = new Uint8Array(size * size);
+    this.trees = generateTrees(seed, this.terrain, size);
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
@@ -46,7 +50,7 @@ export class Simulation {
     const path = planLine(from, to).filter((t) => inBounds(t.x, t.y, this.size));
     const cost = roadPathCost(path, this.terrain, this.roads, this.size);
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
-    return this.apply(path, 1, cost);
+    return this.apply(path, 1, cost, true);
   }
 
   bulldoze(from: Tile, to: Tile): ActionResult {
@@ -66,13 +70,31 @@ export class Simulation {
       this.roads[i] = v;
       roadChanges.push(i, v);
     }
+    const treeChanges: number[] = [];
+    for (let k = 0; k < entry.previousTrees.length; k += 2) {
+      const i = entry.previousTrees[k] ?? 0;
+      const v = entry.previousTrees[k + 1] ?? 0;
+      this.trees[i] = v;
+      treeChanges.push(i, v);
+    }
     this.funds += entry.cost;
-    return { ok: true, cost: -entry.cost, funds: this.funds, roadChanges };
+    return { ok: true, cost: -entry.cost, funds: this.funds, roadChanges, treeChanges };
   }
 
-  private apply(tiles: readonly Tile[], value: number, cost: number): ActionResult {
+  /**
+   * Écrit `value` dans le calque des routes sur ces tuiles. Avec `clearTrees`,
+   * abat aussi les arbres qui s'y trouvent.
+   */
+  private apply(
+    tiles: readonly Tile[],
+    value: number,
+    cost: number,
+    clearTrees = false,
+  ): ActionResult {
     const previous: number[] = [];
     const roadChanges: number[] = [];
+    const previousTrees: number[] = [];
+    const treeChanges: number[] = [];
     for (const { x, y } of tiles) {
       const i = tileIndex(x, y, this.size);
       const old = this.roads[i] ?? 0;
@@ -80,15 +102,23 @@ export class Simulation {
       previous.push(i, old);
       this.roads[i] = value;
       roadChanges.push(i, value);
+      const tree = this.trees[i] ?? 0;
+      if (clearTrees && tree) {
+        previousTrees.push(i, tree);
+        this.trees[i] = 0;
+        treeChanges.push(i, 0);
+      }
     }
-    if (roadChanges.length === 0) return { ok: true, cost: 0, funds: this.funds, roadChanges };
+    if (roadChanges.length === 0) {
+      return { ok: true, cost: 0, funds: this.funds, roadChanges, treeChanges };
+    }
     this.funds -= cost;
-    this.history.push({ previous, cost });
+    this.history.push({ previous, previousTrees, cost });
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
-    return { ok: true, cost, funds: this.funds, roadChanges };
+    return { ok: true, cost, funds: this.funds, roadChanges, treeChanges };
   }
 
   private refuse(reason: string, cost: number): ActionResult {
-    return { ok: false, reason, cost, funds: this.funds, roadChanges: [] };
+    return { ok: false, reason, cost, funds: this.funds, roadChanges: [], treeChanges: [] };
   }
 }

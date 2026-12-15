@@ -3,6 +3,7 @@ import type { Graphics } from 'pixi.js';
 import type { Camera } from '../render/Camera';
 import { TILE_H, TILE_W, tileToWorld, worldToTile } from '../render/iso';
 import type { RoadRenderer } from '../render/RoadRenderer';
+import type { TreeRenderer } from '../render/TreeRenderer';
 import type { ActionResult, SimApi } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { inBounds } from '../shared/world';
@@ -40,6 +41,7 @@ export class ToolController {
     private readonly preview: Graphics,
     private readonly terrain: Uint8Array,
     private readonly roads: RoadRenderer,
+    private readonly trees: TreeRenderer,
     private readonly ui: ToolUi,
   ) {
     canvas.addEventListener('pointermove', (e) => {
@@ -189,6 +191,7 @@ export class ToolController {
       return;
     }
     this.roads.applyChanges(result.roadChanges);
+    this.trees.applyChanges(result.treeChanges);
     this.setFunds(result.funds);
     if (okMessage) this.ui.toast(okMessage);
   }
