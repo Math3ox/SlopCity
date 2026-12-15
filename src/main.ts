@@ -1,11 +1,13 @@
 import * as Comlink from 'comlink';
 import { Application, Container, Graphics } from 'pixi.js';
 import { CameraControls } from './input/CameraControls';
+import { ToolController, type ToolName } from './input/ToolController';
 import { Camera } from './render/Camera';
-import { TILE_H, TILE_W, tileToWorld, worldToTile } from './render/iso';
+import { tileToWorld } from './render/iso';
 import { MapRenderer } from './render/MapRenderer';
+import { RoadRenderer } from './render/RoadRenderer';
 import type { SimApi } from './shared/api';
-import { MAP_SIZE, Terrain, inBounds, tileIndex } from './shared/world';
+import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -23,13 +25,20 @@ async function boot(): Promise<void> {
   const tickEl = byId('tick');
   const fpsEl = byId('fps');
   const tileEl = byId('tile');
+  const fundsEl = byId('funds');
+  const costEl = byId('cost');
+  const toastEl = byId('toast');
 
   // La simulation tourne dans son propre fil pour ne jamais bloquer l'affichage.
   const worker = new Worker(new URL('./sim/worker.ts', import.meta.url), { type: 'module' });
   const sim = Comlink.wrap<SimApi>(worker);
   const seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
   await sim.newGame(seed);
-  const terrain = await sim.getTerrain();
+  const [terrain, roads, snapshot] = await Promise.all([
+    sim.getTerrain(),
+    sim.getRoads(),
+    sim.getSnapshot(),
+  ]);
 
   const app = new Application();
   await app.init({
@@ -45,10 +54,9 @@ async function boot(): Promise<void> {
   app.stage.addChild(world);
 
   const map = new MapRenderer(terrain, MAP_SIZE);
-  world.addChild(map.container);
-
-  const hover = new Graphics();
-  world.addChild(hover);
+  const roadLayer = new RoadRenderer(terrain, roads, MAP_SIZE);
+  const preview = new Graphics();
+  world.addChild(map.container, roadLayer.container, preview);
 
   const camera = new Camera(world, app.screen.width, app.screen.height);
   const center = tileToWorld(MAP_SIZE / 2, MAP_SIZE / 2);
@@ -59,57 +67,54 @@ async function boot(): Promise<void> {
 
   const controls = new CameraControls(camera, app.canvas);
 
-  // Tuile sous le curseur.
-  let mouseX = -1;
-  let mouseY = -1;
-  app.canvas.addEventListener('pointermove', (e) => {
-    mouseX = e.offsetX;
-    mouseY = e.offsetY;
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
+  const tools = new ToolController(sim, camera, app.canvas, preview, terrain, roadLayer, {
+    costLabel: costEl,
+    toast(message) {
+      toastEl.textContent = message;
+      toastEl.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => (toastEl.hidden = true), 1800);
+    },
+    setFunds(funds) {
+      fundsEl.textContent = `${funds.toLocaleString('fr-FR')} §`;
+    },
+    setActiveTool(tool) {
+      toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+      app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+    },
   });
-  app.canvas.addEventListener('pointerleave', () => (mouseX = mouseY = -1));
-  let hoveredKey = '';
-  function updateHover(): void {
-    const w = camera.screenToWorld(mouseX, mouseY);
-    const t = worldToTile(w.x, w.y);
-    const key = mouseX < 0 || !inBounds(t.x, t.y) ? '' : `${t.x},${t.y}`;
-    if (key === hoveredKey) return;
-    hoveredKey = key;
-    hover.clear();
-    if (!key) {
-      tileEl.textContent = '–';
-      return;
-    }
-    const p = tileToWorld(t.x, t.y);
-    hover
-      .poly([
-        p.x,
-        p.y,
-        p.x + TILE_W / 2,
-        p.y + TILE_H / 2,
-        p.x,
-        p.y + TILE_H,
-        p.x - TILE_W / 2,
-        p.y + TILE_H / 2,
-      ])
-      .fill({ color: 0xffffff, alpha: 0.25 })
-      .stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
-    const name = TERRAIN_NAMES[terrain[tileIndex(t.x, t.y)] ?? 0] ?? '?';
-    tileEl.textContent = `${t.x}, ${t.y} (${name})`;
-  }
+  tools.setFunds(snapshot.funds);
+  toolButtons.forEach((b) =>
+    b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
+  );
+  byId('undo').addEventListener('click', () => void tools.undo());
 
   void sim.start(
-    Comlink.proxy((snapshot) => {
-      tickEl.textContent = String(snapshot.tick);
+    Comlink.proxy((s) => {
+      tickEl.textContent = String(s.tick);
     }),
   );
 
-  // Boucle d'affichage : caméra, découpage de la vue, compteur d'images/s.
+  // Boucle d'affichage : caméra, découpage de la vue, outils, compteur d'images/s.
   let frames = 0;
   let lastFpsUpdate = performance.now();
+  let lastCam = '';
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
-    map.cull(camera.viewRect());
-    updateHover();
+    const view = camera.viewRect();
+    map.cull(view);
+    roadLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
+    const cam = `${camera.x},${camera.y},${camera.zoom}`;
+    if (cam !== lastCam) {
+      lastCam = cam;
+      tools.refresh();
+    }
+    const t = tools.hovered();
+    tileEl.textContent = t
+      ? `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[tileIndex(t.x, t.y)] ?? 0] ?? '?'})`
+      : '–';
     frames += 1;
     const now = performance.now();
     if (now - lastFpsUpdate >= 500) {
@@ -120,7 +125,7 @@ async function boot(): Promise<void> {
   });
 
   // Accès de débogage depuis la console du navigateur.
-  Object.assign(window, { slop: { app, camera, map } });
+  Object.assign(window, { slop: { app, camera, map, tools, sim } });
 }
 
 void boot();

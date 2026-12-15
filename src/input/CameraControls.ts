@@ -44,7 +44,10 @@ export class CameraControls {
       },
       { passive: false },
     );
-    window.addEventListener('keydown', (e) => this.keys.add(e.key.toLowerCase()));
+    window.addEventListener('keydown', (e) => {
+      // Ctrl+Z sert à annuler, pas à déplacer la vue.
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.key.toLowerCase());
+    });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
   }
