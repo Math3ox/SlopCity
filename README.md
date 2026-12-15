@@ -26,5 +26,6 @@ Puis ouvrir l'adresse affichée (par défaut http://localhost:5173).
 ## Organisation
 
 - `src/main.ts` : démarrage et boucle d'affichage.
+- `src/render/` : affichage. Le sol (relief, eau, routes, zones, aperçu des outils) est peint au pixel près par un shader (`groundShader.ts`), les arbres sont des sprites en pixel art.
 - `src/sim/` : la simulation, qui tourne dans un Web Worker séparé.
 - `src/shared/` : types communs à l'affichage et à la simulation.

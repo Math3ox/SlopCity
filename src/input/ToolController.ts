@@ -1,10 +1,6 @@
 import type { Remote } from 'comlink';
-import type { Graphics } from 'pixi.js';
 import type { Camera } from '../render/Camera';
-import { TILE_H, TILE_W, tileToWorld, worldToTile } from '../render/iso';
-import type { RoadRenderer } from '../render/RoadRenderer';
-import type { TreeRenderer } from '../render/TreeRenderer';
-import { ZONE_COLORS, type ZoneRenderer } from '../render/ZoneRenderer';
+import { type DataLayer, ZONE_COLORS } from '../render/GroundRenderer';
 import type { ActionResult, SimApi } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
@@ -18,6 +14,12 @@ const ZONE_TOOLS: Partial<Record<ToolName, Zone>> = {
   zoneC: Zone.Commercial,
   zoneI: Zone.Industrial,
 };
+
+/** Ce qui affiche l'aperçu des tuiles visées et retrouve la tuile sous un point. */
+interface TilePicker {
+  setPreview(tiles: readonly Tile[], color: number): void;
+  pickTile(worldX: number, worldY: number): Tile;
+}
 
 interface ToolUi {
   /** Bulle de coût qui suit le curseur. */
@@ -47,11 +49,11 @@ export class ToolController {
     private readonly sim: Remote<SimApi>,
     private readonly camera: Camera,
     canvas: HTMLCanvasElement,
-    private readonly preview: Graphics,
+    private readonly preview: TilePicker,
     private readonly terrain: Uint8Array,
-    private readonly roads: RoadRenderer,
-    private readonly trees: TreeRenderer,
-    private readonly zones: ZoneRenderer,
+    private readonly roads: DataLayer & { roads: Uint8Array },
+    private readonly trees: DataLayer,
+    private readonly zones: DataLayer & { zones: Uint8Array },
     private readonly ui: ToolUi,
   ) {
     canvas.addEventListener('pointermove', (e) => {
@@ -115,7 +117,7 @@ export class ToolController {
   hovered(): Tile | undefined {
     if (this.mouseX < 0) return undefined;
     const w = this.camera.screenToWorld(this.mouseX, this.mouseY);
-    const t = worldToTile(w.x, w.y);
+    const t = this.preview.pickTile(w.x, w.y);
     return inBounds(t.x, t.y) ? t : undefined;
   }
 
@@ -154,12 +156,11 @@ export class ToolController {
   }
 
   private drawPreview(hovered: Tile | undefined): void {
-    const g = this.preview;
-    g.clear();
     const label = this.ui.costLabel;
     const tiles = this.start ? this.plannedTiles() : hovered ? [hovered] : [];
     if (tiles.length === 0) {
       label.hidden = true;
+      this.preview.setPreview([], 0);
       return;
     }
     let color = 0xffffff;
@@ -174,20 +175,7 @@ export class ToolController {
     } else {
       label.hidden = true;
     }
-    for (const { x, y } of tiles) {
-      const p = tileToWorld(x, y);
-      g.poly([
-        p.x,
-        p.y,
-        p.x + TILE_W / 2,
-        p.y + TILE_H / 2,
-        p.x,
-        p.y + TILE_H,
-        p.x - TILE_W / 2,
-        p.y + TILE_H / 2,
-      ]);
-    }
-    g.fill({ color, alpha: 0.3 }).stroke({ width: 1.5, color, alpha: 0.9 });
+    this.preview.setPreview(tiles, color);
   }
 
   private cancel(): void {

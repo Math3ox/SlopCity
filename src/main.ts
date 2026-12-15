@@ -1,14 +1,13 @@
 import * as Comlink from 'comlink';
-import { Application, Container, Graphics } from 'pixi.js';
+import { Application, Container } from 'pixi.js';
 import { CameraControls } from './input/CameraControls';
 import { ToolController, type ToolName } from './input/ToolController';
 import { Camera } from './render/Camera';
+import { GroundRenderer } from './render/GroundRenderer';
+import { Heightmap } from './render/heightmap';
 import { tileToWorld } from './render/iso';
-import { MapRenderer } from './render/MapRenderer';
-import { RoadRenderer } from './render/RoadRenderer';
-import { buildTerrainTextures } from './render/textures';
+import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
-import { ZoneRenderer } from './render/ZoneRenderer';
 import type { SimApi } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
@@ -47,8 +46,12 @@ async function boot(): Promise<void> {
   ]);
 
   const app = new Application();
+  const dpr = window.devicePixelRatio || 1;
   await app.init({
     resizeTo: window,
+    resolution: dpr,
+    autoDensity: true,
+    roundPixels: true,
     background: 0x1b2430,
     antialias: false,
     preference: 'webgl',
@@ -59,22 +62,13 @@ async function boot(): Promise<void> {
   const world = new Container();
   app.stage.addChild(world);
 
-  const textures = buildTerrainTextures();
-  const map = new MapRenderer(terrain, MAP_SIZE, textures);
-  const roadLayer = new RoadRenderer(terrain, roads, MAP_SIZE);
-  const treeLayer = new TreeRenderer(trees, MAP_SIZE, textures);
-  const zoneLayer = new ZoneRenderer(zones, MAP_SIZE);
-  const preview = new Graphics();
-  world.addChild(
-    map.container,
-    zoneLayer.container,
-    roadLayer.container,
-    map.grid,
-    preview,
-    treeLayer.container,
-  );
+  // Le sol (relief, eau, routes, zones, aperçu) est peint par un seul shader au pixel près.
+  const heights = new Heightmap(terrain, MAP_SIZE, seed);
+  const ground = new GroundRenderer(terrain, roads, zones, trees.slice(), heights, MAP_SIZE);
+  const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
+  world.addChild(ground.container, treeLayer.container);
 
-  const camera = new Camera(world, app.screen.width, app.screen.height);
+  const camera = new Camera(world, app.screen.width, app.screen.height, dpr);
   const center = tileToWorld(MAP_SIZE / 2, MAP_SIZE / 2);
   camera.x = center.x;
   camera.y = center.y;
@@ -89,11 +83,11 @@ async function boot(): Promise<void> {
     sim,
     camera,
     app.canvas,
-    preview,
+    ground,
     terrain,
-    roadLayer,
+    ground.roadLayer,
     treeLayer,
-    zoneLayer,
+    ground.zoneLayer,
     {
       costLabel: costEl,
       toast(message) {
@@ -108,7 +102,7 @@ async function boot(): Promise<void> {
       setActiveTool(tool) {
         toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
-        map.grid.visible = tool !== 'select';
+        ground.gridVisible = tool !== 'select';
       },
     },
   );
@@ -131,11 +125,9 @@ async function boot(): Promise<void> {
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     const view = camera.viewRect();
-    map.cull(view);
-    roadLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
-    treeLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
-    zoneLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
-    treeLayer.setZoom(camera.zoom);
+    ground.update(view, camera.level, performance.now() / 1000);
+    treeLayer.cull(view, (i, v) => ground.isChunkVisible(i, v));
+    treeLayer.setZoom(camera.level);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {
       lastCam = cam;
@@ -160,7 +152,7 @@ async function boot(): Promise<void> {
   });
 
   // Accès de débogage depuis la console du navigateur.
-  Object.assign(window, { slop: { app, camera, map, tools, sim } });
+  Object.assign(window, { slop: { app, camera, ground, trees: treeLayer, tools, sim } });
 }
 
 void boot();
