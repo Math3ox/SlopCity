@@ -1,8 +1,8 @@
 import { Container, Graphics, type Rectangle } from 'pixi.js';
 import { Net, STRUCTURES, Service, Structure, structureType } from '../shared/utilities';
 import { tileIndex } from '../shared/world';
-import { TILE_H, TILE_W, tileToWorld } from './iso';
-import { CHUNK_SIZE } from './MapRenderer';
+import { CHUNK_SIZE } from './GroundRenderer';
+import { LEGACY_SCALE as K, groundToWorld } from './iso';
 
 /** Vue de la carte : normale, ou réseau électrique, ou réseau d'eau. */
 export type ServiceView = 'normal' | 'power' | 'water';
@@ -16,23 +16,16 @@ const UNSERVED = 0xe5484d;
 
 /** Centre de la tuile dans le monde. */
 function center(x: number, y: number): { x: number; y: number } {
-  const p = tileToWorld(x, y);
-  return { x: p.x, y: p.y + TILE_H / 2 };
+  return groundToWorld(x + 0.5, y + 0.5);
 }
 
 /** Losange d'une tuile. */
 function diamond(g: Graphics, x: number, y: number): Graphics {
-  const p = tileToWorld(x, y);
-  return g.poly([
-    p.x,
-    p.y,
-    p.x + TILE_W / 2,
-    p.y + TILE_H / 2,
-    p.x,
-    p.y + TILE_H,
-    p.x - TILE_W / 2,
-    p.y + TILE_H / 2,
-  ]);
+  const t = groundToWorld(x, y);
+  const r = groundToWorld(x + 1, y);
+  const b = groundToWorld(x + 1, y + 1);
+  const l = groundToWorld(x, y + 1);
+  return g.poly([t.x, t.y, r.x, r.y, b.x, b.y, l.x, l.y]);
 }
 
 /** Bloc isométrique posé sur l'emprise n×n, haut de h pixels. */
@@ -44,10 +37,11 @@ function isoBox(
   h: number,
   colors: { top: number; left: number; right: number },
 ): void {
-  const t = tileToWorld(x, y);
-  const r = tileToWorld(x + n, y);
-  const b = tileToWorld(x + n, y + n);
-  const l = tileToWorld(x, y + n);
+  const t = groundToWorld(x, y);
+  const r = groundToWorld(x + n, y);
+  const b = groundToWorld(x + n, y + n);
+  const l = groundToWorld(x, y + n);
+  h *= K;
   g.poly([l.x, l.y, b.x, b.y, b.x, b.y - h, l.x, l.y - h]).fill(colors.left);
   g.poly([b.x, b.y, r.x, r.y, r.x, r.y - h, b.x, b.y - h]).fill(colors.right);
   g.poly([t.x, t.y - h, r.x, r.y - h, b.x, b.y - h, l.x, l.y - h]).fill(colors.top);
@@ -68,7 +62,7 @@ function drawStructure(g: Graphics, type: Structure, x: number, y: number): void
   } else if (type === Structure.WaterPump) {
     isoBox(g, x, y, 2, 14, { top: 0x7d8a91, left: 0x9aa7ad, right: 0x66737a });
     const c = center(x + 0.5, y + 0.5);
-    g.ellipse(c.x, c.y - 14 - 2, 16, 8).fill(0x3d7fb8);
+    g.ellipse(c.x, c.y - 16 * K, 16 * K, 8 * K).fill(0x3d7fb8);
     isoBox(g, x + 1.1, y + 1.1, 0.6, 26, { top: 0xb8c4c9, left: 0xd0d8dc, right: 0x9aa7ad });
   }
 }
@@ -185,10 +179,10 @@ export class UtilityRenderer {
     const served = this.view === 'water' ? SERVED_WATER : SERVED_POWER;
     if (this.view !== 'normal') {
       // Assombrit la carte pour faire ressortir les tuiles servies ou non.
-      const a = tileToWorld(x0, y0);
-      const b = tileToWorld(x1, y0);
-      const c = tileToWorld(x1, y1);
-      const d = tileToWorld(x0, y1);
+      const a = groundToWorld(x0, y0);
+      const b = groundToWorld(x1, y0);
+      const c = groundToWorld(x1, y1);
+      const d = groundToWorld(x0, y1);
       o.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color: 0x0b1020, alpha: 0.45 });
     }
 
@@ -212,8 +206,8 @@ export class UtilityRenderer {
         if ((this.nets[i] ?? 0) & Net.PowerLine) {
           this.drawLink(g, x, y, Net.PowerLine, WIRE, 1);
           const c = center(x, y);
-          g.rect(c.x - 1, c.y - 18, 2, 18).fill(POLE);
-          g.rect(c.x - 5, c.y - 18, 10, 2).fill(POLE);
+          g.rect(c.x - 1, c.y - 18 * K, 2, 18 * K).fill(POLE);
+          g.rect(c.x - 5 * K, c.y - 18 * K, 10 * K, 2).fill(POLE);
         }
         const v = this.structures[i] ?? 0;
         if (v && (v & 15) === 0) drawStructure(g, structureType(v), x, y);
@@ -224,7 +218,7 @@ export class UtilityRenderer {
   /** Relie le centre de la tuile à ses voisines du même réseau (fil ou tuyau). */
   private drawLink(g: Graphics, x: number, y: number, bit: number, color: number, w: number) {
     const c = center(x, y);
-    const lift = bit === Net.PowerLine ? 17 : 0;
+    const lift = bit === Net.PowerLine ? 17 * K : 0;
     let any = false;
     for (const [nx, ny] of [
       [x + 1, y],

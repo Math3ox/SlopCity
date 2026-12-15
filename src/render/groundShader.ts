@@ -1,0 +1,255 @@
+/**
+ * Shader du sol : chaque pixel du monde est calculé au pixel près, sans filtrage.
+ *
+ * Il reprend le style validé (scripts ville-v1) : facettes de relief ombrées par une
+ * lumière en haut à gauche, rampes de couleurs posées à la main, trame de Bayer 4×4
+ * entre deux teintes, grain en touffes de 1 à 3 px, berge de sable fine, eau à reflets,
+ * routes avec trottoirs, pointillés et passages piétons. Les coordonnées de pixel
+ * sont celles du monde (zoom 1), si bien que le motif ne glisse pas quand on se déplace.
+ */
+
+export const groundVertex = /* glsl */ `#version 300 es
+in vec2 aPosition;
+in vec3 aMeta; // altitude affichée, altitude du sol, type (0 sol, 1 bord est, 2 bord sud)
+
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+
+out vec2 vWS;
+out float vZ;
+out float vH;
+out float vKind;
+
+void main() {
+  mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+  gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+  vWS = aPosition;
+  vZ = aMeta.x;
+  vH = aMeta.y;
+  vKind = aMeta.z;
+}
+`;
+
+export const groundFragment = /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+
+in vec2 vWS;
+in float vZ;
+in float vH;
+in float vKind;
+
+uniform sampler2D uTiles;   // R terrain, G route (16 + connexions), B zone, A arbres
+uniform sampler2D uPreview; // R code de couleur de l'aperçu
+uniform float uLevel;       // palier de zoom (1 = taille réelle)
+uniform float uGrid;
+uniform float uTime;
+uniform float uMapTiles;
+
+out vec4 finalColor;
+
+const float PX = 3.5;
+const float TILE = 16.0;
+
+#define C(h) (vec3(float((h >> 16) & 255), float((h >> 8) & 255), float(h & 255)) / 255.0)
+
+const int GRASS[7] = int[7](0x263c15, 0x2f4a1a, 0x3a5a20, 0x456b26, 0x517c2d, 0x5d8c34, 0x6a9c3c);
+const int SAND[5] = int[5](0x6e6145, 0x837452, 0x988860, 0xab9b6e, 0xbcab7c);
+const int ASPHALT[4] = int[4](0x2a2b2e, 0x323336, 0x3a3b3e, 0x424346);
+const int WALK[4] = int[4](0x77726a, 0x868176, 0x959084, 0xa39d90);
+const int EARTH[4] = int[4](0x5b4330, 0x4e3928, 0x6a4f37, 0x45332a);
+const int LEAF[4] = int[4](0x1d3518, 0x2a4a1c, 0x36602a, 0x4a7a33);
+const int PREVIEW[8] = int[8](0, 0xffffff, 0x46c46a, 0xf5a524, 0xe5484d, 0x3fbf5f, 0x3d8bfd, 0xf0b429);
+const int ZONE[4] = int[4](0, 0x3fbf5f, 0x3d8bfd, 0xf0b429);
+const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
+                                  3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+
+float hash(ivec2 p, uint k) {
+  uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u + k * 2246822519u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  h ^= h >> 16u;
+  return float(h & 0xffffffu) / 16777215.0;
+}
+
+/** Bruit blanc légèrement flouté : des touffes de 1 à 3 px. */
+float grain(ivec2 p) {
+  return (2.0 * hash(p, 1u) + hash(p + ivec2(1, 0), 1u) + hash(p - ivec2(1, 0), 1u)
+        + hash(p + ivec2(0, 1), 1u) + hash(p - ivec2(0, 1), 1u)) / 6.0;
+}
+
+/** Modulo toujours positif (le % du GLSL n'est pas défini pour les négatifs). */
+int imod(int a, int b) {
+  return a - b * int(floor(float(a) / float(b)));
+}
+
+float bayer(ivec2 p) {
+  ivec2 m = ivec2(imod(p.x, 4), imod(p.y, 4));
+  return BAYER[m.y * 4 + m.x] / 16.0;
+}
+
+/** Indice de teinte dans une rampe de n couleurs : trame entre deux voisines, puis grain. */
+int rampIndex(int n, float shade, ivec2 p, float f) {
+  float t = clamp(shade, 0.0, 1.0) * float(n - 1);
+  int k = int(t);
+  if (t - float(k) > bayer(p)) k++;
+  if (f > 0.68) k++;
+  else if (f < 0.3) k--;
+  return clamp(k, 0, n - 1);
+}
+
+/** Bande de route de demi-largeur hw (m), avec ses bras vers les voisines. */
+bool band(vec2 c, int m, float hw) {
+  if (abs(c.x) < hw && abs(c.y) < hw) return true;
+  if ((m & 1) != 0 && c.y < 0.0 && abs(c.x) < hw) return true;
+  if ((m & 2) != 0 && c.x > 0.0 && abs(c.y) < hw) return true;
+  if ((m & 4) != 0 && c.y > 0.0 && abs(c.x) < hw) return true;
+  if ((m & 8) != 0 && c.x < 0.0 && abs(c.y) < hw) return true;
+  return false;
+}
+
+/** Marquage au sol : 1 pointillé, 2 passage piéton, 0 rien. */
+int marking(vec2 c, vec2 g, int m) {
+  int arms = (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+  for (int k = 0; k < 4; k++) {
+    if ((m & (1 << k)) == 0) continue;
+    // Distance le long du bras, position en travers, coordonnée globale le long.
+    float along = k == 0 ? -c.y : k == 1 ? c.x : k == 2 ? c.y : -c.x;
+    float across = (k == 0 || k == 2) ? c.x : c.y;
+    float glob = (k == 0 || k == 2) ? g.y : g.x;
+    if (abs(across) >= 4.0 || along < -4.0) continue;
+    if (arms >= 3) {
+      if (along > 4.5 && along < 6.0 && mod(floor(across * 2.0), 2.0) == 0.0) return 2;
+      if (along > 6.5 && abs(across) < 0.25 && mod(floor(glob / 3.0), 2.0) == 0.0) return 1;
+    } else if (along > -0.25 && abs(across) < 0.25 && mod(floor(glob / 3.0), 2.0) == 0.0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/** Zone d'une tuile (0 hors carte ou sur une route). */
+int zoneAt(ivec2 t) {
+  if (t.x < 0 || t.y < 0 || t.x >= int(uMapTiles) || t.y >= int(uMapTiles)) return 0;
+  vec4 d = texelFetch(uTiles, t, 0) * 255.0 + 0.5;
+  return int(d.g) >= 16 ? 0 : int(d.b);
+}
+
+void main() {
+  vec2 ws = vWS;
+  vec2 cell = floor(ws);
+  ivec2 ip = ivec2(cell);
+  // Tout est évalué au centre du pixel du monde : au zoom 2, un pixel du monde = 2×2 pixels nets.
+  vec2 dws = vec2(dFdx(ws.x), dFdy(ws.y));
+  vec2 dz = vec2(dFdx(vZ), dFdy(vZ)) / dws;
+  vec2 dh = vec2(dFdx(vH), dFdy(vH)) / dws;
+  vec2 off = cell + 0.5 - ws;
+  float z = vZ + dot(dz, off);
+  float h = vH + dot(dh, off);
+  float f = grain(ip);
+
+  // Bords de la carte, en coupe.
+  if (vKind > 0.5) {
+    vec3 col;
+    if (z > h + 0.05) {
+      col = (imod(ip.y, 4) != 0) ? C(0x244e66) : C(0x2d5d78);
+    } else if (z < -7.0) {
+      col = C(0x3a3530);
+    } else {
+      int b = int((z + 40.0) / 2.2) % 4;
+      col = C(EARTH[(imod(ip.x + ip.y, 9) != 0) ? b : (b + 1) % 4]);
+    }
+    if (vKind < 1.5) col *= 0.82; // face est, à l'ombre
+    finalColor = vec4(col, 1.0);
+    return;
+  }
+
+  // Point du sol (m) sous le pixel, et normale de la facette.
+  float a = (cell.x + 0.5) / PX;
+  float b = (cell.y + 0.5 + z * PX) / (PX * 0.5);
+  vec2 g = vec2(a + b, b - a) * 0.5;
+  float am = ws.x / PX;
+  float bm = (ws.y + vZ * PX) / (PX * 0.5);
+  vec3 P = vec3((am + bm) * 0.5, (bm - am) * 0.5, vZ);
+  vec3 n = normalize(cross(dFdx(P), dFdy(P)));
+  if (n.z < 0.0) n = -n;
+  vec3 L = normalize(vec3(-0.45, 0.6, 0.62));
+  float shade = (dot(n, L) - 0.35) * 1.7;
+
+  ivec2 tile = clamp(ivec2(floor(g / TILE)), ivec2(0), ivec2(int(uMapTiles) - 1));
+  vec4 td = texelFetch(uTiles, tile, 0) * 255.0 + 0.5;
+  int roadCode = int(td.g);
+  int zone = int(td.b);
+  int trees = int(td.a);
+  vec2 uv = g - vec2(tile) * TILE;
+  vec2 c = uv - 8.0;
+  float edge = min(min(uv.x, TILE - uv.x), min(uv.y, TILE - uv.y));
+
+  bool water = h < 0.0;
+  vec3 col;
+  if (water) {
+    // Écume claire d'un pixel le long des berges.
+    float step1 = max(abs(dh.x), abs(dh.y));
+    int k = imod(ip.x + 2 * ip.y + int(uTime * 2.0), 19);
+    if (h + step1 * 1.2 >= 0.0) col = C(0x7fb0c4);
+    else if (k < 3 && imod(ip.y * 7 + int(floor(float(ip.x) / 6.0)), 5) == 0) col = C(0x5f93ad);
+    else col = C(0x2d5d78);
+  } else if (h < 0.12 + 0.3 * f) {
+    col = C(SAND[rampIndex(5, shade, ip, f)]);
+  } else {
+    col = C(GRASS[rampIndex(7, shade, ip, f)]);
+  }
+
+  bool road = roadCode >= 16;
+  int mask = roadCode & 15;
+
+  // Forêts vues de loin : taches de feuillage tramées à la place des arbres.
+  if (!water && !road && trees > 0 && uLevel < 0.5) {
+    if (hash(ip, 7u) < float(trees) * 0.3) col = C(LEAF[int(hash(ip, 9u) * 3.99)]);
+  }
+
+  // Zones : liseré d'un pixel et trame claire de la couleur de la zone.
+  if (!water && !road && zone > 0) {
+    vec3 zc = C(ZONE[zone]);
+    // Liseré seulement au bord de la zone, pas entre deux cases de la même zone.
+    float zedge = 99.0;
+    if (zoneAt(tile + ivec2(-1, 0)) != zone) zedge = min(zedge, uv.x);
+    if (zoneAt(tile + ivec2(1, 0)) != zone) zedge = min(zedge, TILE - uv.x);
+    if (zoneAt(tile + ivec2(0, -1)) != zone) zedge = min(zedge, uv.y);
+    if (zoneAt(tile + ivec2(0, 1)) != zone) zedge = min(zedge, TILE - uv.y);
+    if (zedge > 0.7 && zedge < 1.15) col = mix(col, zc, 0.85);
+    else if (uLevel < 1.0) col = mix(col, zc, 0.3); // de loin, la trame scintillerait
+    else if (edge >= 1.15 && imod(ip.x + ip.y, 4) == 0 && imod(ip.y, 2) == 0) col = mix(col, zc, 0.55);
+  }
+
+  if (road) {
+    float rs = 0.45 + (shade - 0.45) * 0.5;
+    if (water) {
+      // Pont : tablier, garde-corps clairs et ombre sur l'eau.
+      if (band(c, mask, 4.0)) {
+        int mk = marking(c, g, mask);
+        col = mk == 1 ? C(0xd8d2b8) : C(ASPHALT[rampIndex(4, rs, ip, f)]);
+      } else if (band(c, mask, 4.6)) {
+        col = (imod(ip.x, 4) == 0) ? C(0x64686a) : C(0xd2cdbe);
+      } else if (band(c - vec2(1.5, 0.0), mask, 4.6)) {
+        col *= 0.62;
+      }
+    } else if (band(c, mask, 4.0)) {
+      int mk = marking(c, g, mask);
+      col = mk == 1 ? C(0xd8d2b8) : mk == 2 ? C(0xcfcab9) : C(ASPHALT[rampIndex(4, rs, ip, f)]);
+    } else if (band(c, mask, 6.0)) {
+      col = C(WALK[rampIndex(4, rs, ip, f)]);
+    }
+  }
+
+  if (uGrid > 0.5 && edge < 0.2) col = min(col * 1.18 + 0.02, vec3(1.0));
+
+  int pv = int(texelFetch(uPreview, tile, 0).r * 255.0 + 0.5);
+  if (pv > 0) {
+    vec3 pc = C(PREVIEW[pv & 7]);
+    col = edge < 0.45 ? pc : mix(col, pc, 0.3);
+  }
+
+  finalColor = vec4(col, 1.0);
+}
+`;
