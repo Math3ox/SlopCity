@@ -57,6 +57,7 @@
         border-radius: 6px;
         padding: 6px 12px;
         cursor: pointer;
+        white-space: nowrap;
       }
       #tools button:hover {
         background: rgba(255, 255, 255, 0.1);
@@ -64,6 +65,26 @@
       #tools button.active {
         background: #2f6fb0;
         border-color: #5a9be0;
+      }
+      /* Pastille de couleur des outils de zonage. */
+      #tools button.zone-r::before,
+      #tools button.zone-c::before,
+      #tools button.zone-i::before {
+        content: '';
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        margin-right: 6px;
+        border-radius: 2px;
+      }
+      #tools button.zone-r::before {
+        background: #3fbf5f;
+      }
+      #tools button.zone-c::before {
+        background: #3d8bfd;
+      }
+      #tools button.zone-i::before {
+        background: #f0b429;
       }
       #cost {
         position: fixed;
@@ -103,6 +124,9 @@
     <div id="tools">
       <button data-tool="select" class="active" title="Sélection (Échap)">Sélection</button>
       <button data-tool="road" title="Route (R)">Route</button>
+      <button data-tool="zoneR" class="zone-r" title="Zone résidentielle (1)">Résidentiel</button>
+      <button data-tool="zoneC" class="zone-c" title="Zone commerciale (2)">Commerce</button>
+      <button data-tool="zoneI" class="zone-i" title="Zone industrielle (3)">Industrie</button>
       <button data-tool="bulldoze" title="Bulldozer (B)">Bulldozer</button>
       <button id="undo" title="Annuler (Ctrl+Z)">Annuler</button>
     </div>

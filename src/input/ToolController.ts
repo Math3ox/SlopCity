@@ -4,11 +4,20 @@ import type { Camera } from '../render/Camera';
 import { TILE_H, TILE_W, tileToWorld, worldToTile } from '../render/iso';
 import type { RoadRenderer } from '../render/RoadRenderer';
 import type { TreeRenderer } from '../render/TreeRenderer';
+import { ZONE_COLORS, type ZoneRenderer } from '../render/ZoneRenderer';
 import type { ActionResult, SimApi } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
-import { inBounds } from '../shared/world';
+import { inBounds, tileIndex } from '../shared/world';
+import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
 
-export type ToolName = 'select' | 'road' | 'bulldoze';
+export type ToolName = 'select' | 'road' | 'bulldoze' | 'zoneR' | 'zoneC' | 'zoneI';
+
+/** Type de zone tracé par chaque outil de zonage. */
+const ZONE_TOOLS: Partial<Record<ToolName, Zone>> = {
+  zoneR: Zone.Residential,
+  zoneC: Zone.Commercial,
+  zoneI: Zone.Industrial,
+};
 
 interface ToolUi {
   /** Bulle de coût qui suit le curseur. */
@@ -42,6 +51,7 @@ export class ToolController {
     private readonly terrain: Uint8Array,
     private readonly roads: RoadRenderer,
     private readonly trees: TreeRenderer,
+    private readonly zones: ZoneRenderer,
     private readonly ui: ToolUi,
   ) {
     canvas.addEventListener('pointermove', (e) => {
@@ -76,6 +86,9 @@ export class ToolController {
       const key = e.key.toLowerCase();
       if (key === 'r') this.setTool('road');
       else if (key === 'b') this.setTool('bulldoze');
+      else if (key === '1') this.setTool('zoneR');
+      else if (key === '2') this.setTool('zoneC');
+      else if (key === '3') this.setTool('zoneI');
       else if (key === 'escape') {
         if (this.start) this.cancel();
         else this.setTool('select');
@@ -121,9 +134,23 @@ export class ToolController {
   }
 
   private plannedCost(tiles: Tile[]): number {
-    return this.tool === 'road'
-      ? roadPathCost(tiles, this.terrain, this.roads.roads)
-      : bulldozeCost(tiles, this.roads.roads);
+    const zone = ZONE_TOOLS[this.tool];
+    if (zone !== undefined) {
+      return zoneCost(tiles, zone, this.terrain, this.roads.roads, this.zones.zones);
+    }
+    if (this.tool === 'road') return roadPathCost(tiles, this.terrain, this.roads.roads);
+    let zoned = 0;
+    for (const { x, y } of tiles) {
+      if (inBounds(x, y) && this.zones.zones[tileIndex(x, y)]) zoned++;
+    }
+    return bulldozeCost(tiles, this.roads.roads) + zoned * DEZONE_COST;
+  }
+
+  /** Couleur de l'aperçu pour l'outil courant. */
+  private toolColor(): number {
+    const zone = ZONE_TOOLS[this.tool];
+    if (zone !== undefined) return ZONE_COLORS[zone] ?? 0xffffff;
+    return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
   private drawPreview(hovered: Tile | undefined): void {
@@ -139,7 +166,7 @@ export class ToolController {
     if (this.start) {
       const cost = this.plannedCost(tiles);
       const affordable = cost <= this.funds;
-      color = !affordable ? 0xe5484d : this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
+      color = !affordable ? 0xe5484d : this.toolColor();
       label.hidden = false;
       label.textContent = `${cost.toLocaleString('fr-FR')} §`;
       label.classList.toggle('too-expensive', !affordable);
@@ -174,10 +201,13 @@ export class ToolController {
     if (!start || !current || this.busy) return;
     this.busy = true;
     try {
+      const zone = ZONE_TOOLS[this.tool];
       const result =
-        this.tool === 'road'
-          ? await this.sim.buildRoad(start, current)
-          : await this.sim.bulldoze(start, current);
+        zone !== undefined
+          ? await this.sim.zone(start, current, zone)
+          : this.tool === 'road'
+            ? await this.sim.buildRoad(start, current)
+            : await this.sim.bulldoze(start, current);
       this.handle(result);
     } finally {
       this.busy = false;
@@ -192,6 +222,7 @@ export class ToolController {
     }
     this.roads.applyChanges(result.roadChanges);
     this.trees.applyChanges(result.treeChanges);
+    this.zones.applyChanges(result.zoneChanges);
     this.setFunds(result.funds);
     if (okMessage) this.ui.toast(okMessage);
   }

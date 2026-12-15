@@ -34,6 +34,10 @@ const api: SimApi = {
     const copy = sim.trees.slice();
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getZones() {
+    const copy = sim.zones.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
   getSnapshot() {
     return sim.snapshot();
   },
@@ -42,6 +46,9 @@ const api: SimApi = {
   },
   bulldoze(from, to) {
     return sim.bulldoze(from, to);
+  },
+  zone(from, to, zone) {
+    return sim.zone(from, to, zone);
   },
   undo() {
     return sim.undo();
