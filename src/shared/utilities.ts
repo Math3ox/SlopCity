@@ -16,6 +16,8 @@ export interface StructureSpec {
   /** Côté de l'emprise carrée, en tuiles. */
   size: number;
   cost: number;
+  /** Entretien, en § par mois. */
+  upkeep: number;
   /** Ce que le bâtiment produit. */
   service: number;
   /** Nombre de tuiles qu'il peut alimenter. */
@@ -27,6 +29,7 @@ export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
     name: 'Centrale au charbon',
     size: 3,
     cost: 3000,
+    upkeep: 250,
     service: Service.Power,
     capacity: 800,
   },
@@ -34,6 +37,7 @@ export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
     name: 'Pompe à eau',
     size: 2,
     cost: 1200,
+    upkeep: 100,
     service: Service.Water,
     capacity: 500,
   },

@@ -28,4 +28,19 @@ Puis ouvrir l'adresse affichée (par défaut http://localhost:5173).
 - `src/main.ts` : démarrage et boucle d'affichage.
 - `src/render/` : affichage. Le sol (relief, eau, routes, zones, aperçu des outils) est peint au pixel près par un shader (`groundShader.ts`), les arbres sont des sprites en pixel art.
 - `src/sim/` : la simulation, qui tourne dans un Web Worker séparé.
-- `src/shared/` : types communs à l'affichage et à la simulation.
+- `src/shared/` : types communs à l'affichage et à la simulation (calendrier, budget, format de sauvegarde).
+- `src/ui/` : panneaux HTML (temps, finances, sauvegarde).
+
+## Brancher un coût au budget
+
+Un nouveau bâtiment ajoute sa ligne de dépense dans la simulation :
+
+```ts
+sim.budget.addExpense({
+  id: 'centrales',
+  label: 'Centrales',
+  monthly: (s) => nbCentrales(s) * 300,
+});
+```
+
+Le montant est recalculé chaque mois et apparaît tout seul dans le panneau Finances. Pour sauvegarder une nouvelle grille, ajouter son nom à `SAVED_LAYERS` dans `src/sim/simulation.ts`.

@@ -1,11 +1,17 @@
+import type { BudgetReport, TaxedZone } from './budget';
+import type { Speed } from './calendar';
 import type { Tile } from './roads';
+import type { SaveData } from './save';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
+  /** Jours écoulés depuis le début de la partie (un tick = un jour). */
   tick: number;
   funds: number;
+  /** Solde du dernier mois clos, ou null avant la fin du premier mois. */
+  lastMonthNet: number | null;
   /** Production et demande d'électricité et d'eau, en tuiles. */
   power: NetworkStats;
   water: NetworkStats;
@@ -17,6 +23,15 @@ export interface SimSnapshot {
   buildingChanges: number[];
   /** Arbres abattus par la croissance : [index, 0…]. */
   treeChanges: number[];
+}
+
+/** Budget affiché dans le panneau des finances. */
+export interface BudgetInfo {
+  /** Prévision pour le mois en cours. */
+  forecast: BudgetReport;
+  /** Bilan du dernier mois clos. */
+  last: BudgetReport | null;
+  taxRates: Record<TaxedZone, number>;
 }
 
 /** Résultat d'une action du joueur (construire, démolir, annuler). */
@@ -79,6 +94,13 @@ export interface SimApi {
   start(onTick: (snapshot: SimSnapshot) => void): void;
   /** Met la simulation en pause. */
   pause(): void;
-  /** Change la vitesse : nombre de ticks par seconde (0 = pause). */
-  setSpeed(ticksPerSecond: number): void;
+  /** Change la vitesse du temps : 0 = pause, 1 à 3 = ×1 à ×3. */
+  setSpeed(speed: Speed): void;
+  getBudget(): BudgetInfo;
+  /** Change le taux d'impôt d'un type de zone (en %, borné de 0 à 20). */
+  setTaxRate(zone: TaxedZone, rate: number): BudgetInfo;
+  /** Exporte la partie en cours. */
+  exportSave(): SaveData;
+  /** Remplace la partie en cours par une sauvegarde. */
+  loadGame(data: SaveData): void;
 }

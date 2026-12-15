@@ -10,6 +10,8 @@ import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
 import { BuildingRenderer } from './render/BuildingRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
+import { GameClock, loadPendingSave } from './ui/GameClock';
+import { takeLoadRequest } from './ui/saves';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
@@ -27,7 +29,6 @@ const TERRAIN_NAMES: Record<number, string> = {
 };
 
 async function boot(): Promise<void> {
-  const tickEl = byId('tick');
   const fpsEl = byId('fps');
   const tileEl = byId('tile');
   const fundsEl = byId('funds');
@@ -65,7 +66,19 @@ async function boot(): Promise<void> {
   const worker = new Worker(new URL('./sim/worker.ts', import.meta.url), { type: 'module' });
   const sim = Comlink.wrap<SimApi>(worker);
   const seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
-  await sim.newGame(seed);
+  // Après « Charger », la page est rechargée et reprend la dernière sauvegarde.
+  let loaded = false;
+  let loadMessage = '';
+  if (takeLoadRequest()) {
+    try {
+      loaded = await loadPendingSave(sim);
+      loadMessage = loaded ? 'Partie chargée' : 'Aucune sauvegarde trouvée';
+    } catch (err) {
+      console.error(err);
+      loadMessage = 'Sauvegarde illisible, nouvelle partie';
+    }
+  }
+  if (!loaded) await sim.newGame(seed);
   const [terrain, roads, trees, zones, nets, structures, services, buildings, snapshot] =
     await Promise.all([
       sim.getTerrain(),
@@ -120,6 +133,12 @@ async function boot(): Promise<void> {
   const controls = new CameraControls(camera, app.canvas);
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  const toast = (message: string): void => {
+    toastEl.textContent = message;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toastEl.hidden = true), 2400);
+  };
   const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
   const viewButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-view]');
   const tools = new ToolController(
@@ -135,12 +154,7 @@ async function boot(): Promise<void> {
     buildingLayer,
     {
       costLabel: costEl,
-      toast(message) {
-        toastEl.textContent = message;
-        toastEl.hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => (toastEl.hidden = true), 1800);
-      },
+      toast,
       setFunds(funds) {
         fundsEl.textContent = `${funds.toLocaleString('fr-FR')} §`;
       },
@@ -166,9 +180,12 @@ async function boot(): Promise<void> {
   );
   showServices(snapshot);
 
+  const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
+  clock.onTick(snapshot);
+  if (loadMessage) toast(loadMessage);
   void sim.start(
     Comlink.proxy((s) => {
-      tickEl.textContent = String(s.tick);
+      clock.onTick(s);
       showServices(s);
       buildingLayer.applyChanges(s.buildingChanges);
       treeLayer.applyChanges(s.treeChanges);
@@ -212,7 +229,7 @@ async function boot(): Promise<void> {
   });
 
   // Accès de débogage depuis la console du navigateur.
-  Object.assign(window, { slop: { app, camera, ground, trees: treeLayer, tools, sim } });
+  Object.assign(window, { slop: { app, camera, ground, trees: treeLayer, tools, sim, clock } });
 }
 
 void boot();

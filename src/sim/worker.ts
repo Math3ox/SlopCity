@@ -1,8 +1,17 @@
 import * as Comlink from 'comlink';
-import type { SimApi, SimSnapshot } from '../shared/api';
+import type { BudgetInfo, SimApi, SimSnapshot } from '../shared/api';
+import { SPEED_TICKS_PER_SECOND } from '../shared/calendar';
 import { Simulation } from './simulation';
 
-const DEFAULT_TICKS_PER_SECOND = 4;
+const DEFAULT_TICKS_PER_SECOND = SPEED_TICKS_PER_SECOND[1];
+
+function budgetInfo(): BudgetInfo {
+  return {
+    forecast: sim.budget.report(sim),
+    last: sim.budget.lastReport ?? null,
+    taxRates: { ...sim.budget.taxRates },
+  };
+}
 
 let sim = new Simulation();
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -83,9 +92,26 @@ const api: SimApi = {
     ticksPerSecond = 0;
     restartTimer();
   },
-  setSpeed(value) {
-    ticksPerSecond = Math.max(0, value);
+  setSpeed(speed) {
+    ticksPerSecond = SPEED_TICKS_PER_SECOND[speed] ?? 0;
     restartTimer();
+  },
+  getBudget() {
+    return budgetInfo();
+  },
+  setTaxRate(zone, rate) {
+    sim.budget.setTaxRate(zone, rate);
+    return budgetInfo();
+  },
+  exportSave() {
+    const data = sim.toSave();
+    return Comlink.transfer(
+      data,
+      Object.values(data.layers).map((g) => g.buffer),
+    );
+  },
+  loadGame(data) {
+    sim = Simulation.fromSave(data);
   },
 };
 
