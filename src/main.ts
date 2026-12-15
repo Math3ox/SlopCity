@@ -8,8 +8,9 @@ import { MapRenderer } from './render/MapRenderer';
 import { RoadRenderer } from './render/RoadRenderer';
 import { buildTerrainTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
+import { UtilityRenderer } from './render/UtilityRenderer';
 import { ZoneRenderer } from './render/ZoneRenderer';
-import type { SimApi } from './shared/api';
+import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
 
@@ -30,6 +31,16 @@ async function boot(): Promise<void> {
   const fpsEl = byId('fps');
   const tileEl = byId('tile');
   const fundsEl = byId('funds');
+  const powerEl = byId('power');
+  const waterEl = byId('water');
+  const showServices = (s: SimSnapshot) => {
+    const fmt = (n: { capacity: number; demand: number }) =>
+      n.capacity === 0 ? 'aucune production' : `${n.demand} / ${n.capacity} tuiles`;
+    powerEl.textContent = fmt(s.power);
+    waterEl.textContent = fmt(s.water);
+    powerEl.classList.toggle('short', s.power.demand > s.power.capacity);
+    waterEl.classList.toggle('short', s.water.demand > s.water.capacity);
+  };
   const costEl = byId('cost');
   const toastEl = byId('toast');
 
@@ -38,11 +49,14 @@ async function boot(): Promise<void> {
   const sim = Comlink.wrap<SimApi>(worker);
   const seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
   await sim.newGame(seed);
-  const [terrain, roads, trees, zones, snapshot] = await Promise.all([
+  const [terrain, roads, trees, zones, nets, structures, services, snapshot] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
     sim.getTrees(),
     sim.getZones(),
+    sim.getNets(),
+    sim.getStructures(),
+    sim.getServices(),
     sim.getSnapshot(),
   ]);
 
@@ -64,6 +78,7 @@ async function boot(): Promise<void> {
   const roadLayer = new RoadRenderer(terrain, roads, MAP_SIZE);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, textures);
   const zoneLayer = new ZoneRenderer(zones, MAP_SIZE);
+  const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   const preview = new Graphics();
   world.addChild(
     map.container,
@@ -72,6 +87,7 @@ async function boot(): Promise<void> {
     map.grid,
     preview,
     treeLayer.container,
+    utilityLayer.container,
   );
 
   const camera = new Camera(world, app.screen.width, app.screen.height);
@@ -85,6 +101,7 @@ async function boot(): Promise<void> {
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
+  const viewButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-view]');
   const tools = new ToolController(
     sim,
     camera,
@@ -94,6 +111,7 @@ async function boot(): Promise<void> {
     roadLayer,
     treeLayer,
     zoneLayer,
+    utilityLayer,
     {
       costLabel: costEl,
       toast(message) {
@@ -110,6 +128,9 @@ async function boot(): Promise<void> {
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         map.grid.visible = tool !== 'select';
       },
+      setView(view) {
+        viewButtons.forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+      },
     },
   );
   tools.setFunds(snapshot.funds);
@@ -117,10 +138,17 @@ async function boot(): Promise<void> {
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
   );
   byId('undo').addEventListener('click', () => void tools.undo());
+  viewButtons.forEach((b) =>
+    b.addEventListener('click', () =>
+      tools.toggleView(b.dataset.view === 'water' ? 'water' : 'power'),
+    ),
+  );
+  showServices(snapshot);
 
   void sim.start(
     Comlink.proxy((s) => {
       tickEl.textContent = String(s.tick);
+      showServices(s);
     }),
   );
 
@@ -135,6 +163,7 @@ async function boot(): Promise<void> {
     roadLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     treeLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     zoneLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
+    utilityLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
     treeLayer.setZoom(camera.zoom);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {

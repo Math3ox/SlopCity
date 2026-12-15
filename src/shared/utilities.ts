@@ -1,0 +1,227 @@
+import type { Tile } from './roads';
+import { MAP_SIZE, Terrain, inBounds, tileIndex } from './world';
+
+/** Réseaux posés sur une tuile, en bits (une ligne et un tuyau peuvent se croiser). */
+export const Net = { PowerLine: 1, WaterPipe: 2 } as const;
+
+/** Services reçus par une tuile, en bits. */
+export const Service = { Power: 1, Water: 2 } as const;
+
+/** Bâtiments de service public. */
+export const Structure = { None: 0, CoalPlant: 1, WaterPump: 2 } as const;
+export type Structure = (typeof Structure)[keyof typeof Structure];
+
+export interface StructureSpec {
+  name: string;
+  /** Côté de l'emprise carrée, en tuiles. */
+  size: number;
+  cost: number;
+  /** Ce que le bâtiment produit. */
+  service: number;
+  /** Nombre de tuiles qu'il peut alimenter. */
+  capacity: number;
+}
+
+export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
+  [Structure.CoalPlant]: {
+    name: 'Centrale au charbon',
+    size: 3,
+    cost: 3000,
+    service: Service.Power,
+    capacity: 800,
+  },
+  [Structure.WaterPump]: {
+    name: 'Pompe à eau',
+    size: 2,
+    cost: 1200,
+    service: Service.Water,
+    capacity: 500,
+  },
+};
+
+/** Coût par tuile, en §. */
+export const POWER_LINE_COST = 5;
+export const WATER_PIPE_COST = 6;
+
+/**
+ * Valeur stockée dans le calque des bâtiments : type sur les 4 bits hauts,
+ * position dans l'emprise (dx + 4 dy) sur les 4 bits bas. On retrouve ainsi le coin.
+ */
+export function encodeStructure(type: Structure, dx: number, dy: number): number {
+  return (type << 4) | (dx + 4 * dy);
+}
+
+export function structureType(value: number): Structure {
+  return (value >> 4) as Structure;
+}
+
+/** Coin haut de l'emprise du bâtiment qui occupe la tuile (x, y). */
+export function structureOrigin(value: number, x: number, y: number): Tile {
+  const pos = value & 15;
+  return { x: x - (pos % 4), y: y - Math.floor(pos / 4) };
+}
+
+/** Tuiles de l'emprise d'un bâtiment posé avec son coin en (x, y). */
+export function footprint(type: Exclude<Structure, 0>, x: number, y: number): Tile[] {
+  const n = STRUCTURES[type].size;
+  const out: Tile[] = [];
+  for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) out.push({ x: x + dx, y: y + dy });
+  return out;
+}
+
+/** Raison pour laquelle on ne peut pas poser ce bâtiment ici, ou undefined si c'est possible. */
+export function placementProblem(
+  type: Exclude<Structure, 0>,
+  x: number,
+  y: number,
+  terrain: Uint8Array,
+  roads: Uint8Array,
+  structures: Uint8Array,
+  size = MAP_SIZE,
+): string | undefined {
+  const tiles = footprint(type, x, y);
+  for (const t of tiles) {
+    if (!inBounds(t.x, t.y, size)) return 'Hors de la carte';
+    const i = tileIndex(t.x, t.y, size);
+    if (terrain[i] === Terrain.Water) return 'Impossible sur l’eau';
+    if (roads[i]) return 'Une route est sur le passage';
+    if (structures[i]) return 'Un bâtiment est déjà là';
+  }
+  if (type === Structure.WaterPump) {
+    const nearWater = tiles.some(({ x: tx, y: ty }) =>
+      [
+        [tx + 1, ty],
+        [tx - 1, ty],
+        [tx, ty + 1],
+        [tx, ty - 1],
+      ].some(
+        ([nx = 0, ny = 0]) =>
+          inBounds(nx, ny, size) && terrain[tileIndex(nx, ny, size)] === Terrain.Water,
+      ),
+    );
+    if (!nearWater) return 'La pompe doit toucher l’eau';
+  }
+  return undefined;
+}
+
+/** Une ligne électrique ou un tuyau peut-il passer sur cette tuile ? */
+export function canLayNet(
+  bit: number,
+  x: number,
+  y: number,
+  terrain: Uint8Array,
+  structures: Uint8Array,
+  size = MAP_SIZE,
+): boolean {
+  if (!inBounds(x, y, size)) return false;
+  const i = tileIndex(x, y, size);
+  if (structures[i]) return false;
+  // Les tuyaux sont enterrés et passent sous l'eau ; les lignes non.
+  return bit === Net.WaterPipe || terrain[i] !== Terrain.Water;
+}
+
+export function netCost(
+  bit: number,
+  path: readonly Tile[],
+  terrain: Uint8Array,
+  nets: Uint8Array,
+  structures: Uint8Array,
+  size = MAP_SIZE,
+): number {
+  const unit = bit === Net.PowerLine ? POWER_LINE_COST : WATER_PIPE_COST;
+  let n = 0;
+  for (const { x, y } of path) {
+    if (!canLayNet(bit, x, y, terrain, structures, size)) continue;
+    if (!((nets[tileIndex(x, y, size)] ?? 0) & bit)) n++;
+  }
+  return n * unit;
+}
+
+/** Bilan d'un réseau : ce que les bâtiments produisent et ce que les tuiles demandent. */
+export interface NetworkStats {
+  capacity: number;
+  demand: number;
+}
+
+export interface ServiceResult {
+  /** Bits Service par tuile. */
+  service: Uint8Array;
+  power: NetworkStats;
+  water: NetworkStats;
+}
+
+/**
+ * Propage l'électricité et l'eau depuis les bâtiments producteurs.
+ * Le courant passe par les lignes, les zones et les bâtiments ; l'eau par les tuyaux,
+ * les zones et les bâtiments. Chaque tuile zonée consomme une unité. Quand la
+ * production ne suffit pas, les tuiles les plus éloignées restent sans service.
+ */
+export function computeServices(
+  nets: Uint8Array,
+  zones: Uint8Array,
+  structures: Uint8Array,
+  size = MAP_SIZE,
+): ServiceResult {
+  const service = new Uint8Array(size * size);
+  const one = (svc: number, lineBit: number): NetworkStats => {
+    const sources: number[] = [];
+    let capacity = 0;
+    for (let i = 0; i < structures.length; i++) {
+      const v = structures[i] ?? 0;
+      if (!v || (v & 15) !== 0) continue; // on ne compte que le coin de chaque bâtiment
+      const type = structureType(v);
+      if (type === Structure.None) continue;
+      const spec = STRUCTURES[type];
+      if (spec.service !== svc) continue;
+      capacity += spec.capacity;
+      sources.push(i);
+    }
+    let demand = 0;
+    for (let i = 0; i < zones.length; i++) if (zones[i]) demand++;
+
+    const conducts = (i: number) =>
+      ((nets[i] ?? 0) & lineBit) !== 0 || (zones[i] ?? 0) !== 0 || (structures[i] ?? 0) !== 0;
+    const seen = new Uint8Array(size * size);
+    const queue: number[] = [];
+    // Les sources : toutes les tuiles des bâtiments producteurs.
+    for (const s of sources) {
+      const origin = { x: s % size, y: Math.floor(s / size) };
+      const type = structureType(structures[s] ?? 0);
+      if (type === Structure.None) continue;
+      for (const t of footprint(type, origin.x, origin.y)) {
+        const i = tileIndex(t.x, t.y, size);
+        if (!seen[i]) {
+          seen[i] = 1;
+          queue.push(i);
+        }
+      }
+    }
+    let budget = capacity;
+    for (let head = 0; head < queue.length; head++) {
+      const i = queue[head] ?? 0;
+      if (zones[i]) {
+        if (budget <= 0) continue; // plus de courant : la tuile reste dans le noir et ne transmet pas
+        budget--;
+      }
+      service[i] = (service[i] ?? 0) | svc;
+      const x = i % size;
+      const y = Math.floor(i / size);
+      for (const [nx, ny] of [
+        [x + 1, y],
+        [x - 1, y],
+        [x, y + 1],
+        [x, y - 1],
+      ] as const) {
+        if (!inBounds(nx, ny, size)) continue;
+        const j = tileIndex(nx, ny, size);
+        if (seen[j] || !conducts(j)) continue;
+        seen[j] = 1;
+        queue.push(j);
+      }
+    }
+    return { capacity, demand };
+  };
+  const power = one(Service.Power, Net.PowerLine);
+  const water = one(Service.Water, Net.WaterPipe);
+  return { service, power, water };
+}
