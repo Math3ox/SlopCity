@@ -93,13 +93,19 @@ export class MapRenderer {
 
   /** Masque les blocs hors de la zone visible (coordonnées du monde). */
   cull(view: Rectangle): void {
-    for (const c of this.chunks) {
-      c.graphics.visible =
-        c.maxX >= view.x &&
-        c.minX <= view.x + view.width &&
-        c.maxY >= view.y &&
-        c.minY <= view.y + view.height;
-    }
+    this.chunks.forEach((c, i) => (c.graphics.visible = this.isChunkVisible(i, view)));
+  }
+
+  /** Le bloc n° index est-il dans la zone visible ? */
+  isChunkVisible(index: number, view: Rectangle): boolean {
+    const c = this.chunks[index];
+    if (!c) return false;
+    return (
+      c.maxX >= view.x &&
+      c.minX <= view.x + view.width &&
+      c.maxY >= view.y &&
+      c.minY <= view.y + view.height
+    );
   }
 
   get visibleChunks(): number {

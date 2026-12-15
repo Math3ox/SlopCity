@@ -26,6 +26,22 @@ const api: SimApi = {
     // Transfert sans copie supplémentaire vers le fil principal.
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getRoads() {
+    const copy = sim.roads.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getSnapshot() {
+    return sim.snapshot();
+  },
+  buildRoad(from, to) {
+    return sim.buildRoad(from, to);
+  },
+  bulldoze(from, to) {
+    return sim.bulldoze(from, to);
+  },
+  undo() {
+    return sim.undo();
+  },
   start(onTick) {
     listener = onTick;
     restartTimer();
