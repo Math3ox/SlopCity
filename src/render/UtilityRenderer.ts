@@ -12,7 +12,7 @@ import { LEGACY_SCALE as K, groundToWorld } from './iso';
 export type ServiceView =
   'normal' | 'power' | 'water' | 'police' | 'fire' | 'health' | 'school' | 'value';
 
-/** Vues de couverture, dans l'ordre où la touche V les fait défiler. */
+/** Vues de couverture, dans l'ordre où la touche U les fait défiler. */
 export const COVERAGE_VIEWS = ['police', 'fire', 'health', 'school', 'value'] as const;
 export type CoverageView = (typeof COVERAGE_VIEWS)[number];
 
