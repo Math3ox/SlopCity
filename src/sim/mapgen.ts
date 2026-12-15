@@ -1,0 +1,78 @@
+import { MAP_SIZE, Terrain, tileIndex } from '../shared/world';
+
+/** Générateur pseudo-aléatoire reproductible (mulberry32). */
+export function createRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Bruit de valeur lissé : grille aléatoire grossière interpolée. */
+function valueNoise(size: number, cell: number, rng: () => number): Float32Array {
+  const grid = Math.ceil(size / cell) + 2;
+  const lattice = new Float32Array(grid * grid);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = rng();
+  const out = new Float32Array(size * size);
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  for (let y = 0; y < size; y++) {
+    const gy = Math.floor(y / cell);
+    const ty = smooth((y % cell) / cell);
+    for (let x = 0; x < size; x++) {
+      const gx = Math.floor(x / cell);
+      const tx = smooth((x % cell) / cell);
+      const v00 = lattice[gy * grid + gx] ?? 0;
+      const v10 = lattice[gy * grid + gx + 1] ?? 0;
+      const v01 = lattice[(gy + 1) * grid + gx] ?? 0;
+      const v11 = lattice[(gy + 1) * grid + gx + 1] ?? 0;
+      const top = v00 + (v10 - v00) * tx;
+      const bottom = v01 + (v11 - v01) * tx;
+      out[y * size + x] = top + (bottom - top) * ty;
+    }
+  }
+  return out;
+}
+
+/**
+ * Génère le terrain : de l'herbe, quelques lacs et une rivière, avec du sable sur les berges.
+ * Même graine = même carte.
+ */
+export function generateTerrain(seed: number, size = MAP_SIZE): Uint8Array {
+  const rng = createRng(seed);
+  const coarse = valueNoise(size, 32, rng);
+  const fine = valueNoise(size, 8, rng);
+  const terrain = new Uint8Array(size * size);
+
+  // Lacs : là où le bruit est bas.
+  for (let i = 0; i < terrain.length; i++) {
+    const h = (coarse[i] ?? 0) * 0.75 + (fine[i] ?? 0) * 0.25;
+    terrain[i] = h < 0.28 ? Terrain.Water : Terrain.Grass;
+  }
+
+  // Rivière qui serpente du nord au sud.
+  let rx = Math.floor(size * (0.3 + rng() * 0.4));
+  for (let y = 0; y < size; y++) {
+    rx += Math.round((rng() - 0.5) * 2);
+    rx = Math.max(3, Math.min(size - 4, rx));
+    for (let dx = -1; dx <= 1; dx++) terrain[tileIndex(rx + dx, y, size)] = Terrain.Water;
+  }
+
+  // Sable sur les tuiles d'herbe qui touchent l'eau.
+  const copy = terrain.slice();
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (copy[tileIndex(x, y, size)] !== Terrain.Grass) continue;
+      const nearWater =
+        (x > 0 && copy[tileIndex(x - 1, y, size)] === Terrain.Water) ||
+        (x < size - 1 && copy[tileIndex(x + 1, y, size)] === Terrain.Water) ||
+        (y > 0 && copy[tileIndex(x, y - 1, size)] === Terrain.Water) ||
+        (y < size - 1 && copy[tileIndex(x, y + 1, size)] === Terrain.Water);
+      if (nearWater) terrain[tileIndex(x, y, size)] = Terrain.Sand;
+    }
+  }
+  return terrain;
+}

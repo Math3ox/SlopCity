@@ -4,7 +4,7 @@ import { Simulation } from './simulation';
 
 const DEFAULT_TICKS_PER_SECOND = 4;
 
-const sim = new Simulation();
+let sim = new Simulation();
 let timer: ReturnType<typeof setInterval> | undefined;
 let ticksPerSecond = DEFAULT_TICKS_PER_SECOND;
 let listener: ((snapshot: SimSnapshot) => void) | undefined;
@@ -18,6 +18,14 @@ function restartTimer(): void {
 }
 
 const api: SimApi = {
+  newGame(seed) {
+    sim = new Simulation(seed);
+  },
+  getTerrain() {
+    const copy = sim.terrain.slice();
+    // Transfert sans copie supplémentaire vers le fil principal.
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
   start(onTick) {
     listener = onTick;
     restartTimer();
