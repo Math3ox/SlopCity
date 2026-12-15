@@ -8,7 +8,7 @@ import { Heightmap } from './render/heightmap';
 import { setGroundHeight, tileToWorld } from './render/iso';
 import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
-import { BuildingRenderer } from './render/BuildingRenderer';
+import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
 import { takeLoadRequest } from './ui/saves';
@@ -115,7 +115,13 @@ async function boot(): Promise<void> {
   const ground = new GroundRenderer(terrain, roads, zones, trees.slice(), heights, MAP_SIZE);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
-  const buildingLayer = new BuildingRenderer(buildings, zones, MAP_SIZE);
+  const buildingLayer = new BuildingRenderer(
+    buildings,
+    zones,
+    MAP_SIZE,
+    await loadBuildingTextures(),
+    heights,
+  );
   world.addChild(
     ground.container,
     treeLayer.container,
@@ -229,7 +235,9 @@ async function boot(): Promise<void> {
   });
 
   // Accès de débogage depuis la console du navigateur.
-  Object.assign(window, { slop: { app, camera, ground, trees: treeLayer, tools, sim, clock } });
+  Object.assign(window, {
+    slop: { app, camera, ground, trees: treeLayer, buildings: buildingLayer, tools, sim, clock },
+  });
 }
 
 void boot();
