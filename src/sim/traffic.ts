@@ -111,6 +111,7 @@ export class Traffic {
   /** Itinéraires échantillonnés au dernier calcul, pour les voitures. */
   carPaths: CarPaths = { tiles: new Int32Array(0), people: new Float32Array(0) };
   private seed = 12345;
+  private components: Int32Array | undefined;
   private cycle: Cycle | undefined;
   private ticksSinceStart = 0;
   /** Durées connues entre deux cases de route (s), issues du dernier calcul. */
@@ -169,6 +170,9 @@ export class Traffic {
     const known = this.times.get(a * this.w.size * this.w.size + b);
     if (known !== undefined) return (known + DOOR_S) / 60;
     // Pas encore calculé : on route ce trajet seul, sans toucher à la charge.
+    // Pas sur le même morceau de réseau : inutile de chercher.
+    const ca = this.componentOf(a);
+    if (ca !== this.componentOf(b)) return Infinity;
     const s = this.route(a, b);
     return s === Infinity ? Infinity : (s + DOOR_S) / 60;
   }
@@ -190,10 +194,27 @@ export class Traffic {
     return -1;
   }
 
+  /**
+   * Morceau de réseau routier (composante connexe) de la case de route, renuméroté après
+   * chaque changement des routes.
+   */
+  private componentOf(node: number): number {
+    if (!this.components) {
+      this.components = labelComponents(this.w.roads, this.w.size);
+    }
+    return this.components[node] ?? 0;
+  }
+
+  /** À appeler quand le joueur modifie les routes. */
+  roadsChanged(): void {
+    this.components = undefined;
+  }
+
   private startCycle(): void {
     const { size, zones, buildings } = this.w;
     const n = size * size;
     this.ticksSinceStart = 0;
+    this.components = undefined;
     this.updateCosts();
     const groups = new Map<number, Map<number, number>>();
     let stranded = 0;
@@ -365,9 +386,10 @@ export class Traffic {
         if (v < 0 || v >= n) continue;
         if ((k === 2 && x === 0) || (k === 3 && x === size - 1)) continue;
         if (!roads[v] || done[v] === gen) continue;
-        // Une route posée pendant le calcul attend le suivant pour avoir un coût.
-        const nd = du + (cost[v] || Infinity);
-        if (nd === Infinity) continue;
+        // Une route posée depuis le début du calcul n'a pas encore de coût.
+        let cv = cost[v] ?? Infinity;
+        if (cv === Infinity) cv = cost[v] = this.tileSeconds(v);
+        const nd = du + cv;
         if (seen[v] !== gen || nd < (dist[v] ?? 0)) {
           seen[v] = gen;
           dist[v] = nd;
@@ -492,4 +514,28 @@ export function commuteDemandPenalty(stats: TrafficStats): number {
   const strandedShare = workers > 0 ? stats.stranded / workers : 0;
   const slow = Math.min(0.5, Math.max(0, (stats.averageMinutes - 6) / 10));
   return 0.6 * strandedShare + slow;
+}
+
+/** Numérote les morceaux de réseau routier (0 = pas de route). */
+export function labelComponents(roads: Uint8Array, size: number): Int32Array {
+  const label = new Int32Array(roads.length);
+  const stack: number[] = [];
+  let next = 0;
+  for (let s = 0; s < roads.length; s++) {
+    if (!roads[s] || label[s]) continue;
+    label[s] = ++next;
+    stack.push(s);
+    while (stack.length) {
+      const u = stack.pop() ?? 0;
+      const x = u % size;
+      const near = [u - size, u + size, x > 0 ? u - 1 : -1, x < size - 1 ? u + 1 : -1];
+      for (const v of near) {
+        if (v >= 0 && v < roads.length && roads[v] && !label[v]) {
+          label[v] = next;
+          stack.push(v);
+        }
+      }
+    }
+  }
+  return label;
 }

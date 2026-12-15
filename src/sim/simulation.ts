@@ -123,6 +123,8 @@ export class Simulation {
     this.services = r.service;
     this.power = r.power;
     this.water = r.water;
+    // Appelé après chaque action du joueur : le réseau routier a pu changer.
+    this.traffic?.roadsChanged();
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */

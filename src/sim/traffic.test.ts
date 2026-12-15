@@ -56,6 +56,11 @@ describe('Traffic', () => {
     t.computeNow();
     expect(t.stats.stranded).toBe(7);
     expect(t.commuteTime(idx(1, 1), idx(12, 13))).toBe(Infinity);
+    // On relie les deux morceaux : le trajet devient possible sans attendre le calcul suivant.
+    road(w, 5, 2, 9, 2);
+    road(w, 9, 2, 9, 12);
+    t.roadsChanged();
+    expect(t.commuteTime(idx(1, 1), idx(12, 13))).toBeLessThan(Infinity);
   });
 
   it('envoie les actifs vers l’emploi libre le plus proche', () => {
