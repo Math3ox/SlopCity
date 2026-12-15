@@ -160,3 +160,17 @@ describe('effet sur la croissance', () => {
     expect(input.buildings[0]).toBe(2);
   });
 });
+
+describe('bonheur', () => {
+  it('les services publics comptent dans le bonheur', () => {
+    const sim = withPolice(base());
+    const ids = sim.population.factors.map((f) => f.id);
+    expect(ids).toEqual(expect.arrayContaining(['police', 'pompiers', 'sante', 'ecole']));
+    const police = sim.population.factors.find((f) => f.id === 'police');
+    const facts = { size: 2, workers: 1, job: -1, commute: -1 };
+    const near = police?.score(sim, tileIndex(21, 11, N), facts) ?? 0;
+    const far = police?.score(sim, tileIndex(5, 35, N), facts) ?? 0;
+    expect(near).toBeGreaterThan(far);
+    expect(far).toBeCloseTo(0.4);
+  });
+});

@@ -29,6 +29,7 @@ import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { Budget } from './budget';
 import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
 import { createRng, generateTerrain, generateTrees } from './mapgen';
+import { CIVIC_FACTORS } from './civicFactors';
 import { Population } from './population';
 
 /** Argent au début d'une partie, en §. */
@@ -137,6 +138,7 @@ export class Simulation {
     this.landValue = computeLandValue(this.coverage, size);
     this.rng = createRng(seed * 7919 + 17);
     this.population = new Population(size, seed);
+    for (const f of CIVIC_FACTORS) this.population.addFactor(f);
   }
 
   /**
