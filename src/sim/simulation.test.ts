@@ -64,6 +64,17 @@ describe('routes', () => {
     expect(sim.undo().ok).toBe(false);
   });
 
+  it('abat les arbres sous la route et les replante en annulant', () => {
+    const sim = flatSim();
+    sim.trees.fill(0);
+    sim.trees[tileIndex(2, 0, 16)] = 3;
+    const r = sim.buildRoad({ x: 0, y: 0 }, { x: 4, y: 0 });
+    expect(r.treeChanges).toEqual([tileIndex(2, 0, 16), 0]);
+    expect(sim.trees[tileIndex(2, 0, 16)]).toBe(0);
+    sim.undo();
+    expect(sim.trees[tileIndex(2, 0, 16)]).toBe(3);
+  });
+
   it('ignore les tuiles hors de la carte', () => {
     const sim = flatSim();
     const r = sim.buildRoad({ x: 14, y: 0 }, { x: 20, y: 0 });

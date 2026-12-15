@@ -6,6 +6,8 @@ import { Camera } from './render/Camera';
 import { tileToWorld } from './render/iso';
 import { MapRenderer } from './render/MapRenderer';
 import { RoadRenderer } from './render/RoadRenderer';
+import { buildTerrainTextures } from './render/textures';
+import { TreeRenderer } from './render/TreeRenderer';
 import type { SimApi } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 
@@ -34,9 +36,10 @@ async function boot(): Promise<void> {
   const sim = Comlink.wrap<SimApi>(worker);
   const seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
   await sim.newGame(seed);
-  const [terrain, roads, snapshot] = await Promise.all([
+  const [terrain, roads, trees, snapshot] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
+    sim.getTrees(),
     sim.getSnapshot(),
   ]);
 
@@ -53,10 +56,12 @@ async function boot(): Promise<void> {
   const world = new Container();
   app.stage.addChild(world);
 
-  const map = new MapRenderer(terrain, MAP_SIZE);
+  const textures = buildTerrainTextures();
+  const map = new MapRenderer(terrain, MAP_SIZE, textures);
   const roadLayer = new RoadRenderer(terrain, roads, MAP_SIZE);
+  const treeLayer = new TreeRenderer(trees, MAP_SIZE, textures);
   const preview = new Graphics();
-  world.addChild(map.container, roadLayer.container, preview);
+  world.addChild(map.container, roadLayer.container, map.grid, preview, treeLayer.container);
 
   const camera = new Camera(world, app.screen.width, app.screen.height);
   const center = tileToWorld(MAP_SIZE / 2, MAP_SIZE / 2);
@@ -69,22 +74,32 @@ async function boot(): Promise<void> {
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
-  const tools = new ToolController(sim, camera, app.canvas, preview, terrain, roadLayer, {
-    costLabel: costEl,
-    toast(message) {
-      toastEl.textContent = message;
-      toastEl.hidden = false;
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => (toastEl.hidden = true), 1800);
+  const tools = new ToolController(
+    sim,
+    camera,
+    app.canvas,
+    preview,
+    terrain,
+    roadLayer,
+    treeLayer,
+    {
+      costLabel: costEl,
+      toast(message) {
+        toastEl.textContent = message;
+        toastEl.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => (toastEl.hidden = true), 1800);
+      },
+      setFunds(funds) {
+        fundsEl.textContent = `${funds.toLocaleString('fr-FR')} §`;
+      },
+      setActiveTool(tool) {
+        toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+        app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+        map.grid.visible = tool !== 'select';
+      },
     },
-    setFunds(funds) {
-      fundsEl.textContent = `${funds.toLocaleString('fr-FR')} §`;
-    },
-    setActiveTool(tool) {
-      toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
-      app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
-    },
-  });
+  );
   tools.setFunds(snapshot.funds);
   toolButtons.forEach((b) =>
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
@@ -106,6 +121,8 @@ async function boot(): Promise<void> {
     const view = camera.viewRect();
     map.cull(view);
     roadLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
+    treeLayer.cull(view, (i, v) => map.isChunkVisible(i, v));
+    treeLayer.setZoom(camera.zoom);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {
       lastCam = cam;

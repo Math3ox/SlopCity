@@ -15,6 +15,8 @@ export interface ActionResult {
   funds: number;
   /** Tuiles de route modifiées, à plat : [index, valeur, index, valeur…]. */
   roadChanges: number[];
+  /** Arbres modifiés, même format. */
+  treeChanges: number[];
 }
 
 /** Fonctions exposées par le worker de simulation au fil principal. */
@@ -25,6 +27,8 @@ export interface SimApi {
   getTerrain(): Uint8Array;
   /** Renvoie une copie de la grille des routes (0 = rien). */
   getRoads(): Uint8Array;
+  /** Renvoie une copie de la densité d'arbres par tuile (0 à 3). */
+  getTrees(): Uint8Array;
   getSnapshot(): SimSnapshot;
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
   buildRoad(from: Tile, to: Tile): ActionResult;
