@@ -10,6 +10,7 @@ import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
 import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
+import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
 import { Inspector, moodIcon } from './ui/Inspector';
@@ -157,10 +158,20 @@ async function boot(): Promise<void> {
   // Les voitures passent sous les arbres et les bâtiments qui sont devant elles.
   const carLayer = new CarRenderer(await loadCarTextures(), trafficLevels, MAP_SIZE, heights);
   carLayer.setPaths(carPaths, snapshot.traffic.commuters);
+  // Piétons décoratifs sur les trottoirs, sous les bâtiments.
+  const pedestrians = new PedestrianRenderer(
+    ground.roadLayer.roads,
+    ground.zoneLayer.zones,
+    buildingLayer.buildings,
+    terrain,
+    heights,
+    MAP_SIZE,
+  );
   world.addChild(
     ground.container,
     carLayer.container,
     treeLayer.container,
+    pedestrians.container,
     buildingLayer.container,
     utilityLayer.container,
   );
@@ -279,6 +290,9 @@ async function boot(): Promise<void> {
     treeLayer.cull(view, visible);
     utilityLayer.cull(view, visible);
     buildingLayer.cull(view, visible);
+    // Les piétons s'arrêtent quand le temps est en pause.
+    const paused = document.body.classList.contains('paused');
+    pedestrians.update(paused ? 0 : ticker.deltaMS / 1000, view, camera.level);
     treeLayer.setZoom(camera.level);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
     if (cam !== lastCam) {
@@ -316,6 +330,7 @@ async function boot(): Promise<void> {
       sim,
       clock,
       inspector,
+      pedestrians,
     },
   });
 }
