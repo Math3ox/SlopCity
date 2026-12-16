@@ -145,6 +145,8 @@ pub mod st {
     /// Grand projet régional : les 4 bits bas donnent son genre (voir `grand`), pas sa position.
     pub const GRAND: u8 = 13;
     pub const DAM: u8 = 14;
+    /// Monument débloqué par un palier : les 4 bits bas donnent son genre (voir `progress`).
+    pub const LANDMARK: u8 = 15;
 }
 
 #[derive(Clone, Copy, Debug)]

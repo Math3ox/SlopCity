@@ -1,5 +1,6 @@
 import type { TaxRates } from './budget';
 import type { District } from './districts';
+import type { JournalEntry } from './progress';
 
 /**
  * Version du format. À augmenter quand on change le sens d'un champ existant,
@@ -32,6 +33,8 @@ export interface SaveData {
   region?: { id: string; slot: number; name: string };
   /** Contributions aux grands projets (total versé et contribution mensuelle, par genre). */
   grand?: { paid: number[]; pledge: number[] };
+  /** Palier atteint, record de population annoncé et journal (absent dans une ville neuve). */
+  progress?: { tier: number; record: number; journal: JournalEntry[] };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */

@@ -25,6 +25,7 @@ pub mod js;
 pub mod life;
 pub mod mapgen;
 pub mod population;
+pub mod progress;
 pub mod region;
 pub mod sim;
 #[cfg(test)]
