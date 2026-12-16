@@ -18,7 +18,7 @@ import { tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import { CHUNK_SIZE } from './GroundRenderer';
 import type { Heightmap } from './heightmap';
-import { TILE_M, tileToWorld } from './iso';
+import { TILE_M, TILE_W, tileToWorld } from './iso';
 import {
   BUILD_SECONDS,
   CLIP_INDICES,
@@ -492,7 +492,8 @@ export class BuildingRenderer {
 
   /**
    * Bâtiments de service posés, démolis ou améliorés : [index, valeur…] pour chaque calque.
-   * Un bâtiment est dessiné dans le bloc de sa tuile avant, qu'on marque à redessiner.
+   * Un bâtiment est dessiné en tranches avec les tuiles de son bord avant : on marque à redessiner
+   * les blocs de toute son emprise.
    */
   applyCivicChanges(structures: readonly number[], modules: readonly number[]): void {
     const civic = this.civic;
@@ -513,35 +514,79 @@ export class BuildingRenderer {
       civic.modules[i] = modules[k + 1] ?? 0;
       const type = structureType(civic.structures[i] ?? 0);
       const n = isCivic(type) ? STRUCTURES[type].size : 1;
-      mark(i + (n - 1) * (this.size + 1));
+      for (let d = 0; d < n; d++) {
+        mark(i + (n - 1) * this.size + d);
+        mark(i + d * this.size + n - 1);
+      }
     }
     for (const c of dirty) this.rebuild(c);
   }
 
-  /** Sprite du bâtiment de service dont (x, y) est la tuile avant, s'il y en a un. */
-  private civicSprite(x: number, y: number, i: number): Sprite | undefined {
+  /**
+   * Tranches du bâtiment de service à dessiner avec la tuile (x, y), si elle est sur son bord avant.
+   *
+   * Un bâtiment de n × n tuiles ne peut pas être trié comme un seul sprite : posé avec sa tuile avant,
+   * il recouvrirait les bâtiments placés devant ses côtés gauche et droit (son dallage passait
+   * par-dessus leurs pieds). On le découpe donc en 2n colonnes d'une demi-tuile de large, chacune
+   * dessinée avec la tuile la plus en avant de l'emprise dans cette colonne.
+   */
+  private civicSprites(x: number, y: number, i: number): Sprite[] {
     const civic = this.civic;
-    if (!civic) return undefined;
+    if (!civic) return [];
     const v = civic.structures[i] ?? 0;
     const type = structureType(v);
     const park = civic.life?.parks[type] ?? civic.utility?.[type];
-    if (!isCivic(type) && !park) return undefined;
+    if (!isCivic(type) && !park) return [];
     const n = STRUCTURES[type as CivicStructure].size;
     const o = structureOrigin(v, x, y);
-    if (x - o.x !== n - 1 || y - o.y !== n - 1) return undefined;
+    const dx = x - o.x;
+    const dy = y - o.y;
+    // Colonnes de la tuile : bord avant gauche (y = dernière rangée) puis bord avant droit.
+    const cols: number[] = [];
+    if (dy === n - 1) cols.push(dx);
+    if (dx === n - 1) cols.push(2 * n - 1 - dy);
+    if (cols.length === 0) return [];
     const mods = (civic.modules[tileIndex(o.x, o.y, this.size)] ?? 0) & 3;
     const tex =
       park ??
       (type === Structure.Landfill
         ? civic.life?.landfill[mods]
         : civic.textures[type - FIRST_CIVIC]?.[mods]);
-    if (!tex) return undefined;
+    if (!tex) return [];
     const z = Math.max(0, this.heights.heightAt((o.x + n / 2) * TILE_M, (o.y + n / 2) * TILE_M));
     const p = tileToWorld(o.x, o.y, z);
-    const sprite = new Sprite(tex);
-    sprite.anchor.set(CIVIC_OX / CIVIC_W, CIVIC_OY / CIVIC_H);
-    sprite.position.set(Math.round(p.x), Math.round(p.y));
-    return sprite;
+    const px = Math.round(p.x);
+    const py = Math.round(p.y);
+    const strips = this.civicStrips(tex, n);
+    return cols.map((c) => {
+      const strip = strips[c] as { texture: Texture; left: number };
+      const sprite = new Sprite(strip.texture);
+      sprite.position.set(px + strip.left - CIVIC_OX, py - CIVIC_OY);
+      return sprite;
+    });
+  }
+
+  /** Découpes en colonnes des textures des bâtiments de service, gardées d'un bloc à l'autre. */
+  private readonly stripCache = new Map<Texture, { texture: Texture; left: number }[]>();
+
+  /**
+   * Coupe la case d'un bâtiment de n × n tuiles en 2n colonnes d'une demi-tuile (les deux du bord
+   * prennent aussi les marges de la case). `left` : bord gauche de la colonne dans la case (px).
+   */
+  private civicStrips(tex: Texture, n: number): { texture: Texture; left: number }[] {
+    const cached = this.stripCache.get(tex);
+    if (cached) return cached;
+    const f = tex.frame;
+    const half = TILE_W / 2;
+    const strips: { texture: Texture; left: number }[] = [];
+    for (let c = 0; c < 2 * n; c++) {
+      const left = c === 0 ? 0 : CIVIC_OX + (c - n) * half;
+      const right = c === 2 * n - 1 ? f.width : CIVIC_OX + (c + 1 - n) * half;
+      const frame = new Rectangle(f.x + left, f.y, right - left, f.height);
+      strips.push({ texture: new Texture({ source: tex.source, frame }), left });
+    }
+    this.stripCache.set(tex, strips);
+    return strips;
   }
 
   /** Texture du bâtiment de la tuile, ou rien si elle est vide. */
@@ -599,8 +644,7 @@ export class BuildingRenderer {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
         const y = s - x;
         const i = tileIndex(x, y, this.size);
-        const civic = this.civicSprite(x, y, i);
-        if (civic) chunk.addChild(civic);
+        for (const strip of this.civicSprites(x, y, i)) chunk.addChild(strip);
         const site = this.sites.get(i);
         if (site) {
           // Chantier : dessiné par updateSites dans son propre conteneur, à la place du bâtiment.
