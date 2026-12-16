@@ -82,7 +82,7 @@ button {
   width: 32px;
   height: 32px;
   background: url('../assets/icones.png') no-repeat;
-  background-size: 928px 32px;
+  background-size: auto 32px;
   background-position: calc(var(--i) * -32px) 0;
   image-rendering: pixelated;
 }

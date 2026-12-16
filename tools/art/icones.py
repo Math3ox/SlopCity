@@ -511,11 +511,29 @@ I['coverage'] = [
 "...kkGGGGGGkk...",
 ".....kkkkkk.....",
 "................"]
+I['traffic'] = [
+"................",
+"................",
+"................",
+"....kkkkkkk.....",
+"...krrlllrlk....",
+"..krrlllrrllk...",
+".kkrrrrrrrrrkkk.",
+".krrrrrrrrrrrrrk",
+".krwrrrrrrrrrryk",
+".kRRRRRRRRRRRRRk",
+".kkkddkkkkkddkkk",
+"...kdgdk..kdgdk.",
+"....kdk....kdk..",
+".....k......k...",
+"................",
+"................"]
 
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
-         'plant', 'pipe', 'civic', 'police', 'fire', 'health', 'school', 'coverage']
+         'plant', 'pipe', 'traffic', 'civic', 'police', 'fire', 'health', 'school',
+         'coverage']
 
 if __name__ == '__main__':
     import sys

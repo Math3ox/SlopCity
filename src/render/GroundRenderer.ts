@@ -52,6 +52,7 @@ interface GroundUniforms {
   uGrid: number;
   uTime: number;
   uMapTiles: number;
+  uTraffic: number;
 }
 
 /** Calque de données qu'un outil peut modifier : grille + application des changements. */
@@ -111,6 +112,7 @@ export class GroundRenderer {
           uGrid: { value: 0, type: 'f32' },
           uTime: { value: 0, type: 'f32' },
           uMapTiles: { value: size, type: 'f32' },
+          uTraffic: { value: 0, type: 'f32' },
         },
         uTiles: this.tileSource,
         uPreview: this.previewSource,
@@ -183,6 +185,20 @@ export class GroundRenderer {
     }
     if (tiles.length || this.previewTiles.length) this.previewSource.update();
     this.previewTiles = tiles;
+  }
+
+  /** Niveaux de trafic par case (0 à 255), affichés par la vue trafic. */
+  setTrafficLevels(levels: Uint8Array): void {
+    for (let i = 0; i < levels.length; i++) this.previewData[i * 4 + 1] = levels[i] ?? 0;
+    this.previewSource.update();
+  }
+
+  get trafficView(): boolean {
+    return this.uniforms.uTraffic > 0.5;
+  }
+
+  set trafficView(v: boolean) {
+    this.uniforms.uTraffic = v ? 1 : 0;
   }
 
   set gridVisible(v: boolean) {
