@@ -95,3 +95,113 @@ export function generateTrees(seed: number, terrain: Uint8Array, size = MAP_SIZE
   }
   return trees;
 }
+
+/** Valeur pseudo-aléatoire (0 à 1) attachée à un point de la grille, sans état. */
+function hash01(seed: number, gx: number, gy: number, salt: number): number {
+  let h =
+    Math.imul(gx | 0, 0x27d4eb2d) ^ Math.imul(gy | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
+  h ^= Math.imul(salt, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/**
+ * Bruit de valeur en coordonnées de région : deux villes voisines lisent les mêmes
+ * points de grille le long de leur frontière, le terrain se raccorde donc sans couture.
+ */
+function regionNoise(
+  seed: number,
+  x0: number,
+  y0: number,
+  w: number,
+  cell: number,
+  salt: number,
+): Float32Array {
+  const out = new Float32Array(w * w);
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  for (let y = 0; y < w; y++) {
+    const gyf = (y0 + y) / cell;
+    const gy = Math.floor(gyf);
+    const ty = smooth(gyf - gy);
+    for (let x = 0; x < w; x++) {
+      const gxf = (x0 + x) / cell;
+      const gx = Math.floor(gxf);
+      const tx = smooth(gxf - gx);
+      const v00 = hash01(seed, gx, gy, salt);
+      const v10 = hash01(seed, gx + 1, gy, salt);
+      const v01 = hash01(seed, gx, gy + 1, salt);
+      const v11 = hash01(seed, gx + 1, gy + 1, salt);
+      const top = v00 + (v10 - v00) * tx;
+      const bottom = v01 + (v11 - v01) * tx;
+      out[y * w + x] = top + (bottom - top) * ty;
+    }
+  }
+  return out;
+}
+
+/**
+ * Tracé de la rivière de la région : abscisse (en cases de région) pour chaque ligne,
+ * de la première à la dernière ligne de la région. Même graine = même rivière.
+ */
+export function regionRiver(seed: number, height: number): Int32Array {
+  const rng = createRng(seed ^ 0x51f3a);
+  const xs = new Int32Array(height);
+  const base = height * (0.3 + rng() * 0.4);
+  const phase = rng() * Math.PI * 2;
+  let drift = 0;
+  for (let y = 0; y < height; y++) {
+    drift += Math.round((rng() - 0.5) * 2);
+    drift = Math.max(-40, Math.min(40, drift));
+    xs[y] = Math.round(base + Math.sin(y / 70 + phase) * 26 + drift);
+  }
+  return xs;
+}
+
+/**
+ * Terrain d'une ville de région, en case (cx, cy) d'une région de `regionTiles` cases
+ * de côté : lacs et rivière se prolongent chez les voisines.
+ */
+export function generateRegionTerrain(
+  seed: number,
+  cx: number,
+  cy: number,
+  size = MAP_SIZE,
+  regionTiles = size * 4,
+): Uint8Array {
+  // On calcule une bordure d'une case de plus pour poser le sable au bon endroit à la frontière.
+  const w = size + 2;
+  const x0 = cx * size - 1;
+  const y0 = cy * size - 1;
+  const coarse = regionNoise(seed, x0, y0, w, 32, 1);
+  const fine = regionNoise(seed, x0, y0, w, 8, 2);
+  const river = regionRiver(seed, regionTiles);
+  const big = new Uint8Array(w * w);
+  for (let y = 0; y < w; y++) {
+    const rx = river[Math.max(0, Math.min(regionTiles - 1, y0 + y))] ?? 0;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const h = (coarse[i] ?? 0) * 0.75 + (fine[i] ?? 0) * 0.25;
+      const gx = x0 + x;
+      big[i] = h < 0.28 || Math.abs(gx - rx) <= 1 ? Terrain.Water : Terrain.Grass;
+    }
+  }
+  const terrain = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const bi = (y + 1) * w + (x + 1);
+      let t = big[bi] ?? 0;
+      if (
+        t === Terrain.Grass &&
+        (big[bi - 1] === Terrain.Water ||
+          big[bi + 1] === Terrain.Water ||
+          big[bi - w] === Terrain.Water ||
+          big[bi + w] === Terrain.Water)
+      ) {
+        t = Terrain.Sand;
+      }
+      terrain[tileIndex(x, y, size)] = t;
+    }
+  }
+  return terrain;
+}

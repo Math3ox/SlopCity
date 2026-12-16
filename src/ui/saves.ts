@@ -1,4 +1,5 @@
-import { type SaveData, decodeSave, encodeSave } from '../shared/save';
+import { type SaveData, decodeSave, encodeSave, packJson, unpackJson } from '../shared/save';
+import { REGION_VERSION, type RegionData } from '../shared/region';
 
 /**
  * Emplacements de sauvegarde. Les identifiants `manuelle` et `auto` sont ceux des
@@ -16,9 +17,9 @@ export type SaveSlot = (typeof SLOTS)[number]['id'];
 
 /** Où les sauvegardes sont rangées : stockage du navigateur, ou fichiers sur le disque dans l'exe. */
 interface SaveStore {
-  read(slot: SaveSlot): Promise<string | null>;
-  write(slot: SaveSlot, text: string): Promise<void>;
-  remove(slot: SaveSlot): Promise<void>;
+  read(slot: string): Promise<string | null>;
+  write(slot: string, text: string): Promise<void>;
+  remove(slot: string): Promise<void>;
 }
 
 const KEY_PREFIX = 'slopcity:sauvegarde:';
@@ -198,4 +199,79 @@ export async function takePendingSave(): Promise<SaveData | null | 'rien'> {
   // Anciennes versions : la valeur était « 1 » pour « la dernière ».
   const known = SLOTS.find((s) => s.id === slot);
   return known ? readSave(known.id) : readLatestSave();
+}
+
+// ------------------------------------------------------------------ régions
+
+/**
+ * Régions : un fichier `region-<id>` (villes, résumés, vignettes, accords) et un fichier
+ * par ville fondée, `ville-<id>-<case>`. La liste des régions est dans `regions`.
+ * Les noms restent courts et sans caractère spécial (règle des fichiers de l'exe).
+ */
+const REGION_INDEX = 'regions';
+const PENDING_REGION_KEY = 'slopcity:ville-a-ouvrir';
+
+export interface RegionEntry {
+  id: string;
+  name: string;
+}
+
+export async function listRegions(): Promise<RegionEntry[]> {
+  const text = await (await store()).read(REGION_INDEX).catch(() => null);
+  if (!text) return [];
+  try {
+    return JSON.parse(text) as RegionEntry[];
+  } catch {
+    return [];
+  }
+}
+
+export async function readRegion(id: string): Promise<RegionData | null> {
+  const text = await (await store()).read(`region-${id}`);
+  if (!text) return null;
+  const data = await unpackJson<RegionData>(text);
+  if (data.version > REGION_VERSION) {
+    throw new Error('Région d’une version plus récente du jeu : mettez le jeu à jour');
+  }
+  return data;
+}
+
+export async function writeRegion(region: RegionData): Promise<void> {
+  const s = await store();
+  await s.write(`region-${region.id}`, await packJson(region));
+  const list = await listRegions();
+  const entry = { id: region.id, name: region.name };
+  const k = list.findIndex((r) => r.id === region.id);
+  if (k >= 0) list[k] = entry;
+  else list.push(entry);
+  await s.write(REGION_INDEX, JSON.stringify(list));
+}
+
+export async function readRegionCity(id: string, slot: number): Promise<SaveData | null> {
+  const text = await (await store()).read(`ville-${id}-${slot}`);
+  return text ? decodeSave(text) : null;
+}
+
+export async function writeRegionCity(data: SaveData): Promise<void> {
+  if (!data.region) throw new Error('Cette partie n’appartient à aucune région');
+  await (
+    await store()
+  ).write(`ville-${data.region.id}-${data.region.slot}`, await encodeSave(data));
+}
+
+/** Demande d'ouvrir une ville de région au prochain chargement de la page. */
+export function requestRegionCityOnReload(regionId: string, slot: number): void {
+  sessionStorage.setItem(PENDING_REGION_KEY, JSON.stringify({ regionId, slot }));
+}
+
+/** Ville de région à ouvrir au démarrage (une seule fois), ou null. */
+export function takePendingRegionCity(): { regionId: string; slot: number } | null {
+  const text = sessionStorage.getItem(PENDING_REGION_KEY);
+  sessionStorage.removeItem(PENDING_REGION_KEY);
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as { regionId: string; slot: number };
+  } catch {
+    return null;
+  }
 }

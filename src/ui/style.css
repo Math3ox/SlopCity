@@ -924,3 +924,144 @@ body.paused #date {
 .district-label.current {
   background: var(--light);
 }
+
+/* Écran de la région : carte en losange à gauche, fiche à droite. */
+#region {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  background: #1b2430;
+}
+#region-canvas {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  cursor: pointer;
+}
+#region-side {
+  width: 400px;
+  margin: 8px;
+  padding: 6px 14px 12px;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+#region-side header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px;
+  padding: 0 4px 0 10px;
+  background: var(--red);
+  color: #faecd2;
+}
+#region-side h2 {
+  margin: 0;
+  font: inherit;
+}
+#region-side header .flat {
+  height: 28px;
+  color: inherit;
+}
+.region-pick {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.region-pick select {
+  flex: 1;
+  font: inherit;
+}
+#region-info h3 {
+  margin: 10px 0 6px;
+  font: inherit;
+  color: var(--red);
+}
+#region-info h3 small,
+#region-info td small,
+#region-info li small {
+  display: block;
+  opacity: 0.75;
+}
+#region-info h4 {
+  margin: 12px 0 4px;
+  font: inherit;
+  border-bottom: var(--px) solid var(--dark);
+}
+#region-info p {
+  margin: 4px 0;
+}
+#region-info .hint {
+  opacity: 0.75;
+}
+#region-info table {
+  width: 100%;
+  border-collapse: collapse;
+}
+#region-info td {
+  padding: 2px 4px;
+  border-bottom: var(--px) solid var(--light);
+}
+#region-info td:nth-child(2) {
+  text-align: right;
+}
+#region-info .links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+}
+#region-info label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+#region-info input {
+  font: inherit;
+  width: 100%;
+}
+#region-info .deal-row {
+  padding: 4px 0;
+  border-bottom: var(--px) solid var(--light);
+}
+#region-info .deal-row small {
+  display: block;
+  opacity: 0.75;
+}
+#region-info .deal-row div {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+#region-info .deal-row input {
+  width: 90px;
+}
+#region-info .deal-row button {
+  height: 26px;
+  padding: 0 8px;
+}
+#region-info > button {
+  margin-top: 8px;
+  height: 30px;
+  padding: 0 10px;
+}
+#region-info ul.deals {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+#region-info ul.deals li {
+  padding: 3px 0;
+  border-bottom: var(--px) solid var(--light);
+}
+#region-info ul.deals li.off {
+  opacity: 0.65;
+}
+#region-open {
+  height: 28px;
+  padding: 0 6px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

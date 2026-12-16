@@ -44,17 +44,31 @@ export function cityStats(zones: Uint8Array, buildings: Uint8Array): CityStats {
   return s;
 }
 
+/** Ce que la région ajoute à la demande (voir sim/region.ts). */
+export interface RegionalDemand {
+  /** Emplois libres chez les voisins reliés par la route, accessibles aux habitants. */
+  jobs: number;
+  /** Actifs sans emploi des voisins reliés, prêts à venir travailler ici. */
+  workers: number;
+  /** Commerce avec l'extérieur grâce aux routes qui sortent de la carte. */
+  tradeC: number;
+  tradeI: number;
+}
+
+export const NO_REGIONAL_DEMAND: RegionalDemand = { jobs: 0, workers: 0, tradeC: 0, tradeI: 0 };
+
 /**
  * Demande RCI, modèle simple : les habitants veulent des emplois et des commerces,
  * les emplois attirent des habitants. Une ville vide demande surtout du résidentiel
- * et un peu d'industrie pour démarrer.
+ * et un peu d'industrie pour démarrer. Les voisins et les routes vers l'extérieur
+ * ajoutent des emplois, des travailleurs et des clients.
  */
-export function computeDemand(s: CityStats): Demand {
+export function computeDemand(s: CityStats, region: RegionalDemand = NO_REGIONAL_DEMAND): Demand {
   const workers = s.population * 0.5;
   const jobs = s.commercialJobs + s.industrialJobs;
-  const r = jobs - workers + 60;
-  const c = s.population * 0.18 - s.commercialJobs + 10;
-  const i = s.population * 0.3 - s.industrialJobs + 30;
+  const r = jobs + region.jobs - workers + 60;
+  const c = s.population * 0.18 - s.commercialJobs + 10 + region.tradeC;
+  const i = s.population * 0.3 + region.workers * 0.6 - s.industrialJobs + 30 + region.tradeI;
   const squash = (v: number) => Math.tanh(v / 80);
   return { r: squash(r), c: squash(c), i: squash(i) };
 }

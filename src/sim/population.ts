@@ -367,6 +367,9 @@ export class Population implements CommuteProvider {
 
   /** Emplois offerts par une tuile. */
   jobs(sim: Simulation, i: number): number {
+    // Route qui passe la frontière : les emplois de la ville voisine.
+    const gate = sim.region.gateJobs[i] ?? 0;
+    if (gate) return gate;
     const z = sim.zones[i] ?? 0;
     if (z !== Zone.Commercial && z !== Zone.Industrial) return 0;
     return CAPACITY[z]?.[sim.buildings[i] ?? 0] ?? 0;
@@ -448,6 +451,8 @@ export class Population implements CommuteProvider {
       }
       this.access[i] = best;
     }
+    // Les portes vers les voisins sont joignables par la route qui y passe.
+    for (let i = 0; i < n * n; i++) if (sim.region.gateJobs[i]) this.access[i] = comp[i] ?? -1;
   }
 
   /** Un logement qui rétrécit ou disparaît met des foyers à la rue ; une usine fermée licencie. */

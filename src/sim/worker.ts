@@ -30,8 +30,19 @@ function restartTimer(): void {
 }
 
 const api: SimApi = {
-  newGame(seed) {
-    sim = new Simulation(seed);
+  newGame(seed, region) {
+    sim = region ? Simulation.forRegion(region, seed) : new Simulation(seed);
+  },
+  setRegion(region) {
+    sim.setRegion(region);
+    return { services: sim.services.slice(), snapshot: sim.snapshot() };
+  },
+  getRegionStatus() {
+    return sim.regionStatus();
+  },
+  getRegionReport() {
+    const r = sim.regionReport();
+    return Comlink.transfer(r, [r.thumb.buffer]);
   },
   getTerrain() {
     const copy = sim.terrain.slice();
