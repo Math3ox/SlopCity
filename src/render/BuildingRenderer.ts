@@ -133,7 +133,7 @@ export async function loadLifeTextures(): Promise<LifeTextures> {
 
 /**
  * Planche des réseaux générée par tools/art/reseaux.py (cases de 360 × 320, même origine que les
- * services) : centrale électrique, puis station de pompage avec château d'eau.
+ * services) : centrale au charbon, station de pompage, centrale nucléaire, éolienne.
  */
 export type UtilityTextures = Partial<Record<number, Texture>>;
 
@@ -147,7 +147,12 @@ export async function loadUtilityTextures(): Promise<UtilityTextures> {
   source.updateMipmaps();
   const cell = (col: number) =>
     new Texture({ source, frame: new Rectangle(col * CIVIC_W, 0, CIVIC_W, CIVIC_H) });
-  return { [Structure.CoalPlant]: cell(0), [Structure.WaterPump]: cell(1) };
+  return {
+    [Structure.CoalPlant]: cell(0),
+    [Structure.WaterPump]: cell(1),
+    [Structure.NuclearPlant]: cell(2),
+    [Structure.WindTurbine]: cell(3),
+  };
 }
 
 /** Hauteur approximative du toit selon le niveau, pour poser les flammes dessus (pixels). */

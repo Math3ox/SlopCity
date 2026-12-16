@@ -35,6 +35,8 @@ export type ToolName =
   | 'powerLine'
   | 'waterPipe'
   | 'coalPlant'
+  | 'nuclearPlant'
+  | 'windTurbine'
   | 'waterPump'
   | 'policeStation'
   | 'fireStation'
@@ -62,6 +64,8 @@ const NET_TOOLS: Partial<Record<ToolName, number>> = {
 /** Bâtiment posé par les outils de centrale et de pompe. */
 const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   coalPlant: Structure.CoalPlant,
+  nuclearPlant: Structure.NuclearPlant,
+  windTurbine: Structure.WindTurbine,
   waterPump: Structure.WaterPump,
   policeStation: Structure.PoliceStation,
   fireStation: Structure.FireStation,
@@ -173,6 +177,8 @@ export class ToolController {
       else if (key === 't') this.setTool('waterPipe');
       else if (key === 'c') this.setTool('coalPlant');
       else if (key === 'p') this.setTool('waterPump');
+      else if (key === 'n') this.setTool('nuclearPlant');
+      else if (key === 'y') this.setTool('windTurbine');
       else if (key === 'e') this.toggleView('power');
       else if (key === 'o') this.toggleView('water');
       else if (key === 'u') this.nextCoverageView();
@@ -302,7 +308,13 @@ export class ToolController {
   private toolColor(): number {
     const zone = ZONE_TOOLS[this.tool];
     if (zone !== undefined) return ZONE_COLORS[zone] ?? 0xffffff;
-    if (this.tool === 'powerLine' || this.tool === 'coalPlant') return 0xffd84a;
+    if (
+      this.tool === 'powerLine' ||
+      this.tool === 'coalPlant' ||
+      this.tool === 'nuclearPlant' ||
+      this.tool === 'windTurbine'
+    )
+      return 0xffd84a;
     if (this.tool === 'waterPipe' || this.tool === 'waterPump') return 0x5cc8ff;
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined && isPark(structure)) return 0x6ccf5a;

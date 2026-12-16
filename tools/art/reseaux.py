@@ -1,8 +1,9 @@
-"""Planche des réseaux de SlopCity, style français : centrale thermique (3×3) et station de pompage
-avec château d'eau (2×2), au pixel près, avec les primitives de batiments.py.
+"""Planche des réseaux de SlopCity, style français : centrale au charbon (3×3), station de pompage avec
+château d'eau (2×2), centrale nucléaire (3×3) et éolienne (1×1), au pixel près (primitives de batiments.py).
+Inspirées des vraies centrales françaises, sans logo ni marque.
 
 Cases de CELL_W × CELL_H px, coin nord du bâtiment en (OX, OY) (même format que services.png) :
-colonne 0 = centrale, colonne 1 = pompe à eau.
+colonnes : charbon, pompe à eau, nucléaire, éolienne.
 
 Usage : python3 tools/art/reseaux.py src/assets/reseaux.png  (numpy et Pillow requis)
 """
@@ -44,7 +45,7 @@ def cooling_tower(cx, cy, r0, rmin, r1, h):
     C.cv.cylinder(cx, cy, Z0 + h, Z0 + h + 0.02, r1 * 0.85, lambda tt, row: dark(P['iron'], 0.9), oid)
     shadow(cx - r0, cy - r0, 2 * r0, 2 * r0, h)
     # panache de vapeur : nuages ronds qui montent en s'étirant vers la droite
-    for (dx, dy, dz, rr) in ((0.3, -0.3, 2.4, r1 * 1.0), (1.8, -1.8, 5.6, r1 * 1.15), (3.6, -3.4, 8.8, r1 * 0.9)):
+    for (dx, dy, dz, rr) in ((0.3, -0.3, 2.0, min(r1, 4.5) * 1.0), (1.8, -1.8, 4.6, min(r1, 4.5) * 1.1), (3.6, -3.4, 7.0, min(r1, 4.5) * 0.85)):
         puff(cx + dx, cy + dy, Z0 + h + dz, rr)
 
 
@@ -66,43 +67,137 @@ def puff(x, y, z, r):
                 cv.put(round(px) + xx, round(py) + yy, d0, c, oid)
 
 
+def coal_heap(x, y, r, hgt=1.8):
+    def zf(X, Y):
+        return Z0 + np.maximum(0, hgt * (1 - np.sqrt((X - x) ** 2 + (Y - y) ** 2) / r))
+    B.heightfield(x - r, y - r, x + r, y + r, zf,
+                  lambda f, u, v, z, px, py: None if z < Z0 + 0.05 else (
+                      dark((40, 38, 38), B.ROOF_SHADE[f]) if (px * 3 + py) % 5 else (66, 64, 62)),
+                  nid())
+    shadow(x - r, y - r, 2 * r, 2 * r, hgt)
+
+
+def gantry(x, y0, y1, h=6):
+    """Portique de poste électrique : poteaux et traverse."""
+    for yy in (y0, y1):
+        sbox(x, yy, Z0, 0.3, 0.3, h, P['metal'])
+    sbox(x, y0, Z0 + h, 0.3, y1 - y0 + 0.3, 0.3, P['metal'])
+
+
 def centrale():
+    """Centrale thermique au charbon, d'après les grandes centrales d'estuaire : chaudières hautes
+    en bardage, salle des machines, deux très hautes cheminées rayées, parc à charbon et convoyeur."""
     n = 3
-    SV.lot(n, lambda u, v, px, py: SV.asphalt(u, v, px, py) if v > 38 else SV.pave(u, v, px, py))
-    # Salle des machines en brique à grandes baies, toit à deux pans de zinc.
-    def hall(side):
+    SV.lot(n, lambda u, v, px, py: SV.asphalt(u, v, px, py) if u > 30 and v > 26 else SV.pave(u, v, px, py))
+    # Salle des machines en long, bardage gris clair à bandeau bleu.
+    def machines(side):
         def sh(c, r, nn):
-            if side == 'l' and c % 9 in (3, 4, 5) and 3 <= r <= 30:
-                return P['sill'] if r == 3 else (P['win_hi'] if r == 30 else P['win'])
-            return B.material('brique', side, c, r)
+            if r in (18, 19):
+                return dark(P['bleu_ind'], 1.0 if side == 'l' else 0.8)
+            if side == 'l' and r in (12, 13, 14) and c % 4:
+                return P['win']
+            return B.material('bardage_w', side, c, r)
         return sh
-    o = walls(2, 2, Z0, 26, 13, 9.5, hall)
-    gable_end(2, 2, 26, 13, Z0 + 9.5, 0.45, hall('r'), 'x', o)
-    hip_roof(2, 2, 26, 13, Z0 + 9.5, 0.45, 'zinc', over=0.3, gable_ridge='x', oid=o)
-    shadow(2, 2, 26, 13, 12)
-    # Chaufferie haute et grande cheminée rayée.
-    o2 = walls(28, 3, Z0, 7, 9, 15, lambda s: facade('bardage_g', s, 5, bay=6, lit=3))
-    C.cv.top(28, 3, 35, 12, Z0 + 15, flat_roof(7, 9), o2)
-    shadow(28, 3, 7, 9, 15)
-    stack(38, 6, Z0, 34, 1.3, 'beton')
-    # Deux tours de refroidissement.
-    cooling_tower(9, 26, 6.2, 4.2, 4.8, 21)
-    cooling_tower(24, 33, 5.6, 3.8, 4.3, 18)
-    # Poste de transformation : portiques et transformateurs.
+    o = walls(3, 16, Z0, 24, 9, 7, machines, flat_roof(24, 9))
+    shadow(3, 16, 24, 9, 7)
+    # Deux chaudières : hautes boîtes en bardage gris-bleu, coursives sombres.
+    for k, x in enumerate((5, 16)):
+        def boiler(side):
+            def sh(c, r, nn):
+                if r % 12 in (0, 1):
+                    return dark(P['iron'], 1.0 if side == 'l' else 0.85)
+                return B.material('bardage_g', side, c, r)
+            return sh
+        walls(x, 4, Z0, 9, 11, 21, boiler, flat_roof(9, 11))
+        sbox(x + 2, 6, Z0 + 21, 4, 5, 2, P['metal_d'])
+        shadow(x, 4, 9, 11, 23)
+    # Deux très hautes cheminées rayées rouge et blanc.
+    stack(30, 5, Z0, 40, 1.4, 'beton')
+    stack(38, 3, Z0, 38, 1.4, 'beton')
+    # Parc à charbon et convoyeur sur pylônes.
+    coal_heap(37, 33, 4.0, 4.0)
+    coal_heap(42, 41, 3.0, 3.0)
+    coal_heap(34, 42, 2.6, 2.6)
+    for k in range(4):
+        sbox(28 + k * 2.2, 29 - k * 1.6, Z0, 0.3, 0.3, 4 + k * 2.5, P['metal'])
+    for k in range(9):
+        sbox(27.5 + k * 1.0, 29.5 - k * 0.75, Z0 + 4 + k * 1.2, 1.2, 1.0, 0.6, P['metal_d'])
+    # Poste de transformation.
     for k in range(3):
-        sbox(37 + k * 0.0, 20 + k * 4.5, Z0, 3, 2.4, 2.2, P['metal_d'], top=P['metal'])
-        sbox(36.5, 20 + k * 4.5, Z0, 0.3, 0.3, 6, P['metal'])
-        sbox(40.2, 20 + k * 4.5, Z0, 0.3, 0.3, 6, P['metal'])
-        sbox(36.5, 20 + k * 4.5, Z0 + 6, 4, 0.3, 0.3, P['metal'])
-    # Tas de charbon.
-    for (x, y, r) in ((36, 40, 2.6), (41, 41.5, 2.0)):
-        def zf(X, Y, x=x, y=y, r=r):
-            return Z0 + np.maximum(0, 1.8 * (1 - np.sqrt((X - x) ** 2 + (Y - y) ** 2) / r))
-        B.heightfield(x - r, y - r, x + r, y + r, zf,
-                      lambda f, u, v, z, px, py: None if z < Z0 + 0.05 else (
-                          dark((40, 38, 38), B.ROOF_SHADE[f]) if (px * 3 + py) % 5 else (66, 64, 62)),
-                      nid())
+        sbox(6 + k * 4.5, 30, Z0, 2.4, 3, 2.2, P['metal_d'], top=P['metal'])
+        gantry(5.5 + k * 4.5, 35, 39)
     SV.tricolore(3, 44, Z0)
+
+
+def nucleaire():
+    """Centrale nucléaire à la française : tour aéroréfrigérante, bâtiment réacteur à dôme,
+    salle des machines en bardage, bâtiments annexes et poste électrique."""
+    n = 3
+    SV.lot(n, lambda u, v, px, py: B.grass(px, py) if (u > 38 or v > 40) and not (u > 30 and v > 30)
+           else SV.pave(u, v, px, py))
+    cooling_tower(13, 14, 8.6, 6.0, 6.6, 26)
+    # Bâtiment réacteur : cylindre de béton et dôme.
+    cx, cy, r = 31, 12, 4.6
+    cylinder(cx, cy, Z0, 13, r, 'beton', rings=0)
+    oid = nid()
+    for k in range(8):
+        rr = r * (1 - (k / 8) ** 2) ** 0.5
+        C.cv.cylinder(cx, cy, Z0 + 13 + k * 0.45, Z0 + 13.46 + k * 0.45, max(rr, 0.8),
+                      lambda tt, row: P['beton'] if tt == -1 or tt < 0.45 else (P['beton2'] if tt < 0.75 else dark(P['beton2'], 0.85)),
+                      oid)
+    shadow(cx - r, cy - r, 2 * r, 2 * r, 16)
+    # Bâtiment combustible et auxiliaires.
+    walls(37, 4, Z0, 6, 7, 10, lambda s: facade('beton', s, 0), flat_roof(6, 7))
+    shadow(37, 4, 6, 7, 10)
+    # Salle des machines : long volume en bardage bleu-vert, bandeau clair.
+    def machines(side):
+        def sh(c, r, nn):
+            if r in (30, 31):
+                return dark(P['blanc'], 1.0 if side == 'l' else 0.8)
+            return B.material('bardage_v', side, c, r)
+        return sh
+    walls(22, 20, Z0, 20, 8, 10, machines, flat_roof(20, 8))
+    shadow(22, 20, 20, 8, 10)
+    walls(22, 29, Z0, 8, 5, 5, lambda s: facade('blanc', s, 1, bay=6), flat_roof(8, 5))
+    # Poste électrique et pylônes.
+    for k in range(3):
+        sbox(33 + k * 3.5, 33, Z0, 2.2, 2.6, 2.2, P['metal_d'], top=P['metal'])
+    for k in range(2):
+        gantry(33 + k * 6, 38, 42, 9)
+    for (tx, ty) in ((3, 40), (8, 44), (14, 41), (44, 20), (45, 8)):
+        tree(tx, ty, 0.6)
+    SV.tricolore(3, 30, Z0)
+
+
+def eolienne():
+    """Éolienne : mât blanc effilé, nacelle et rotor à trois pales (dessiné à l'écran)."""
+    n = 1
+    SV.lot(n, lambda u, v, px, py: B.grass(px, py) if (u - 8) ** 2 + (v - 8) ** 2 > 9 else P['gravel'])
+    h = 30
+    oid = nid()
+    steps = int(h * 2 * B.S)
+    for k in range(steps):
+        r = 0.9 - 0.45 * k / steps
+        z = Z0 + h * k / steps
+        C.cv.cylinder(8, 8, z, z + h / steps + 0.01, r,
+                      lambda tt, row: P['blanc'] if tt == -1 or tt < 0.5 else dark(P['blanc'], 0.8), oid)
+    shadow(7.5, 7.5, 1, 1, h)
+    # Nacelle tournée vers +y (vers le bas à gauche de l'écran).
+    sbox(7.5, 6.6, Z0 + h, 1.0, 2.6, 1.0, P['blanc'], oid=oid)
+    cv = C.cv
+    hx, hy = cv.proj(8, 9.4, Z0 + h + 0.5)
+    d0 = cv.depth_of(8, 9.4, Z0 + h + 0.5) + 30
+    L = 14 * 2 * B.S / 2.2
+    import math as _m
+    for a in (90, 210, 330):  # pales
+        for t in np.linspace(0, 1, 200):
+            w = 2 if t < 0.3 else 1
+            x = hx + _m.cos(_m.radians(a)) * L * t
+            y = hy - _m.sin(_m.radians(a)) * L * t
+            for dx in range(w):
+                cv.put(int(round(x)) + dx, int(round(y)), d0, P['blanc'] if a != 330 else dark(P['blanc'], 0.88), oid)
+    cv.put(round(hx), round(hy), d0 + 1, P['metal_d'], oid)
+    sbox(9.5, 9.5, Z0, 1.4, 1.0, 1.2, P['metal'])  # poste de livraison
 
 
 def pompe():
@@ -159,8 +254,8 @@ def make(fn, n):
 
 if __name__ == '__main__':
     OUT = sys.argv[1]
-    atlas = Image.new('RGBA', (SV.CELL_W * 2, SV.CELL_H), (0, 0, 0, 0))
-    atlas.paste(make(centrale, 3), (0, 0))
-    atlas.paste(make(pompe, 2), (SV.CELL_W, 0))
+    atlas = Image.new('RGBA', (SV.CELL_W * 4, SV.CELL_H), (0, 0, 0, 0))
+    for k, (fn, n) in enumerate(((centrale, 3), (pompe, 2), (nucleaire, 3), (eolienne, 1))):
+        atlas.paste(make(fn, n), (k * SV.CELL_W, 0))
     atlas.save(OUT)
     print(atlas.size)
