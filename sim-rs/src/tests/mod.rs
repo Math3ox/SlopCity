@@ -14,6 +14,7 @@ mod population;
 mod simulation;
 mod traffic;
 mod utilities;
+mod weather;
 
 /// Index d'une case.
 pub fn at(x: usize, y: usize, size: usize) -> usize {

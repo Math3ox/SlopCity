@@ -32,6 +32,8 @@ export interface SaveData {
   region?: { id: string; slot: number; name: string };
   /** Contributions aux grands projets (total versé et contribution mensuelle, par genre). */
   grand?: { paid: number[]; pledge: number[] };
+  /** Météo : catastrophes activées, crue ou tempête déclenchée à la main (jour de départ). */
+  weather?: { disasters: boolean; floodDay?: number; stormDay?: number };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */

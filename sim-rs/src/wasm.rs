@@ -165,6 +165,7 @@ impl Engine {
             "coverage": extras.coverage,
             "life": extras.life,
             "traffic": extras.traffic,
+            "flood": extras.flood,
         });
         v.to_string()
     }
@@ -201,6 +202,29 @@ impl Engine {
         }
         self.sim.life.fire[tile] = 1;
         true
+    }
+
+    /// Active ou coupe les catastrophes naturelles (crues, foudre).
+    #[wasm_bindgen(js_name = setDisasters)]
+    pub fn set_disasters(&mut self, on: bool) {
+        self.sim.weather.save.disasters = on;
+    }
+
+    /// Déclenche une catastrophe dès demain : "flood" (crue) ou "storm" (tempête).
+    #[wasm_bindgen(js_name = triggerDisaster)]
+    pub fn trigger_disaster(&mut self, kind: &str) -> bool {
+        let day = self.sim.tick_count;
+        match kind {
+            "flood" => self.sim.weather.trigger_flood(day),
+            "storm" => self.sim.weather.trigger_storm(day),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Météo du jour, en JSON.
+    pub fn weather(&self) -> String {
+        json(&self.sim.weather.info(self.sim.tick_count))
     }
 
     pub fn inspect(&mut self, x: f64, y: f64) -> String {

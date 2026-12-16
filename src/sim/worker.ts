@@ -7,6 +7,7 @@ import type { GrandStatus, RegionReport, RegionStatus } from '../shared/region';
 import { newGameId } from '../shared/save';
 import type { CarPaths } from '../shared/traffic';
 import type { TileReport } from '../shared/population';
+import type { WeatherInfo } from '../shared/weather';
 import init, { Engine } from './engine/engine';
 import { engineFromSave, saveOf } from './engineSave';
 
@@ -80,7 +81,7 @@ function action(json: string): ActionResult {
 }
 
 interface StepJson extends SimSnapshot {
-  extras: { coverage: boolean; life: boolean; traffic: boolean };
+  extras: { coverage: boolean; life: boolean; traffic: boolean; flood: boolean };
 }
 
 function step(): SimSnapshot {
@@ -99,6 +100,10 @@ function step(): SimSnapshot {
     snap.trafficLevels = grid('trafficLevels');
     snap.carPaths = carPaths();
     transfers.push(buf(snap.trafficLevels), buf(snap.carPaths.tiles), buf(snap.carPaths.people));
+  }
+  if (extras.flood) {
+    snap.flood = grid('flood');
+    transfers.push(buf(snap.flood));
   }
   return Comlink.transfer(snap, transfers);
 }
@@ -158,6 +163,14 @@ const api: SimApi = {
   getLife() {
     const l = lifeLayers();
     return Comlink.transfer(l, buffersOf({ ...l }));
+  },
+  getFlood: () => sendGrid('flood'),
+  setDisasters(on) {
+    sim().setDisasters(on);
+    return JSON.parse(sim().weather()) as WeatherInfo;
+  },
+  triggerDisaster(kind) {
+    return sim().triggerDisaster(kind);
   },
   ignite(tile) {
     return sim().ignite(tile);

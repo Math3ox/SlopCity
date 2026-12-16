@@ -31,6 +31,7 @@ pub mod sim;
 mod tests;
 pub mod traffic;
 pub mod utilities;
+pub mod weather;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;

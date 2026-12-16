@@ -53,6 +53,22 @@ interface GroundUniforms {
   uTime: number;
   uMapTiles: number;
   uTraffic: number;
+  uAmbient: Float32Array;
+  uLights: number;
+  uSnow: number;
+  uGrassTint: Float32Array;
+}
+
+/** Lumière et saison peintes par le shader du sol. */
+export interface GroundAtmosphere {
+  /** Lumière ambiante (r, g, b entre 0 et 1). */
+  ambient: readonly [number, number, number];
+  /** Réverbères (0 à 1). */
+  lights: number;
+  /** Neige au sol (0 à 1). */
+  snow: number;
+  /** Teinte de l'herbe (r, g, b). */
+  grass: readonly [number, number, number];
 }
 
 /** Calque de données qu'un outil peut modifier : grille + application des changements. */
@@ -117,6 +133,10 @@ export class GroundRenderer {
           uTime: { value: 0, type: 'f32' },
           uMapTiles: { value: size, type: 'f32' },
           uTraffic: { value: 0, type: 'f32' },
+          uAmbient: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
+          uLights: { value: 0, type: 'f32' },
+          uSnow: { value: 0, type: 'f32' },
+          uGrassTint: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
         },
         uTiles: this.tileSource,
         uPreview: this.previewSource,
@@ -212,6 +232,40 @@ export class GroundRenderer {
     this.previewSource.update();
     // Les niveaux ne se voient que dans la vue trafic.
     if (this.trafficView) this.changed = true;
+  }
+
+  /** Profondeur de la crue par case (0 au sec), dans le canal B de la texture d'aperçu. */
+  setFlood(depths: Uint8Array): void {
+    let any = false;
+    for (let i = 0; i < depths.length; i++) {
+      const v = Math.min(4, depths[i] ?? 0) * 60;
+      if (this.previewData[i * 4 + 2] !== v) {
+        this.previewData[i * 4 + 2] = v;
+        any = true;
+      }
+    }
+    if (!any) return;
+    this.previewSource.update();
+    this.changed = true;
+  }
+
+  /** Lumière du moment et saison ; le sol n'est repeint que si quelque chose a changé. */
+  setAtmosphere(a: GroundAtmosphere): void {
+    const u = this.uniforms;
+    const same = (v: Float32Array, w: readonly number[]) =>
+      v[0] === w[0] && v[1] === w[1] && v[2] === w[2];
+    if (
+      same(u.uAmbient, a.ambient) &&
+      same(u.uGrassTint, a.grass) &&
+      u.uLights === a.lights &&
+      u.uSnow === a.snow
+    )
+      return;
+    u.uAmbient.set(a.ambient);
+    u.uGrassTint.set(a.grass);
+    u.uLights = a.lights;
+    u.uSnow = a.snow;
+    this.changed = true;
   }
 
   get trafficView(): boolean {

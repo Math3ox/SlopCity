@@ -22,6 +22,7 @@ import { tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import { CHUNK_SIZE } from './GroundRenderer';
 import type { Heightmap } from './heightmap';
+import type { NightLights } from './nightLights';
 import { TILE_M, TILE_W, tileToWorld } from './iso';
 import {
   BUILD_SECONDS,
@@ -284,6 +285,10 @@ function hash(x: number, y: number): number {
  * Calque des bâtiments des zones : un sprite pixel art par tuile construite, posé sur le relief
  * au pixel entier près, trié de l'arrière vers l'avant. Seuls les blocs modifiés sont reconstruits.
  */
+/** Étiquettes des sprites que la nuit traite à part : fenêtres allumées, flammes. */
+const LIGHT = 'lumiere';
+const GLOW = 'flamme';
+
 /** Taille maximale de la réserve de sprites (au-delà, ils sont détruits). */
 const POOL_MAX = 4096;
 
@@ -307,6 +312,15 @@ export class BuildingRenderer {
   private readonly sites = new Map<number, Site>();
   /** Têtes de grue, au-dessus de tous les bâtiments. */
   private readonly cranes = new Container();
+  /** Fenêtres allumées la nuit (planches « lumières »), si fournies. */
+  lights: NightLights | undefined;
+  /** Teinte de la lumière ambiante (blanc le jour). */
+  private nightTint = 0xffffff;
+  /** Opacité des fenêtres allumées (0 le jour). */
+  private lightAlpha = 0;
+  /** Teinte appliquée à chaque bloc (pour ne reteindre que les blocs en retard). */
+  private readonly chunkTint: number[] = [];
+  private readonly chunkLight: number[] = [];
 
   constructor(
     readonly buildings: Uint8Array,
@@ -803,6 +817,8 @@ export class BuildingRenderer {
       [16, 6],
     ].map(([dx = 0, dy = 0], k) => {
       const sp = this.take(frames[k % frames.length] ?? Texture.EMPTY, 0.5, 1);
+      // Les flammes éclairent : la nuit ne les assombrit pas.
+      sp.label = GLOW;
       sp.position.set(Math.round(p.x + dx), Math.round(p.y + dy - roof));
       return sp;
     });
@@ -816,7 +832,46 @@ export class BuildingRenderer {
     const sprite = this.pool.pop() ?? new Sprite();
     sprite.texture = texture;
     sprite.anchor.set(anchorX, anchorY);
+    sprite.label = '';
+    sprite.alpha = 1;
+    sprite.tint = 0xffffff;
     return sprite;
+  }
+
+  /** Fenêtres allumées par-dessus le sprite (la nuit seulement). */
+  private addLight(chunk: Container, base: Sprite): void {
+    if (this.lightAlpha <= 0 || !this.lights) return;
+    const lit = this.lights.of(base.texture);
+    if (!lit) return;
+    const sp = this.take(lit, base.anchor.x, base.anchor.y);
+    sp.label = LIGHT;
+    sp.position.copyFrom(base.position);
+    chunk.addChild(sp);
+  }
+
+  /**
+   * Lumière du moment : teinte des bâtiments et opacité des fenêtres allumées. Les blocs
+   * visibles sont reteints au prochain cull ; allumer ou éteindre la ville les reconstruit.
+   */
+  setNight(tint: number, lights: number): void {
+    if ((lights > 0) !== (this.lightAlpha > 0)) {
+      for (let i = 0; i < this.chunks.length; i++) this.dirty.add(i);
+    }
+    this.nightTint = tint;
+    this.lightAlpha = lights;
+    this.cranes.tint = tint;
+  }
+
+  /** Applique la teinte et l'opacité des lumières du moment aux sprites d'un bloc. */
+  private retint(index: number): void {
+    const chunk = this.chunks[index];
+    if (!chunk) return;
+    this.chunkTint[index] = this.nightTint;
+    this.chunkLight[index] = this.lightAlpha;
+    for (const child of chunk.children) {
+      if (child.label === LIGHT) child.alpha = this.lightAlpha;
+      else if (child.label !== GLOW) child.tint = this.nightTint;
+    }
   }
 
   private rebuild(index: number): void {
@@ -842,8 +897,14 @@ export class BuildingRenderer {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
         const y = s - x;
         const i = tileIndex(x, y, this.size);
-        for (const strip of this.civicSprites(x, y, i)) chunk.addChild(strip);
-        for (const strip of this.grandSprites(x, y, i)) chunk.addChild(strip);
+        for (const strip of this.civicSprites(x, y, i)) {
+          chunk.addChild(strip);
+          this.addLight(chunk, strip);
+        }
+        for (const strip of this.grandSprites(x, y, i)) {
+          chunk.addChild(strip);
+          this.addLight(chunk, strip);
+        }
         const site = this.sites.get(i);
         if (site) {
           // Chantier : dessiné par updateSites dans son propre conteneur, à la place du bâtiment.
@@ -872,6 +933,7 @@ export class BuildingRenderer {
         const sprite = this.take(tex, ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
         sprite.position.set(Math.round(p.x), Math.round(p.y));
         chunk.addChild(sprite);
+        this.addLight(chunk, sprite);
         if (life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
           chunk.addChild(this.lifeSprite(life.bags, x, y));
         }
@@ -894,6 +956,12 @@ export class BuildingRenderer {
       if (v && this.dirty.has(i)) {
         this.dirty.delete(i);
         this.rebuild(i);
+        this.retint(i);
+      } else if (
+        v &&
+        (this.chunkTint[i] !== this.nightTint || this.chunkLight[i] !== this.lightAlpha)
+      ) {
+        this.retint(i);
       }
       c.visible = v;
     });

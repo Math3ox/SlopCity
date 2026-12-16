@@ -15,6 +15,7 @@ use crate::mapgen::{generate_region_terrain, generate_terrain, generate_trees};
 use crate::population::Population;
 use crate::region::{RegionContext, RegionLink};
 use crate::traffic::{Traffic, TrafficStats, TrafficWorld};
+use crate::weather::{Weather, WeatherInfo, WeatherSave};
 use crate::utilities::{can_lay_net, compute_services, footprint, placement_problem, NetworkStats};
 
 pub const START_FUNDS: f64 = 20_000.0;
@@ -91,6 +92,7 @@ pub struct Snapshot {
     pub events: Vec<CityEvent>,
     #[serde(rename = "ruinChanges")]
     pub ruin_changes: Vec<i32>,
+    pub weather: WeatherInfo,
 }
 
 /// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
@@ -99,6 +101,7 @@ pub struct StepExtras {
     pub coverage: bool,
     pub life: bool,
     pub traffic: bool,
+    pub flood: bool,
 }
 
 #[derive(Serialize)]
@@ -147,6 +150,9 @@ pub struct SaveMeta {
     /// Contributions aux grands projets (absent si la ville n'en a jamais fait).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grand: Option<crate::grand::GrandSave>,
+    /// Météo : catastrophes activées, catastrophes déclenchées à la main.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<WeatherSave>,
 }
 
 pub struct Simulation {
@@ -184,6 +190,8 @@ pub struct Simulation {
     sent_life_version: u32,
     pub region: RegionLink,
     pub grand: crate::grand::GrandProjects,
+    pub weather: Weather,
+    sent_weather_version: u32,
 }
 
 /// Règles des quartiers et blocages lus pendant la croissance.
@@ -193,7 +201,7 @@ struct Rules<'a> {
 
 impl GrowthRules for Rules<'_> {
     fn blocked(&self, i: usize) -> bool {
-        self.sim.life.blocks(i)
+        self.sim.life.blocks(i) || self.sim.weather.flooded(i)
     }
     fn demand_bias(&self, i: usize, z: u8) -> f64 {
         self.sim.district_rules.demand_bias(self.sim, i, z)
@@ -293,6 +301,8 @@ impl Simulation {
             sent_life_version: 0,
             region: RegionLink::new(size),
             grand: Default::default(),
+            weather: Weather::new(size, seed),
+            sent_weather_version: 0,
         };
         sim.coverage = compute_coverage(
             &sim.structures,
@@ -303,6 +313,10 @@ impl Simulation {
             None,
         );
         sim.land_value = compute_land_value(&sim.coverage, size);
+        let mut weather = std::mem::take(&mut sim.weather);
+        weather.compute_now(&sim, 0);
+        sim.weather = weather;
+        sim.sent_weather_version = sim.weather.version;
         sim
     }
 
@@ -444,6 +458,10 @@ impl Simulation {
         } else if life_out.layers_changed {
             self.update_land_value();
         }
+        let mut weather = std::mem::take(&mut self.weather);
+        let (lost, ruined) = weather.step(self, day);
+        self.weather = weather;
+        let flood_damage = !lost.is_empty();
         lap(&mut self.profile, 1);
 
         let mut pop = std::mem::take(&mut self.population);
@@ -473,13 +491,23 @@ impl Simulation {
         let mut snap = self.snapshot();
         snap.building_changes = growth.building_changes;
         snap.building_changes.extend(life_out.building_changes);
+        snap.building_changes.extend(lost);
         snap.tree_changes = growth.tree_changes;
         snap.events = self.life.events.clone();
+        snap.events.extend(self.weather.events.iter().cloned());
         snap.ruin_changes = life_out.ruin_changes;
+        snap.ruin_changes.extend(ruined);
         let mut extras = StepExtras {
             coverage: life_out.coverage_changed || life_out.layers_changed,
             ..Default::default()
         };
+        if self.weather.version != self.sent_weather_version {
+            self.sent_weather_version = self.weather.version;
+            extras.flood = true;
+        }
+        if flood_damage {
+            extras.life = true;
+        }
         if self.life.version != self.sent_life_version {
             self.sent_life_version = self.life.version;
             extras.life = true;
@@ -520,6 +548,7 @@ impl Simulation {
             life_stats: self.life.stats,
             events: Vec::new(),
             ruin_changes: Vec::new(),
+            weather: self.weather.info(self.tick_count),
         }
     }
 
@@ -547,6 +576,7 @@ impl Simulation {
             "ruins" => &self.life.ruins,
             "garbage" => &self.life.garbage,
             "stock" => &self.life.stock,
+            "flood" => &self.weather.flood,
             _ => return None,
         })
     }
@@ -603,6 +633,7 @@ impl Simulation {
                 |c| serde_json::json!({ "id": c.region_id, "slot": c.slot, "name": c.city_name }),
             ),
             grand: self.grand.save(),
+            weather: Some(self.weather.save.clone()),
         }
     }
 
@@ -651,6 +682,11 @@ impl Simulation {
         let mut life = std::mem::take(&mut sim.life);
         life.compute_now(&sim);
         sim.life = life;
+        sim.weather.load(meta.weather.as_ref());
+        let mut weather = std::mem::take(&mut sim.weather);
+        weather.compute_now(&sim, sim.tick_count);
+        sim.weather = weather;
+        sim.sent_weather_version = sim.weather.version;
         sim.update_land_value();
         sim
     }
