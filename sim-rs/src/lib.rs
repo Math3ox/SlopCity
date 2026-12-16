@@ -31,6 +31,7 @@ pub mod sim;
 #[cfg(test)]
 mod tests;
 pub mod traffic;
+pub mod transit;
 pub mod utilities;
 pub mod weather;
 

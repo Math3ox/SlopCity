@@ -153,6 +153,13 @@
       >
         <i class="ico" style="--i: 37"></i>
       </button>
+      <button
+        class="btn"
+        id="transit-toggle"
+        data-help="Transports en commun : lignes de bus, de tram et de métro"
+      >
+        <i class="ico tr" style="--i: 0"></i>
+      </button>
       <button class="btn" data-tool="bulldoze" data-help="Bulldozer : démolir (B)">
         <i class="ico" style="--i: 4"></i>
       </button>
@@ -433,6 +440,18 @@
         mois. Une fois terminé, il profite à la ville hôte et, un peu moins, à ses voisines.
       </p>
       <div id="grand-list"></div>
+    </div>
+
+    <!-- Transports en commun : tracé des lignes, fréquentation, coûts. -->
+    <div id="transit-panel" class="panel" hidden>
+      <header>
+        <h2>Transports en commun</h2>
+        <button id="transit-close" class="flat" title="Fermer">×</button>
+      </header>
+      <div id="transit-modes"></div>
+      <p id="transit-hint"></p>
+      <p id="transit-totals"></p>
+      <div id="transit-list"></div>
     </div>
 
     <div id="city-panel" class="panel" hidden>

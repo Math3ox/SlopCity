@@ -4,6 +4,7 @@ import { SPEED_TICKS_PER_SECOND } from '../shared/calendar';
 import type { DistrictInfo } from '../shared/districts';
 import type { LifeLayers } from '../shared/life';
 import type { GrandStatus, RegionReport, RegionStatus } from '../shared/region';
+import type { LineQuote, TransitState } from '../shared/transit';
 import { newGameId } from '../shared/save';
 import type { CarPaths } from '../shared/traffic';
 import type { TileReport } from '../shared/population';
@@ -42,6 +43,14 @@ function sendGrid(name: string): Uint8Array {
 
 function carPaths(): CarPaths {
   return { tiles: sim().carPathTiles(), people: sim().carPathPeople() };
+}
+
+function transit(): TransitState {
+  return JSON.parse(sim().transitState()) as TransitState;
+}
+
+function flatStops(stops: readonly { x: number; y: number }[]): Int32Array {
+  return Int32Array.from(stops.flatMap((t) => [t.x, t.y]));
 }
 
 function lifeLayers(): LifeLayers {
@@ -208,6 +217,21 @@ const api: SimApi = {
     sim().setGrandPledge(kind, amount);
     return JSON.parse(sim().grandStatus()) as GrandStatus[];
   },
+  quoteLine(mode, stops) {
+    return JSON.parse(sim().quoteLine(mode, flatStops(stops))) as LineQuote;
+  },
+  createLine(mode, stops, name) {
+    return action(sim().createLine(mode, flatStops(stops), name));
+  },
+  deleteLine(id) {
+    sim().deleteLine(id);
+    return transit();
+  },
+  renameLine(id, name) {
+    sim().renameLine(id, name);
+    return transit();
+  },
+  getTransit: () => transit(),
   getGrand() {
     return JSON.parse(sim().grandStatus()) as GrandStatus[];
   },

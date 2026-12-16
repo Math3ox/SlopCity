@@ -192,6 +192,32 @@ impl Traffic {
         self.advance(w, ORIGINS_PER_TICK, true)
     }
 
+    /// Le prochain `tick` commencera-t-il un nouveau calcul (et lira-t-il les trajets) ?
+    pub fn cycle_due(&self) -> bool {
+        self.cycle.is_none() && !(self.version > 0 && self.ticks_since_start + 1 < CYCLE_MIN_TICKS)
+    }
+
+    /// Temps moyen pour traverser une case en voiture au dernier calcul (pondéré par le trafic).
+    pub fn mean_tile_seconds(&self, roads: &[u8]) -> f64 {
+        let mut sum = 0.0;
+        let mut weight = 0.0;
+        for (i, &r) in roads.iter().enumerate() {
+            let Some(spec) = road_spec(r) else { continue };
+            let load = self.load.get(i).copied().unwrap_or(0.0) as f64;
+            if load <= 0.0 {
+                continue;
+            }
+            let s = TILE_M / (spec.speed_kmh / 3.6) * self.slowdown[i] as f64;
+            sum += s * load;
+            weight += load;
+        }
+        if weight > 0.0 {
+            sum / weight
+        } else {
+            TILE_M / (40.0 / 3.6)
+        }
+    }
+
     /// Calcule tout d'un coup (chargement d'une partie).
     pub fn compute_now(&mut self, w: &TrafficWorld, commutes: &[Commute]) {
         self.cycle = None;
