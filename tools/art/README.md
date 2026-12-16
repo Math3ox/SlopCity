@@ -6,7 +6,7 @@ sans filtre ni lissage, par un petit rastériseur isométrique maison.
 - `isopix.py` : moteur de dessin (murs, toits, pentes, cylindres, contour sombre).
 - `quartier.py` : palette et bâtiments de la scène de référence du style.
 - `batiments.py` : génère la planche des bâtiments des zones, style français (9 colonnes R/C/I × niveaux 1-3,
-  6 variantes chacune : pavillons, longères, haussmanniens, HLM, boulangeries, cafés, halles, usines à sheds…).
+  12 variantes chacune, 108 bâtiments : pavillons, longères, haussmanniens, HLM, boulangeries, cafés, halles, usines à sheds…).
   Indépendant de `quartier.py`. `ONLY=R1` ne régénère qu'une colonne pour itérer vite.
 - `apercu_quartier.py` : pose la planche dans un petit quartier à routes (planche de test).
 
@@ -16,7 +16,8 @@ python3 tools/art/batiments.py src/assets/batiments.png
 python3 tools/art/apercu_quartier.py src/assets/batiments.png /tmp/apercu.png 2
 ```
 
-- `services.py` : génère la planche des services publics (4 bâtiments × 4 combinaisons de modules).
+- `services.py` : génère la planche des services publics, style français (commissariat, caserne, maison de santé,
+  école communale × 4 combinaisons de modules). Réutilise les primitives de `batiments.py`.
 
 ```sh
 python3 tools/art/services.py src/assets/services.png

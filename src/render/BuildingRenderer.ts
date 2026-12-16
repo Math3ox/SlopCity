@@ -11,13 +11,13 @@ import { TILE_M, tileToWorld } from './iso';
 
 /**
  * Planche générée par tools/art/batiments.py : 9 colonnes (R, C, I × niveaux 1 à 3)
- * et 6 lignes de variantes (style français). Le coin nord de la case de jeu est en (ORIGIN_X, ORIGIN_Y) dans chaque case.
+ * et 12 lignes de variantes (style français). Le coin nord de la case de jeu est en (ORIGIN_X, ORIGIN_Y) dans chaque case.
  */
 const CELL_W = 160;
 const CELL_H = 280;
 const ORIGIN_X = 80;
 const ORIGIN_Y = 212;
-const VARIANTS = 6;
+const VARIANTS = 12;
 const ZONE_COLUMN: Partial<Record<number, number>> = {
   [Zone.Residential]: 0,
   [Zone.Commercial]: 3,

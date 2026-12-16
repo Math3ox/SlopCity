@@ -37,27 +37,27 @@ plan={}
 def put(x,y,z,l,v): plan[(x,y)]=(z,l,v)
 # quartier pavillonnaire (haut gauche)
 for x in range(0,4):
-    for y in range(0,3): put(x,y,'R',1,(x*2+y*3)%6)
+    for y in range(0,3): put(x,y,'R',1,(x*5+y*7)%12)
 # centre ancien : haussmanniens et commerces autour du carrefour
 for x in range(5,9):
-    for y in range(0,3): put(x,y,'R',3 if y<2 else 3,[0,1,5,0,4,5][(x+y)%6] if y<2 else 0)
-for x in range(5,9): put(x,2,'C',3,[0,2,3,0][x-5])
-for x in range(5,9): put(x,4,'C',2,[0,1,3,4][x-5])
+    for y in range(0,3): put(x,y,'R',3,[0,1,5,6,10,11][(x+y)%6] if y<2 else 0)
+for x in range(5,9): put(x,2,'C',3,[0,2,10,3][x-5])
+for x in range(5,9): put(x,4,'C',2,[0,7,6,11][x-5])
 for x in range(5,9):
-    for y in (5,6): put(x,y,'R',2,(x*3+y)%6)
+    for y in (5,6): put(x,y,'R',2,(x*3+y*5)%12)
 for x in range(0,4):
-    put(x,4,'C',1,x); put(x,5,'R',2,(x+2)%6); put(x,6,'C',1,(x+4)%6 if x<2 else x+1 if x+1<6 else 5)
+    put(x,4,'C',1,x*3); put(x,5,'R',2,(x*3+2)%12); put(x,6,'C',1,[7,8,9,10][x])
 for x in range(10,14):
-    for y in range(0,3): put(x,y,'R',3 if (x+y)%3 else 2,[2,3,4,2][x-10] if (x+y)%3 else (x+y)%6)
-put(10,4,'C',3,1); put(11,4,'C',3,4); put(12,4,'C',3,5); put(13,4,'C',2,2)
+    for y in range(0,3): put(x,y,'R',3 if (x+y)%3 else 2,[2,3,8,9][x-10] if (x+y)%3 else (x+y*5)%12)
+put(10,4,'C',3,6); put(11,4,'C',3,7); put(12,4,'C',3,11); put(13,4,'C',2,2)
 put(10,5,'C',2,5); put(11,5,'R',3,3); put(12,5,'R',3,2); put(13,5,'C',1,5)
 put(10,6,'C',3,4); put(11,6,'R',2,4); put(12,6,'R',2,3); put(13,6,'R',1,2)
 for x in range(0,4):
-    for y in range(8,11): put(x,y,'R',1,(x+y*2)%6)
+    for y in range(8,11): put(x,y,'R',1,(x*7+y*3+1)%12)
 for x in range(5,9):
-    for y in range(8,11): put(x,y,'I',1+(x+y)%2,(x*2+y)%6)
+    for y in range(8,11): put(x,y,'I',1+(x+y)%2,(x*5+y*3)%12)
 for x in range(10,14):
-    for y in range(8,11): put(x,y,'I',3 if y>8 else 2,(x+y)%6)
+    for y in range(8,11): put(x,y,'I',3 if y>8 else 2,(x*5+y*7)%12)
 for s in range(NX+NY):
     for x in range(NX):
         y=s-x

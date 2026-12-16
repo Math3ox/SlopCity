@@ -27,7 +27,7 @@ from isopix import Canvas, hexc  # noqa: E402
 CELL_W, CELL_H = 160, 280
 OX, OY = 80, 212
 TILE = 16.0
-VARIANTS = 6
+VARIANTS = 12
 S = 1.75  # 1 m = 3,5 px le long d'un axe
 FLOOR_PX = 10
 FH = FLOOR_PX / (2 * S)  # hauteur d'étage en mètres (2,86 m)
@@ -53,6 +53,8 @@ P = {k: hexc(v) for k, v in dict(
     meuliere='b8996a', meuliere2='a3845a', meuliere3='c7ab7c',
     brique='9b4a32', brique2='8c3f2b', briquerose='c06a4c', briquerose2='ad5c40',
     beton='d6d4cc', beton2='c4c2ba', bois='9a6a3e', bois2='84592f', colombage='5a3a22',
+    colombage_r='8e2a24', brut='a7a49c', mauve='b9a3b8', vert_d='6f8f7a',
+    chaume='b09a5c', chaume2='9a8550', vegetal='5f8a3a', vegetal2='4f7a30',
     bardage_b='5d7f9e', bardage_g='a9a79c', bardage_v='6f8a62', bardage_w='d9d9d2', bardage_r='9a4a3a',
     inox='c3c8cb', inox_d='8f979c', verre='4d6f8a', verre2='6b8fa8', verre_hi='9ab9cc',
     # menuiseries
@@ -402,7 +404,8 @@ def facade(mat, side, floors, rdc=0, shutters=None, bay=7, win_h=6, balconies=()
             return dark(P[trim], 1.0 if side == 'l' else 0.8)
         if timber:
             if r in (0, FLOOR_PX - 1) or col % 6 == 0 or (col + r) % 6 == 0 and k not in (2, 3):
-                return P['colombage'] if side == 'l' else dark(P['colombage'], 0.8)
+                tc = P[timber] if isinstance(timber, str) else P['colombage']
+                return tc if side == 'l' else dark(tc, 0.8)
         if loggia and 1 <= k <= bay - 2 and r >= 1:
             # loggias colorées des HLM
             if r == 1:
@@ -618,13 +621,14 @@ def r1(v, rnd):
 
 
 def immeuble(x0, y0, w, d, floors, mat, roof='tuile', pitch=0.5, shutters=None, rdc_h=0, shop=None,
-             balconies=(), lit=0, ridge=None, trim=None, bay=7, win_h=6, timber=False, loggia=None):
+             balconies=(), lit=0, ridge=None, trim=None, bay=7, win_h=6, timber=False, loggia=None, pattern='win'):
     """Immeuble à toit en pente ou terrasse (roof=None)."""
     oid = nid()
     h = floors * FH + rdc_h / (2 * S)
     walls(x0, y0, Z0, w, d, h, lambda s: facade(mat, s, floors, rdc=rdc_h, shutters=shutters, shop=shop,
                                                    balconies=balconies, lit=lit, trim=trim, bay=bay,
-                                                   win_h=win_h, timber=timber, loggia=loggia), oid=oid)
+                                                   win_h=win_h, timber=timber, loggia=loggia, pattern=pattern),
+          oid=oid)
     z = Z0 + h
     rh = 0
     if shop and shop[1]:
@@ -1002,8 +1006,364 @@ def i3(v, rnd):
         stack(2.5, 13.5, Z0, 20, 0.5, 'beton')
 
 
-BUILDERS = {('R', 1): r1, ('R', 2): r2, ('R', 3): r3, ('C', 1): c1, ('C', 2): c2, ('C', 3): c3,
-            ('I', 1): i1, ('I', 2): i2, ('I', 3): i3}
+# ---------------------------------------------------------------- variantes 7 à 12
+def r1b(v, rnd):
+    lot('garden')
+    if v == 0:  # chalet savoyard : soubassement de pierre, étage en bois, grand toit débordant
+        oid = nid()
+        walls(3, 3.5, Z0, 9, 8, FH, lambda s: facade('pierre', s, 1, shutters='v_bordeaux', lit=2), oid=oid)
+        walls(3, 3.5, Z0 + FH, 9, 8, FH, lambda s: facade('bois', s, 1, balconies=(0,), lit=5), oid=oid)
+        gable_end(3, 3.5, 9, 8, Z0 + 2 * FH, 0.55, facade('bois', 'r', 0), 'x', oid)
+        hip_roof(3, 3.5, 9, 8, Z0 + 2 * FH, 0.55, 'ardoise', over=1.0, gable_ridge='x', oid=oid)
+        shadow(3, 3.5, 9, 8, 2 * FH + 2)
+        for k in range(3):
+            sbox(12.8, 4 + k * 0.5, Z0 + k * 0.0, 1.6, 0.45, 1.2 - k * 0.3, P['bois2'])
+        tree(13.4, 13.2, 0.7, 'cypress')
+        tree(2.4, 13.5, 0.65, 'cypress')
+    elif v == 1:  # maison basque : blanche à colombages rouges, toit dissymétrique
+        house(3, 3, 9, 9, 2, 'blanc', 'canal', 0.5, 'colombage_r', ridge='y', timber='colombage_r')
+        patch(12.5, 4, 2, 10, 'gravel')
+        hedge(0.8, 0.8, 14.4, 0.6)
+        tree(13.5, 13.5, 0.6)
+    elif v == 2:  # chaumière normande : colombages, toit de chaume
+        house(3, 4, 10, 6, 1, 'creme', 'chaume', 1.3, 'v_vertd', ridge='x', timber=True, rdc_h=2)
+        for k in range(3):
+            tree(2.2 + k * 5, 13.4, 0.6)  # pommiers
+        hedge(0.8, 0.8, 14.4, 0.6)
+    elif v == 3:  # villa balnéaire : brique et pierre, toit pentu, tourelle
+        house(3, 3.5, 8, 8, 2, 'briquerose', 'ardoise', 1.3, 'v_blanc', ridge='y')
+        t = walls(10.2, 9.0, Z0, 2.6, 2.6, 2 * FH + 1, lambda s: facade('pierre', s, 2, bay=5))
+        hip_roof(10.2, 9.0, 2.6, 2.6, Z0 + 2 * FH + 1, 2.0, 'ardoise', over=0.2, oid=t)
+        shadow(10.2, 9, 2.6, 2.6, 2 * FH + 3)
+        muret(0.8, 0.8, 14.4, 0.35, 'pierre')
+        tree(13.3, 3.0, 0.6)
+    elif v == 4:  # maison de maître : pierre, ardoise, mansarde
+        z, _ = immeuble(3, 3, 10, 8, 2, 'pierre', None, shutters='v_gris', rdc_h=12, lit=6, bay=6, win_h=7)
+        sbox(2.8, 2.8, z - 0.2, 10.4, 8.4, 0.3, P['pierre'])
+        mansard(3, 3, 10, 8, z + 0.05, mat='ardoise', low='ardoise', hm=2.4, steep=2.2)
+        shadow(3, 3, 10, 8, z + 2.5)
+        patch(6.5, 11.3, 2.5, 4.2, 'gravel')
+        muret(0.8, 0.8, 14.4, 0.35, 'pierre')
+        muret(0.8, 1.15, 0.35, 14.0, 'pierre')
+        tree(13.2, 13.0, 0.75)
+        tree(2.6, 13.6, 0.55)
+    else:  # maison contemporaine : cubes enduit gris et bardage bois, toit plat
+        o = walls(3, 3, Z0, 10, 7, FH, lambda s: facade('gris', s, 1, bay=6, win_h=7, lit=1),
+                  flat_roof(10, 7, 'gravier'))
+        walls(3, 3, Z0 + FH, 6, 7, FH, lambda s: facade('bois', s, 1, bay=8, lit=3), flat_roof(6, 7, 'gravier'))
+        _ = o
+        shadow(3, 3, 10, 7, 2 * FH)
+        patch(9.2, 11, 4.5, 3, 'pool')
+        tree(2.5, 13.5, 0.6)
+
+
+def r2b(v, rnd):
+    lot('pave')
+    if v == 0:  # immeuble de rapport brique et pierre, fin XIXe, toit d'ardoise
+        z, _ = immeuble(1.5, 1.5, 13, 12, 3, 'brique', None, rdc_h=12, trim='pierre', lit=2, bay=6, win_h=7,
+                        balconies=(0,))
+        sbox(1.3, 1.3, z - 0.2, 13.4, 12.4, 0.3, P['pierre'])
+        mansard(1.5, 1.5, 13, 12, z + 0.05, mat='zinc', low='ardoise', hm=2.6, steep=2.6)
+        shadow(1.5, 1.5, 13, 12, z + 3)
+    elif v == 1:  # copropriété des années 60, R+4, toit plat
+        lot('garden')
+        immeuble(1.5, 3, 13, 9, 4, 'beton', 'flat', rdc_h=10, loggia='vert_d', bay=8, lit=3)
+        patch(1.5, 13, 13, 2.2, 'parking')
+    elif v == 2:  # maison bourgeoise divisée en appartements, meulière R+2
+        lot('garden')
+        house(2.5, 2.5, 10, 10, 3, 'meuliere', 'tuile', 0.9, 'v_blanc', lit=4)
+        tree(13.5, 13.5, 0.6)
+    elif v == 3:  # petit immeuble alpin : pierre et bois, balcons
+        z, _ = immeuble(1.5, 2, 13, 10, 1, 'pierre', None, rdc_h=10, shutters='v_bordeaux', lit=1)
+        o = walls(1.5, 2, z, 13, 10, 2 * FH, lambda s: facade('bois', s, 2, balconies=(0, 1), lit=4, bay=7))
+        gable_end(1.5, 2, 13, 10, z + 2 * FH, 0.5, facade('bois', 'r', 0), 'y', o)
+        hip_roof(1.5, 2, 13, 10, z + 2 * FH, 0.5, 'ardoise', over=1.0, gable_ridge='y', oid=o)
+        shadow(1.5, 2, 13, 10, z + 2 * FH + 3)
+    elif v == 4:  # immeuble méditerranéen ocre, volets bleus, R+3
+        immeuble(1.5, 1.5, 13, 12, 3, 'ocre', 'canal', 0.35, 'v_bleu', rdc_h=12, lit=7, ridge='x', balconies=(1,))
+        tree(14, 14.2, 0.5, 'cypress')
+    else:  # deux maisons de ville en pierre à pignon sur rue
+        house(1, 2, 6.8, 11, 2, 'pierre', 'ardoise', 1.2, 'v_gris', ridge='y', lit=2, rdc_h=0)
+        house(8.2, 2, 6.8, 11, 3, 'creme', 'tuile', 0.9, 'v_vert', ridge='y', lit=7, rdc_h=0)
+        patch(1, 13.5, 14, 1.8, 'garden')
+
+
+def r3b(v, rnd):
+    lot('pave')
+    if v == 0:  # post-haussmannien brique et pierre, bow-windows
+        haussmann_brique(0.6, 0.6, 14.8, 14.8, 6)
+    elif v == 1:  # immeuble Art déco, toit-terrasse, gradins en attique
+        z, _ = immeuble(0.8, 0.8, 14.4, 14.4, 6, 'creme', 'flat', rdc_h=14, balconies=(2, 5), lit=4, bay=6, win_h=7,
+                        trim='gris')
+        walls(0.8, 0.8, z, 11, 11, FH, lambda s: facade('creme', s, 1, bay=6, win_h=7), flat_roof(11, 11, 'gravier'))
+        walls(0.8, 0.8, z + FH, 7.5, 7.5, FH, lambda s: facade('creme', s, 1, bay=6, win_h=7),
+              flat_roof(7.5, 7.5, 'gravier'))
+        shadow(0.8, 0.8, 14.4, 14.4, z + 2 * FH)
+    elif v == 2:  # unité d'habitation en béton brut sur pilotis, loggias colorées
+        lot('garden')
+        for x in (2, 6, 10, 13.5):
+            sbox(x, 5.2, Z0, 0.7, 0.7, 2.6, P['brut'])
+        o = walls(1.5, 4.5, Z0 + 2.6, 13, 7.5, 11 * FH, lambda s: (lambda c, r, n: dark(
+            P[['store_r', 'store_j', 'v_bleu', 'v_vert'][(c // 6) % 4]], 1.0 if s == 'l' else 0.8)
+            if (c % 6 in (1, 2) and r % FLOOR_PX in range(2, 8)) else facade('brut', s, 11, loggia='brut', bay=6)(c, r, n)),
+            flat_roof(13, 7.5, 'brut'))
+        sbox(5, 7, Z0 + 2.6 + 11 * FH, 3, 2.5, 2.2, P['brut'], oid=o)
+        shadow(1.5, 4.5, 13, 7.5, 11 * FH + 3)
+        tree(3, 14, 0.6)
+        tree(12, 14, 0.6)
+    elif v == 3:  # barre HLM rose, années 70
+        lot('garden')
+        immeuble(0.8, 5.0, 14.4, 7.5, 10, 'rose', 'flat', rdc_h=10, loggia='blanc', bay=7, lit=2)
+        patch(0.8, 13.0, 14.4, 2.2, 'parking')
+        tree(2.5, 2.5, 0.6)
+    elif v == 4:  # résidence récente à toit végétalisé et bardage bois
+        z, _ = immeuble(1, 1, 14, 14, 6, 'blanc', None, rdc_h=12, balconies=(1, 3, 5), lit=6, bay=8)
+        C.cv.top(1, 1, 15, 15, z, lambda u, v, px, py: P['vegetal2'] if (px * 3 + py * 5) % 7 == 0 else P['vegetal'],
+                 nid())
+        walls(5, 5, z, 6, 6, FH, lambda s: facade('bois', s, 1, bay=8), flat_roof(6, 6, 'gravier'))
+        shadow(1, 1, 14, 14, z + FH)
+    else:  # immeuble marseillais ocre clair, R+6, tuiles
+        immeuble(0.6, 0.6, 14.8, 14.8, 7, 'jaune', 'canal', 0.3, 'v_vert', rdc_h=12, win_h=7, lit=3, bay=6, ridge='y')
+
+
+def haussmann_brique(x0, y0, w, d, floors):
+    oid = nid()
+    rdc_h = 13
+    h = floors * FH + rdc_h / (2 * S)
+    mk = lambda s: facade('brique', s, floors, rdc=rdc_h, balconies=(1, floors - 1), lit=6, bay=6, win_h=7,
+                          trim='pierre')
+    walls(x0, y0, Z0, w, d, h, mk, oid=oid)
+    # bow-windows en pierre sur les deux façades
+    for k in (0.3, 0.65):
+        walls(x0 + w * k, y0 + d, Z0 + 2 * FH, 3, 0.7, (floors - 2) * FH,
+              lambda s: facade('pierre', s, floors - 2, bay=5, win_h=7), flat_roof(3, 0.7, 'zinc'))
+        walls(x0 + w, y0 + d * k, Z0 + 2 * FH, 0.7, 3, (floors - 2) * FH,
+              lambda s: facade('pierre', s, floors - 2, bay=5, win_h=7), flat_roof(0.7, 3, 'zinc'))
+    z = Z0 + h
+    sbox(x0 - 0.2, y0 - 0.2, z - 0.25, w + 0.4, d + 0.4, 0.3, P['pierre'], oid=oid)
+    ztop = mansard(x0, y0, w, d, z + 0.05, mat='ardoise', low='ardoise')
+    chimney_stack(x0 + 2, y0 + d / 2, ztop - 0.3, 1.3, c='brique', pots=3)
+    shadow(x0, y0, w, d, h + 3)
+
+
+def c1b(v, rnd):
+    lot('pave')
+    if v == 0:  # boucherie : devanture rouge, store rayé rouge
+        immeuble(2, 2, 11, 9, 2, 'gris', 'tuile', 0.55, 'v_gris', rdc_h=14, shop=('d_rouge', 'store_r'), ridge='x',
+                 lit=1)
+    elif v == 1:  # librairie : devanture bleu nuit, pierre
+        immeuble(1.5, 2, 12, 10, 2, 'pierre', 'ardoise', 0.9, 'v_gris', rdc_h=14, shop=('d_bleu', 'store_b'),
+                 ridge='x', lit=5)
+    elif v == 2:  # bar des sports : devanture verte, terrasse
+        immeuble(2, 2, 12, 8.5, 1, 'jaune', 'meca', 0.6, 'v_vert', rdc_h=14, shop=('d_vert', 'store_j'))
+        patch(2, 11.4, 12, 3.8, 'terrasse')
+        parasol(4.5, 13.3, 'store_j')
+        parasol(9.5, 13.3, 'store_j')
+    elif v == 3:  # salon de coiffure : devanture noire, maison de ville
+        immeuble(2.5, 2, 10, 10, 2, 'rose', 'canal', 0.45, 'v_bleu', rdc_h=14, shop=('d_noir', 'store_w'), ridge='x',
+                 lit=8)
+    elif v == 4:  # station-service : auvent sur poteaux, pompes et boutique
+        lot('asphalt')
+        oid = nid()
+        for x in (3, 10):
+            for y in (5.5, 10):
+                sbox(x, y, Z0, 0.4, 0.4, 4.0, P['metal'], oid=oid)
+        C.cv.top(2, 4, 12, 12, Z0 + 4.4, flat_roof(10, 8), oid)
+        box(2, 4, Z0 + 4.0, 10, 8, 0.4, solid(P['d_vert']), solid(dark(P['d_vert'])), None, oid)
+        shadow(2, 4, 10, 8, 4.4)
+        for y in (6.5, 10):
+            for x in (5.2, 7.8):
+                sbox(x, y, Z0, 0.7, 0.5, 1.4, P['sill'])
+        walls(12.5, 1.5, Z0, 2.5, 5, 3.2, lambda s: (lambda c, r, n: shopfront(('d_vert', None), s, c, r, n, 11)),
+              flat_roof(2.5, 5))
+        car(6.5, 8.2, False)
+    else:  # crêperie en longère, volets bleus, terrasse
+        house(2, 2.5, 12, 7, 1, 'pierre', 'ardoise', 1.0, 'v_bleu', ridge='x', rdc_h=4)
+        patch(2, 10.5, 12, 4.5, 'terrasse')
+        for x in (4, 8, 12):
+            parasol(x, 12.8, 'store_b')
+
+
+def c2b(v, rnd):
+    lot('pave')
+    if v == 0:  # grand magasin de centre-ville R+3, enseigne jaune
+        immeuble(1, 1, 14, 13, 3, 'blanc', 'flat', rdc_h=16, shop=('d_noir', 'store_j'), lit=4, bay=8, pattern='glass')
+    elif v == 1:  # cinéma à marquise
+        oid = nid()
+        walls(1.5, 1.5, Z0, 13, 12, 8, lambda s: (lambda c, r, n: dark(P['d_bordeaux'], 1 if s == 'l' else 0.8)
+                                                  if 12 <= r <= 18 else (shopfront(('d_noir', None), s, c, r, n, 11)
+                                                                         if r < 11 else material('creme', s, c, r))),
+              flat_roof(13, 12, 'gravier'), oid)
+        sbox(3, 13.5, Z0 + 3.0, 9, 1.4, 0.4, P['or_'])
+        for k in range(5):
+            sbox(3.5 + k * 1.9, 13.6, Z0 + 3.4, 1.4, 0.1, 0.8, P['sill'])
+        shadow(1.5, 1.5, 13, 12, 8)
+    elif v == 2:  # hôtel-restaurant de la gare, pierre, R+3
+        immeuble(1, 1.5, 14, 11, 3, 'pierre', 'ardoise', 0.7, 'v_vert', rdc_h=14, shop=('d_vert', 'store_v'),
+                 lit=7, ridge='x', balconies=(0,))
+        patch(1, 13.5, 14, 1.8, 'terrasse')
+    elif v == 3:  # galerie marchande vitrée sous verrière
+        oid = nid()
+        walls(1, 1.5, Z0, 14, 12, 7, lambda s: facade('blanc', s, 1, rdc=16, shop=('d_bleu', 'store_b'), bay=8),
+              None, oid)
+        gable_end(1, 1.5, 14, 12, Z0 + 7, 0.5, lambda c, r, n: P['sky'] if c % 3 else P['iron'], 'x', oid)
+        hip_roof(1, 1.5, 14, 12, Z0 + 7, 0.5, 'verre', over=0.3, gable_ridge='x', oid=oid)
+        shadow(1, 1.5, 14, 12, 9)
+    elif v == 4:  # immeuble de bureaux R+4 en pierre et verre
+        z, _ = immeuble(1.5, 1.5, 13, 13, 4, 'pierre', 'flat', rdc_h=14, shop=('d_noir', None), lit=2, bay=6,
+                        pattern='glass')
+    else:  # immeuble crépi mauve avec restaurant asiatique, store rouge
+        immeuble(1.5, 1.5, 13, 11, 3, 'mauve', 'tuile', 0.45, 'v_blanc', rdc_h=14, shop=('d_rouge', 'store_r'),
+                 lit=9, ridge='x')
+        patch(1.5, 13, 13, 2.2, 'terrasse')
+
+
+def c3b(v, rnd):
+    lot('pave')
+    if v == 0:  # tour de bureaux cylindrique
+        cylinder(8, 8, Z0, 16 * FH, 5.5, 'verre', rings=FLOOR_PX)
+        cylinder(8, 8, Z0 + 16 * FH, 1.5, 4, 'bardage_g')
+    elif v == 1:  # siège social Art déco, gradins
+        h = 0
+        for k, (m, n) in enumerate(((0.8, 9), (2.5, 5), (4.5, 4))):
+            ww = 16 - 2 * m
+            walls(m, m, Z0 + h, ww, ww, n * FH, lambda s: facade('pierre', s, n, bay=5, win_h=8, lit=k * 3,
+                                                                rdc=14 if k == 0 else 0, shop=('d_noir', None) if k == 0 else None),
+                  flat_roof(ww, ww, 'gravier'))
+            shadow(m, m, ww, ww, h + n * FH + 2)
+            h += n * FH + (14 / (2 * S) if k == 0 else 0)
+        sbox(7.7, 7.7, Z0 + h, 0.6, 0.6, 5, P['metal'])
+    elif v == 2:  # hôtel moderne : verre bleu sur socle de pierre
+        z, _ = immeuble(1, 1, 14, 14, 2, 'pierre', 'flat', rdc_h=16, shop=('d_bois', 'store_w'), lit=1)
+        walls(2.5, 2.5, z, 11, 11, 11 * FH, lambda s: facade('bardage_b', s, 11, pattern='glass'), flat_roof(11, 11))
+        shadow(1, 1, 14, 14, z + 11 * FH)
+    elif v == 3:  # tour pierre et verre avec attique en retrait
+        office_tower(2, 2, 12, 12, 13, 'pierre')
+        walls(4, 4, Z0 + 13 * FH + 14 / (2 * S), 8, 8, 2 * FH, lambda s: facade('ardoise', s, 2, pattern='glass'),
+              flat_roof(8, 8))
+    elif v == 4:  # haussmannien à brasserie d'angle
+        haussmann(0.6, 0.6, 14.8, 14.8, 6, rdc_h=16, shop=('d_rouge', 'store_r'), lit=11)
+    else:  # tour de bureaux sombre à couronne
+        office_tower(3, 3, 10, 10, 19, 'ardoise', crown='tech')
+
+
+def i1b(v, rnd):
+    lot('yard')
+    if v == 0:  # scierie : hangar ouvert et grumes
+        hall(1.5, 1.5, 10, 8, 5, 'bois', 'gable', doors=2)
+        for k in range(4):
+            cylinder(3 + k * 1.2, 13, Z0, 0.0001 + 0.8, 0.5, 'bois')
+            sbox(2, 11 + k * 0.0, Z0 + k * 0.5, 9, 0.9, 0.45, P['bois2'])
+    elif v == 1:  # serres maraîchères
+        lot('garden')
+        for k in range(3):
+            o = walls(1.5, 1.5 + k * 4.5, Z0, 13, 3.8, 2.2, lambda s: facade('verre', s, 0, pattern='glass'))
+            gable_end(1.5, 1.5 + k * 4.5, 13, 3.8, Z0 + 2.2, 0.6, lambda c, r, n: P['verre_hi'] if c % 3 else P['metal'],
+                      'x', o)
+            hip_roof(1.5, 1.5 + k * 4.5, 13, 3.8, Z0 + 2.2, 0.6, 'verre', over=0.05, gable_ridge='x', oid=o)
+            shadow(1.5, 1.5 + k * 4.5, 13, 3.8, 3)
+    elif v == 2:  # carrosserie : hall et voitures en attente
+        hall(1.5, 1.5, 12, 8, 5, 'bardage_r', 'flat', doors=2)
+        for k in range(3):
+            car(3 + k * 4.2, 13, True)
+    elif v == 3:  # cave coopérative : chai en pierre et cuves
+        hall(1.5, 1.5, 11, 9, 5, 'pierre', 'tuile', doors=1)
+        for y in (3, 7.5):
+            cylinder(13.5, y, Z0, 6, 1.4, 'inox', rings=6)
+        for k in range(4):
+            sbox(2 + k * 1.3, 13, Z0, 1.0, 1.0, 0.9, P['bois2'])  # tonneaux
+    elif v == 4:  # brasserie artisanale : brique, cuves de cuivre
+        hall(1.5, 2, 10, 9, 5, 'brique', 'tuile', doors=1)
+        for x in (13, ):
+            for y in (3.5, 7.5, 11.5):
+                cylinder(x, y, Z0, 4.5, 1.2, 'pot', rings=5)
+    else:  # entrepôt agricole en tôle, tracteur
+        hall(1.5, 1.5, 12, 9, 6, 'bardage_v', 'gable', doors=1)
+        sbox(5, 12.5, Z0, 2.5, 1.6, 1.4, P['d_rouge'])
+        sbox(5.2, 12.7, Z0 + 1.4, 1.2, 1.2, 1.0, P['win'])
+
+
+def i2b(v, rnd):
+    lot('yard')
+    if v == 0:  # laiterie : bâtiment blanc et cuves
+        hall(1.5, 1.5, 9, 13, 6, 'bardage_w', 'flat', doors=2)
+        for y in (3, 7.5):
+            cylinder(13.2, y, Z0, 10, 1.7, 'cuve', rings=8)
+        truck(12.5, 12.8, False, 'cab_b')
+    elif v == 1:  # papeterie : long hall, cheminée de béton
+        hall(1, 1, 14, 10, 8, 'bardage_g', 'gable', doors=2)
+        stack(13.5, 13.5, Z0, 20, 0.8, 'beton')
+        for k in range(3):
+            sbox(2 + k * 2.6, 12.5, Z0, 2.2, 2.2, 1.6, P['cuve'])
+    elif v == 2:  # filature en brique du Nord à étages
+        o = walls(1, 1, Z0, 14, 9, 4 * FH, lambda s: facade('brique', s, 4, bay=5, win_h=7, trim='pierre', lit=3))
+        gable_end(1, 1, 14, 9, Z0 + 4 * FH, 0.5, facade('brique', 'r', 0), 'x', o)
+        hip_roof(1, 1, 14, 9, Z0 + 4 * FH, 0.5, 'ardoise', over=0.3, gable_ridge='x', oid=o)
+        shadow(1, 1, 14, 9, 4 * FH + 3)
+        stack(13, 13, Z0, 22, 0.9, 'brique')
+    elif v == 3:  # dépôt pétrolier : cuves basses à toit plat
+        for (x, y) in ((4, 4), (11, 4), (4, 11.5)):
+            cylinder(x, y, Z0, 5, 3.0, 'cuve', rings=5)
+        truck(11, 12.5, True, 'cab_r')
+    elif v == 4:  # centre de tri : bardage vert, quais
+        hall(1, 1, 14, 9, 7, 'bardage_v', 'flat', doors=4)
+        truck(4, 12.8, True)
+        sbox(9, 11.5, Z0, 5, 3, 1.4, P['metal_d'])
+    else:  # verrerie : four, cheminée et hall
+        hall(1, 5, 10, 10, 7, 'bardage_g', 'gable', doors=2)
+        stack(13, 3, Z0, 18, 1.0, 'beton')
+        sbox(11.5, 8, Z0, 3, 6, 4, P['rust'])
+
+
+def i3b(v, rnd):
+    lot('yard')
+    if v == 0:  # usine à gaz : gazomètre à charpente
+        cylinder(9, 9, Z0, 14, 5.5, 'bardage_g', rings=8)
+        for k in range(8):
+            a = k * math.pi / 4
+            sbox(9 + 5.6 * math.cos(a) - 0.2, 9 + 5.6 * math.sin(a) - 0.2, Z0, 0.4, 0.4, 16, P['d_rouge'])
+    elif v == 1:  # haut fourneau : tour, cowpers et halle
+        hall(1, 8, 9, 7, 8, 'bardage_r', 'gable', doors=1)
+        cylinder(5, 4, Z0, 22, 2.0, 'rust', rings=6)
+        for k in range(3):
+            cylinder(10 + k * 2.2, 4, Z0, 16, 1.0, 'metal', rings=4)
+        stack(14, 12, Z0, 24, 0.7, 'beton')
+    elif v == 2:  # usine aéronautique : hangar géant voûté
+        o = walls(0.8, 0.8, Z0, 14.4, 14.4, 9, lambda s: (lambda c, r, n: P['door_ind'] if s == 'l' and 4 <= c <= n - 5
+                                                          and r < 26 else material('bardage_w', s, c, r)))
+
+        def zf(X, Y):
+            t = (X - 0.8) / 14.4
+            return Z0 + 9 + 4 * (1 - (2 * t - 1) ** 2)
+        heightfield(0.8, 0.8, 15.2, 15.2, zf, roof_colors('zinc'), o)
+        shadow(0.8, 0.8, 14.4, 14.4, 13)
+    elif v == 3:  # cimenterie : tour de préchauffage et four rotatif
+        sbox(2, 2, Z0, 5, 5, 26, P['beton'])
+        sbox(2.5, 2.5, Z0 + 26, 4, 4, 3, P['metal_d'])
+        shadow(2, 2, 5, 5, 29)
+        for k in range(5):
+            cylinder(8 + k * 1.4, 10 - k * 0.0, Z0 + 1 + k * 0.4, 1.6, 1.0, 'rust')
+        for k in range(2):
+            cylinder(11 + k * 3.5, 3.5, Z0, 16, 1.6, 'beton', rings=8)
+    elif v == 4:  # usine pharmaceutique : blanche, propre, tuyauteries
+        z, _ = immeuble(1, 1, 14, 9, 4, 'blanc', 'flat', lit=2, bay=8, pattern='glass')
+        hall(1, 11, 9, 4, 5, 'bardage_w', 'flat', doors=1)
+        for x in (12, 14):
+            cylinder(x, 13, Z0, 7, 1.0, 'inox', rings=4)
+        sbox(3, 3, z, 4, 3, 2, P['metal'])
+    else:  # incinérateur / chaufferie urbaine : hall et haute cheminée rayée
+        hall(1, 1, 11, 11, 12, 'bardage_b', 'flat', doors=2)
+        stack(13.5, 13.5, Z0, 30, 1.0, 'beton')
+        sbox(12.5, 2, Z0, 3, 3, 8, P['metal_d'])
+
+
+def split(a, b):
+    return lambda v, rnd: a(v, rnd) if v < 6 else b(v - 6, rnd)
+
+
+BUILDERS = {('R', 1): split(r1, r1b), ('R', 2): split(r2, r2b), ('R', 3): split(r3, r3b),
+            ('C', 1): split(c1, c1b), ('C', 2): split(c2, c2b), ('C', 3): split(c3, c3b),
+            ('I', 1): split(i1, i1b), ('I', 2): split(i2, i2b), ('I', 3): split(i3, i3b)}
 
 
 def make(zone, level, var):
