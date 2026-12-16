@@ -96,6 +96,13 @@ pub fn access_of(w: &TrafficWorld, offsets: &[(i64, i64)], tile: usize) -> i64 {
     }
     let x = (tile % size) as i64;
     let y = (tile / size) as i64;
+    // Route qui franchit la frontière (autoroute comprise) : départ des travailleurs voisins.
+    if tile < w.roads.len()
+        && w.roads[tile] != 0
+        && (x == 0 || y == 0 || x == size as i64 - 1 || y == size as i64 - 1)
+    {
+        return tile as i64;
+    }
     for &(dx, dy) in offsets {
         let nx = x + dx;
         let ny = y + dy;

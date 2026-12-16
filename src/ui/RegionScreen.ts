@@ -429,6 +429,7 @@ export class RegionScreen {
       ${st.trade.i === 0 ? '<small>Tracez une route jusqu’au bord de la carte.</small>' : ''}</p>
       <p>Emplois libres chez les voisins : ${fmt(st.regional.jobs)} · travailleurs voisins disponibles : ${fmt(st.regional.workers)}</p>
       <p>Habitants qui travaillent chez les voisins : ${fmt(out)}</p>
+      <p>Travailleurs des voisins qui viennent ici : ${fmt(st.commutersIn)}</p>
       <h4>Accords</h4><ul class="deals">${deals}</ul>`;
   }
 

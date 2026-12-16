@@ -172,6 +172,9 @@ pub struct RegionStatus {
     pub regional: Regional,
     #[serde(rename = "commutersOut")]
     pub commuters_out: BySide<f64>,
+    /// Travailleurs des villes voisines qui viennent travailler ici.
+    #[serde(rename = "commutersIn")]
+    pub commuters_in: f64,
     pub deals: Vec<DealStatus>,
     pub spare: Spare,
 }
@@ -628,6 +631,85 @@ impl RegionLink {
         (sales, purchases)
     }
 
+    /// Travailleurs des villes voisines qui viennent occuper les emplois restés libres :
+    /// trajets depuis les routes de la frontière (pour le trafic et les voitures affichées).
+    /// Ils n'entrent pas dans les foyers : seuls les emplois que les habitants laissent libres
+    /// leur reviennent, au plus près de leur point d'entrée.
+    pub fn incoming_commutes(&self, sim: &Simulation) -> Vec<crate::traffic::Commute> {
+        let mut out = Vec::new();
+        let Some(ctx) = &self.ctx else { return out };
+        let size = self.size;
+        let employees = &sim.population.employees;
+        let mut free: Vec<(usize, f64)> = Vec::new();
+        for i in 0..size * size {
+            if self.gate_jobs[i] != 0 {
+                continue;
+            }
+            let jobs = crate::population::Population::jobs(sim, i);
+            let left = jobs - employees[i] as f64;
+            if left >= 1.0 {
+                free.push((i, left));
+            }
+        }
+        if free.is_empty() {
+            return out;
+        }
+        for side in 0..4 {
+            let Some(n) = ctx.neighbors.get(side) else {
+                continue;
+            };
+            let Some(summary) = &n.summary else { continue };
+            let gates = self.gates.get(side);
+            if gates.is_empty() {
+                continue;
+            }
+            let mut want = (summary.unemployed * NEIGHBOR_WORKER_SHARE).floor();
+            if want < 1.0 {
+                continue;
+            }
+            // Emplois libres du plus proche au plus loin de la frontière.
+            let dist = |i: usize| -> i64 {
+                let x = (i % size) as i64;
+                let y = (i / size) as i64;
+                let s = size as i64 - 1;
+                match side {
+                    0 => y,
+                    1 => s - x,
+                    2 => s - y,
+                    _ => x,
+                }
+            };
+            let mut order: Vec<usize> = (0..free.len()).collect();
+            order.sort_by_key(|&k| (dist(free[k].0), free[k].0));
+            for k in order {
+                if want < 1.0 {
+                    break;
+                }
+                let (job, left) = free[k];
+                let take = left.min(want).floor();
+                if take < 1.0 {
+                    continue;
+                }
+                let jx = (job % size) as i64;
+                let jy = (job / size) as i64;
+                let gate = *gates
+                    .iter()
+                    .min_by_key(|&&g| {
+                        ((g % size) as i64 - jx).abs() + ((g / size) as i64 - jy).abs()
+                    })
+                    .unwrap();
+                out.push(crate::traffic::Commute {
+                    home: gate as i64,
+                    work: job as i64,
+                    people: take,
+                });
+                free[k].1 -= take;
+                want -= take;
+            }
+        }
+        out
+    }
+
     pub fn commuters_out(&self, employees: &[u16]) -> BySide<f64> {
         let mut out = BySide::default();
         for side in 0..4 {
@@ -656,6 +738,10 @@ impl RegionLink {
                 workers: round(d.workers),
             },
             commuters_out: self.commuters_out(&sim.population.employees),
+            commuters_in: self
+                .incoming_commutes(sim)
+                .iter()
+                .fold(0.0, |a, c| a + c.people),
             deals: self.deal_statuses(sim, stock),
             spare: Spare {
                 power: spare_net(&sim.power),
