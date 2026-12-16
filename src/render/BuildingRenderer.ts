@@ -208,7 +208,10 @@ const GRAND_CELLS = [
   { y: 0, w: 856, h: 568, ox: 288, oy: 140, frames: 2 },
   { y: 568, w: 576, h: 418, ox: 232, oy: 130, frames: 8 },
   { y: 986, w: 576, h: 428, ox: 288, oy: 140, frames: 2 },
+  // Barrage hydroélectrique (bâtiment de service 4 × 4) : mur selon x, mur selon y.
+  { y: 1414, w: 464, h: 312, ox: 232, oy: 80, frames: 2 },
 ] as const;
+const DAM_ROW = 3;
 
 /** Images des grands projets : [genre][case]. */
 export type GrandTextures = Texture[][];
@@ -572,6 +575,7 @@ export class BuildingRenderer {
     if (!civic) return [];
     const v = civic.structures[i] ?? 0;
     const type = structureType(v);
+    if (type === Structure.Dam) return this.damSprites(x, y, v);
     const park = civic.life?.parks[type] ?? civic.utility?.[type];
     if (!isCivic(type) && !park) return [];
     const n = STRUCTURES[type as CivicStructure].size;
@@ -599,6 +603,42 @@ export class BuildingRenderer {
       const strip = strips[c] as { texture: Texture; left: number };
       const sprite = this.take(strip.texture, 0, 0);
       sprite.position.set(px + strip.left - CIVIC_OX, py - CIVIC_OY);
+      return sprite;
+    });
+  }
+
+  /** Barrage : planche des grands projets, mur tourné en travers de la rivière. */
+  private damSprites(x: number, y: number, v: number): Sprite[] {
+    const civic = this.civic;
+    const cell = GRAND_CELLS[DAM_ROW];
+    if (!civic?.grand || !cell) return [];
+    const n = STRUCTURES[Structure.Dam].size;
+    const o = structureOrigin(v, x, y);
+    const dx = x - o.x;
+    const dy = y - o.y;
+    const cols: number[] = [];
+    if (dy === n - 1) cols.push(dx);
+    if (dx === n - 1) cols.push(2 * n - 1 - dy);
+    if (cols.length === 0) return [];
+    // Terre sur les bords x = 0 et x = n - 1 : la rivière coule selon y, le mur suit x.
+    const t = civic.terrain;
+    let landX = 0;
+    let landY = 0;
+    for (let k = 0; k < n; k++) {
+      const land = (tx: number, ty: number) =>
+        t && t[tileIndex(tx, ty, this.size)] !== Terrain.Water ? 1 : 0;
+      landX += land(o.x, o.y + k) + land(o.x + n - 1, o.y + k);
+      landY += land(o.x + k, o.y) + land(o.x + k, o.y + n - 1);
+    }
+    const tex = civic.grand[DAM_ROW]?.[landX >= landY ? 0 : 1];
+    if (!tex) return [];
+    const z = Math.max(0, this.heights.heightAt((o.x + n / 2) * TILE_M, (o.y + n / 2) * TILE_M));
+    const p = tileToWorld(o.x, o.y, z);
+    const strips = this.rectStrips(tex, n, n, cell.ox);
+    return cols.map((c) => {
+      const strip = strips[c] as { texture: Texture; left: number };
+      const sprite = this.take(strip.texture, 0, 0);
+      sprite.position.set(Math.round(p.x) + strip.left - cell.ox, Math.round(p.y) - cell.oy);
       return sprite;
     });
   }

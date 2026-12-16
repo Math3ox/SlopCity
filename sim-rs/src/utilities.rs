@@ -25,12 +25,17 @@ pub fn placement_problem(
     size: usize,
 ) -> Option<&'static str> {
     let tiles = footprint(t, x, y);
+    let mut water = 0;
     for &(tx, ty) in &tiles {
         if !in_bounds(tx, ty, size) {
             return Some("Hors de la carte");
         }
         let i = ty as usize * size + tx as usize;
         if terrain_grid[i] == terrain::WATER {
+            water += 1;
+            if t == st::DAM {
+                continue;
+            }
             return Some("Impossible sur l’eau");
         }
         if roads[i] != 0 {
@@ -39,6 +44,12 @@ pub fn placement_problem(
         if structures[i] != 0 {
             return Some("Un bâtiment est déjà là");
         }
+    }
+    if t == st::DAM && water < 6 {
+        return Some("Le barrage se pose en travers d’une rivière");
+    }
+    if t == st::DAM && tiles.len() - water < 3 {
+        return Some("Le barrage doit s’appuyer sur la berge");
     }
     if t == st::WATER_PUMP {
         let near = tiles.iter().any(|&(tx, ty)| {

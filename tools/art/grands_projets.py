@@ -6,7 +6,8 @@ Une ligne par genre ; chaque case fait CW × CH px pour ce genre, coin nord de l
 (valeurs imprimées à la fin, recopiées dans src/render/BuildingRenderer.ts) :
 - aéroport : chantier, terminé ;
 - port : pour les côtés n, e, s, o de l'eau : chantier, terminé (8 cases) ;
-- université : chantier, terminé.
+- université : chantier, terminé ;
+- barrage hydroélectrique (4 × 4, bâtiment de service, pas un grand projet) : mur selon x, mur selon y.
 
 Usage : python3 tools/art/grands_projets.py src/assets/grands-projets.png  (numpy et Pillow requis)
 """
@@ -33,7 +34,7 @@ M = 8
 P.update({k: hexc(v) for k, v in dict(
     piste='4a4b4f', piste2='434448', marque='ece8da', balise='e0b030', herbe_a='5a7a32',
     avion='eeeeea', avion_d='c9cbcf', queue_b='2c4f8c', queue_r='b8322a', terre='9a7a52', terre2='8a6a44',
-    eau='3f7fa8', eau_l='7cb4d4', quai='a8a397', quai2='989387', grue='d0a030', grue_d='9a7420',
+    eau='2d5d8c', eau_l='4a7fae', quai='a8a397', quai2='989387', grue='d0a030', grue_d='9a7420',
     cont_r='a8402e', cont_b='2f5f8f', cont_v='3f7a4a', cont_j='d0a030', cont_g='8a8f94', coque='3a4450',
     coque_r='8e2a24', grillage='b8b4a8', echafaud='c8a050',
 ).items()})
@@ -441,12 +442,60 @@ def university(done):
         fence(4, 66, 76, 66)
 
 
+# ---------------------------------------------------------------- barrage (4 × 4, bâtiment de service)
+def dam(wall_x):
+    """Barrage au fil de l'eau : mur de béton à vannes en travers de la rivière, usine à un bout.
+    wall_x : le mur suit l'axe x (la rivière coule selon y), sinon il suit l'axe y."""
+    W = 64.0
+
+    def sol(u, v, px, py):
+        a, b = (u, v) if wall_x else (v, u)  # a le long du mur, b le long de la rivière
+        if 10 <= a <= 54:
+            if b < 26:
+                return P['eau_l'] if (px * 7 + py * 13) % 37 == 0 else P['eau']
+            if b > 36:
+                foam = b < 44 and ((px * 3 + py * 5) % 7 < (3 if b < 40 else 1))
+                return P['marque'] if foam else (P['eau_l'] if (px * 5 + py * 11) % 19 == 0 else P['eau'])
+        if 8 <= a <= 56 and 24 <= b <= 38:
+            return P['beton2']
+        return grass(px, py)
+    ground(4, 4, sol)
+
+    def at(a, b, la, lb):
+        return (a, b, la, lb) if wall_x else (b, a, lb, la)
+    # Mur et piles des vannes.
+    x, y, w, d = at(8, 26, 48, 8)
+    sbox(x, y, Z0, w, d, 4.5, P['beton'])
+    for k in range(6):
+        px_, py_, pw, pd = at(10 + k * 8.4, 25, 2.2, 10)
+        sbox(px_, py_, Z0 + 4.5, pw, pd, 3.0, P['beton2'])
+        gx, gy, gw, gd = at(12.2 + k * 8.4, 27.5, 6.2, 0.6)
+        if k < 5:
+            sbox(gx, gy, Z0 + 1.0, gw, gd, 5.5, P['metal_d'])
+    # Passerelle au sommet.
+    x, y, w, d = at(8, 27, 48, 3)
+    sbox(x, y, Z0 + 7.5, w, d, 0.6, P['beton2'], top=P['beton'])
+    shadow(*at(8, 26, 48, 8), 8)
+    # Usine : halle en béton et verre sur une berge, transformateurs.
+    x, y, w, d = at(48, 36, 12, 12)
+    walls(x, y, Z0, w, d, 2 * FH + 2, lambda s: facade('beton', s, 2, lit=2, bay=6))
+    sbox(x + 1, y + 1, Z0 + 2 * FH + 2, w - 2, d - 2, 0.6, P['roof'])
+    shadow(x, y, w, d, 2 * FH + 2)
+    for k in range(2):
+        tx, ty, tw, td = at(50 + k * 5, 14, 3, 3)
+        sbox(tx, ty, Z0, tw, td, 2.4, P['metal_d'], top=P['metal'])
+    for (tx, ty) in (at(3, 8, 0, 0)[:2], at(4, 50, 0, 0)[:2], at(60, 4, 0, 0)[:2], at(2, 58, 0, 0)[:2]):
+        tree(tx, ty, 0.6)
+    SV.tricolore(*at(58, 52, 0, 0)[:2], Z0)
+
+
 # ---------------------------------------------------------------- planche
 KINDS = [
     # (nom, w, h, place en haut en px, cases)
     ('aeroport', 10, 5, 140, [lambda: airport(False), lambda: airport(True)]),
     ('port', 6, 4, 130, [lambda s=s, d=d: port(s, d) for s in 'neso' for d in (False, True)]),
     ('universite', 5, 5, 140, [lambda: university(False), lambda: university(True)]),
+    ('barrage', 4, 4, 80, [lambda: dam(True), lambda: dam(False)]),
 ]
 
 

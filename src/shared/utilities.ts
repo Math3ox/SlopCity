@@ -23,6 +23,7 @@ export const Structure = {
   Boules: 10,
   NuclearPlant: 11,
   WindTurbine: 12,
+  Dam: 14,
 } as const;
 export type Structure = (typeof Structure)[keyof typeof Structure];
 
@@ -139,6 +140,15 @@ export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
     service: Service.Power,
     capacity: 60,
   },
+  // Barrage au fil de l'eau : en travers d'une rivière (règles dans sim-rs/src/utilities.rs).
+  [Structure.Dam]: {
+    name: 'Barrage hydroélectrique',
+    size: 4,
+    cost: 10000,
+    upkeep: 350,
+    service: Service.Power,
+    capacity: 2000,
+  },
 };
 
 /** Coût par tuile, en §. */
@@ -182,13 +192,21 @@ export function placementProblem(
   size = MAP_SIZE,
 ): string | undefined {
   const tiles = footprint(type, x, y);
+  let water = 0;
   for (const t of tiles) {
     if (!inBounds(t.x, t.y, size)) return 'Hors de la carte';
     const i = tileIndex(t.x, t.y, size);
-    if (terrain[i] === Terrain.Water) return 'Impossible sur l’eau';
+    if (terrain[i] === Terrain.Water) {
+      water++;
+      if (type === Structure.Dam) continue;
+      return 'Impossible sur l’eau';
+    }
     if (roads[i]) return 'Une route est sur le passage';
     if (structures[i]) return 'Un bâtiment est déjà là';
   }
+  if (type === Structure.Dam && water < 6) return 'Le barrage se pose en travers d’une rivière';
+  if (type === Structure.Dam && tiles.length - water < 3)
+    return 'Le barrage doit s’appuyer sur la berge';
   if (type === Structure.WaterPump) {
     const nearWater = tiles.some(({ x: tx, y: ty }) =>
       [
