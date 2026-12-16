@@ -13,6 +13,7 @@ import {
   loadBuildingTextures,
   loadCivicTextures,
 } from './render/BuildingRenderer';
+import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
@@ -177,6 +178,10 @@ async function boot(): Promise<void> {
     heights,
   );
   carLayer.setPaths(carPaths, snapshot.traffic.commuters);
+  // Ponts en arc, redessinés à chaque changement de route ; les voitures montent dessus.
+  const bridges = new BridgeRenderer(roads, terrain, heights, MAP_SIZE);
+  ground.onRoadsChanged = () => bridges.rebuild();
+  carLayer.deckAt = (x, y) => bridges.deckAt(x, y);
   // Piétons décoratifs sur les trottoirs, sous les bâtiments.
   const pedestrians = new PedestrianRenderer(
     ground.roadLayer.roads,
@@ -188,6 +193,7 @@ async function boot(): Promise<void> {
   );
   world.addChild(
     ground.container,
+    bridges.container,
     carLayer.container,
     treeLayer.container,
     utilityLayer.overlayContainer,
@@ -330,6 +336,8 @@ async function boot(): Promise<void> {
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
+    // En vue trafic, la charge des ponts se lit sur la chaussée peinte à plat.
+    bridges.container.visible = !ground.trafficView;
     const view = camera.viewRect();
     ground.update(view, camera.level, performance.now() / 1000);
     const visible = (i: number, v: typeof view) => ground.isChunkVisible(i, v);
@@ -371,6 +379,7 @@ async function boot(): Promise<void> {
       camera,
       ground,
       cars: carLayer,
+      bridges,
       trees: treeLayer,
       buildings: buildingLayer,
       tools,

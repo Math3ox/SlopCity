@@ -266,15 +266,9 @@ void main() {
     float rs = 0.45 + (shade - 0.45) * 0.5;
     vec3 asphalt = C(ASPHALT[rampIndex(4, rs, ip, f)]);
     if (water) {
-      // Pont : tablier, garde-corps clairs et ombre sur l'eau.
-      if (band(c, mask, rhw)) {
-        int mk = rtype == 1 ? marking(c, g, mask) : bigMarking(c, g, mask, rtype);
-        col = mk == 1 || mk == 3 ? C(0xd8d2b8) : mk >= 4 ? C(0xb9b4a6) : asphalt;
-      } else if (band(c, mask, rhw + 0.6)) {
-        col = (imod(ip.x, 4) == 0) ? C(0x64686a) : C(0xd2cdbe);
-      } else if (band(c - vec2(1.5, 0.0), mask, rhw + 0.6)) {
-        col *= 0.62;
-      }
+      // Pont : le tablier en arc est un sprite (BridgeRenderer) ; ici, son ombre sur l'eau.
+      // En vue trafic, le pont est caché et la chaussée est peinte à plat plus bas.
+      if (band(c - vec2(1.5, 0.0), mask, rhw + 0.6)) col *= 0.62;
     } else if (rtype == 1) {
       if (band(c, mask, 4.0)) {
         int mk = marking(c, g, mask);
