@@ -1,5 +1,13 @@
 import type { Commute, CommuteProvider } from '../shared/commute';
-import { type CarPaths, ROAD_SPECS, type TrafficStats, trafficLevel } from '../shared/traffic';
+import {
+  type CarPaths,
+  type TrafficStats,
+  RoadType,
+  roadSpec,
+  roadsConnect,
+  servesBuildings,
+  trafficLevel,
+} from '../shared/traffic';
 import { Zone } from '../shared/zones';
 import { CAPACITY, ROAD_REACH } from './growth';
 
@@ -10,8 +18,6 @@ export const WORKER_SHARE = 0.5;
 
 /** Longueur d'une case, en mètres. */
 const TILE_M = 16;
-/** Temps perdu à chaque carrefour (feu, priorité), en secondes. */
-const INTERSECTION_S = 4;
 /** Temps fixe d'un trajet porte à porte : sortir, se garer, marcher (s). */
 const DOOR_S = 180;
 /** Congestion : formule BPR, temps × (1 + 0,15 × (charge / capacité)⁴), ratio borné. */
@@ -49,6 +55,9 @@ export class FallbackCommutes implements CommuteProvider {
     return out;
   }
 }
+
+/** Table : la voie de ce type dessert-elle les bâtiments ? (servesBuildings, en accès direct) */
+const SERVES = Uint8Array.from({ length: 256 }, (_, t) => (servesBuildings(t) ? 1 : 0));
 
 /** Décalages du carré de desserte, triés par distance croissante (Manhattan). */
 const REACH_OFFSETS: readonly (readonly [number, number])[] = (() => {
@@ -180,7 +189,7 @@ export class Traffic {
   /** Case de route qui dessert la tuile, la plus proche, ou -1. */
   accessOf(tile: number): number {
     const { size, roads } = this.w;
-    if (roads[tile]) return tile;
+    if (SERVES[roads[tile] ?? 0]) return tile;
     const x = tile % size;
     const y = Math.floor(tile / size);
     // Voisines rangées de la plus proche à la plus lointaine : on s'arrête à la première route.
@@ -189,7 +198,7 @@ export class Traffic {
       const ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
       const j = ny * size + nx;
-      if (roads[j]) return j;
+      if (SERVES[roads[j] ?? 0]) return j;
     }
     return -1;
   }
@@ -282,7 +291,7 @@ export class Traffic {
     let jammed = 0;
     const blend = this.version > 0 ? SMOOTHING : 1;
     for (let i = 0; i < c.load.length; i++) {
-      const spec = ROAD_SPECS[roads[i] as 1];
+      const spec = roadSpec(roads[i] ?? 0);
       const load = spec ? (this.load[i] ?? 0) * (1 - blend) + (c.load[i] ?? 0) * blend : 0;
       c.load[i] = load;
       if (!spec) {
@@ -316,17 +325,18 @@ export class Traffic {
   /** Temps pour entrer dans la case i (s), bouchons compris, ou Infinity si ce n'est pas une route. */
   private tileSeconds(i: number): number {
     const { roads, size } = this.w;
-    const spec = ROAD_SPECS[roads[i] as 1];
+    const own = roads[i] ?? 0;
+    const spec = roadSpec(own);
     if (!spec) return Infinity;
     let base = TILE_M / (spec.speedKmh / 3.6);
     // Carrefour : trois branches ou plus.
     const x = i % size;
     let links = 0;
-    if (i >= size && roads[i - size]) links++;
-    if (i + size < roads.length && roads[i + size]) links++;
-    if (x > 0 && roads[i - 1]) links++;
-    if (x < size - 1 && roads[i + 1]) links++;
-    if (links >= 3) base += INTERSECTION_S;
+    if (i >= size && roadsConnect(own, roads[i - size] ?? 0)) links++;
+    if (i + size < roads.length && roadsConnect(own, roads[i + size] ?? 0)) links++;
+    if (x > 0 && roadsConnect(own, roads[i - 1] ?? 0)) links++;
+    if (x < size - 1 && roadsConnect(own, roads[i + 1] ?? 0)) links++;
+    if (links >= 3) base += spec.junctionS;
     return base * (this.slowdown[i] ?? 1);
   }
 
@@ -381,11 +391,19 @@ export class Traffic {
       const du = dist[u] ?? 0;
       if (!visit(u, du)) return;
       const x = u % size;
+      const ru = roads[u] ?? 0;
+      const uHighway = ru === RoadType.Highway;
       for (let k = 0; k < 4; k++) {
         const v = k === 0 ? u - size : k === 1 ? u + size : k === 2 ? u - 1 : u + 1;
         if (v < 0 || v >= n) continue;
         if ((k === 2 && x === 0) || (k === 3 && x === size - 1)) continue;
-        if (!roads[v] || done[v] === gen) continue;
+        if (done[v] === gen) continue;
+        // Même règle que roadsConnect, écrite à plat : c'est la boucle la plus chaude du jeu.
+        const rv = roads[v] ?? 0;
+        if (!rv) continue;
+        if (uHighway !== (rv === RoadType.Highway) && (uHighway ? rv : ru) !== RoadType.Ramp) {
+          continue;
+        }
         // Une route posée depuis le début du calcul n'a pas encore de coût.
         let cv = cost[v] ?? Infinity;
         if (cv === Infinity) cv = cost[v] = this.tileSeconds(v);
@@ -530,7 +548,7 @@ export function labelComponents(roads: Uint8Array, size: number): Int32Array {
       const x = u % size;
       const near = [u - size, u + size, x > 0 ? u - 1 : -1, x < size - 1 ? u + 1 : -1];
       for (const v of near) {
-        if (v >= 0 && v < roads.length && roads[v] && !label[v]) {
+        if (v >= 0 && v < roads.length && !label[v] && roadsConnect(roads[u] ?? 0, roads[v] ?? 0)) {
           label[v] = next;
           stack.push(v);
         }

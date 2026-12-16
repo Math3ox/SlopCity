@@ -139,7 +139,9 @@ export class GroundRenderer {
   /** Écrit les données d'une tuile dans la texture : terrain, route, zone, arbres. */
   private writeTile(x: number, y: number): void {
     const i = tileIndex(x, y, this.size);
-    const road = this.roads[i] ? 16 + roadMask(this.roads, x, y, this.size) : 0;
+    // Code de route : 16 × type de voie + connexions (bits Dir).
+    const type = this.roads[i] ?? 0;
+    const road = type ? 16 * type + roadMask(this.roads, x, y, this.size) : 0;
     this.tileData.set([this.terrain[i] ?? 0, road, this.zones[i] ?? 0, this.trees[i] ?? 0], i * 4);
   }
 

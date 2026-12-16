@@ -1,8 +1,9 @@
+import { BRIDGE_FACTOR, ROAD_SPECS, RoadType, type BuiltRoad, roadsConnect } from './traffic';
 import { MAP_SIZE, Terrain, inBounds, tileIndex } from './world';
 
-/** Coût par tuile, en §. */
-export const ROAD_COST = 10;
-export const BRIDGE_COST = 50;
+/** Coût par tuile d'une rue, en §. */
+export const ROAD_COST = ROAD_SPECS[RoadType.Street].cost;
+export const BRIDGE_COST = ROAD_COST * BRIDGE_FACTOR;
 export const BULLDOZE_COST = 2;
 
 /** Bits de connexion d'une route vers ses voisines. */
@@ -44,19 +45,21 @@ export function planRect(a: Tile, b: Tile): Tile[] {
   return out;
 }
 
-/** Coût de construction d'une route sur ce chemin (tuiles déjà routières gratuites). */
+/** Coût de construction d'une voie sur ce chemin (cases déjà de ce type gratuites). */
 export function roadPathCost(
   path: readonly Tile[],
   terrain: Uint8Array,
   roads: Uint8Array,
   size = MAP_SIZE,
+  type: BuiltRoad = RoadType.Street,
 ): number {
+  const unit = ROAD_SPECS[type].cost;
   let cost = 0;
   for (const { x, y } of path) {
     if (!inBounds(x, y, size)) continue;
     const i = tileIndex(x, y, size);
-    if (roads[i]) continue;
-    cost += terrain[i] === Terrain.Water ? BRIDGE_COST : ROAD_COST;
+    if (roads[i] === type) continue;
+    cost += terrain[i] === Terrain.Water ? unit * BRIDGE_FACTOR : unit;
   }
   return cost;
 }
@@ -72,8 +75,9 @@ export function bulldozeCost(tiles: readonly Tile[], roads: Uint8Array, size = M
 
 /** Connexions de la route en (x, y) vers ses quatre voisines, en bits Dir. */
 export function roadMask(roads: Uint8Array, x: number, y: number, size = MAP_SIZE): number {
+  const own = roads[tileIndex(x, y, size)] ?? 0;
   const has = (tx: number, ty: number) =>
-    inBounds(tx, ty, size) && roads[tileIndex(tx, ty, size)] !== 0;
+    inBounds(tx, ty, size) && roadsConnect(own, roads[tileIndex(tx, ty, size)] ?? 0);
   let mask = 0;
   if (has(x, y - 1)) mask |= Dir.N;
   if (has(x + 1, y)) mask |= Dir.E;

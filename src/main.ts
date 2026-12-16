@@ -156,7 +156,13 @@ async function boot(): Promise<void> {
     heights,
   );
   // Les voitures passent sous les arbres et les bâtiments qui sont devant elles.
-  const carLayer = new CarRenderer(await loadCarTextures(), trafficLevels, MAP_SIZE, heights);
+  const carLayer = new CarRenderer(
+    await loadCarTextures(),
+    trafficLevels,
+    roads,
+    MAP_SIZE,
+    heights,
+  );
   carLayer.setPaths(carPaths, snapshot.traffic.commuters);
   // Piétons décoratifs sur les trottoirs, sous les bâtiments.
   const pedestrians = new PedestrianRenderer(

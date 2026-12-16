@@ -427,10 +427,64 @@ I['traffic'] = [
 "................",
 "................"]
 
+I['avenue'] = [
+"................",
+"................",
+".kkkkkkkkkkkkkk.",
+".kddddddddddddk.",
+".kdwwddwwddwwdk.",
+".kddddddddddddk.",
+".kGGGGGGGGGGGGk.",
+".kHHHHHHHHHHHHk.",
+".kddddddddddddk.",
+".kdwwddwwddwwdk.",
+".kddddddddddddk.",
+".kkkkkkkkkkkkkk.",
+"................",
+"................",
+"................",
+"................"]
+
+I['highway'] = [
+"....kkkkkkkk....",
+"....kbbbbbbk....",
+"....kbwwwwbk....",
+"....kbbbbbbk....",
+"....kkkkkkkk....",
+"......kk........",
+"kkkkkkkkkkkkkkkk",
+"kwwwwwwwwwwwwwwk",
+"kddddddddddddddk",
+"kdwwddwwddwwdddk",
+"kddddddddddddddk",
+"kggggggggggggggk",
+"kddddddddddddddk",
+"kdwwddwwddwwdddk",
+"kwwwwwwwwwwwwwwk",
+"kkkkkkkkkkkkkkkk"]
+
+I['ramp'] = [
+"................",
+"...........kk...",
+"..........kddk..",
+".........kddk...",
+"........kddk....",
+".......kddk.....",
+"kkkkkkkddk......",
+"kddddddddk......",
+"kdwwddwwdk......",
+"kddddddddk......",
+"kkkkkkkkkk......",
+"................",
+"................",
+"................",
+"................",
+"................"]
+
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
-         'plant', 'pipe', 'traffic']
+         'plant', 'pipe', 'traffic', 'avenue', 'highway', 'ramp']
 
 if __name__ == '__main__':
     import sys

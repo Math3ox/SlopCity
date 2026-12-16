@@ -24,6 +24,7 @@ import { type CityStats, type Demand, cityStats, computeDemand, growthStep } fro
 import { createRng, generateTerrain, generateTrees } from './mapgen';
 import type { CommuteProvider } from '../shared/commute';
 import { FallbackCommutes, Traffic, commuteDemandPenalty } from './traffic';
+import { type BuiltRoad, RoadType } from '../shared/traffic';
 import { Population } from './population';
 
 /** Argent au début d'une partie, en §. */
@@ -250,18 +251,18 @@ export class Simulation {
     return sim;
   }
 
-  buildRoad(from: Tile, to: Tile): ActionResult {
+  buildRoad(from: Tile, to: Tile, type: BuiltRoad = RoadType.Street): ActionResult {
     const path = planLine(from, to).filter((t) => inBounds(t.x, t.y, this.size));
     if (path.some(({ x, y }) => this.structures[tileIndex(x, y, this.size)])) {
       return this.refuse('Un bâtiment est sur le passage', 0);
     }
-    const cost = roadPathCost(path, this.terrain, this.roads, this.size);
+    const cost = roadPathCost(path, this.terrain, this.roads, this.size, type);
     if (cost > this.funds) return this.refuse('Pas assez d’argent', cost);
     // La route abat les arbres et remplace la zone qui se trouvait là.
     const edits = this.edits();
     for (const { x, y } of path) {
       const i = tileIndex(x, y, this.size);
-      edits.set('roads', i, 1);
+      edits.set('roads', i, type);
       edits.set('trees', i, 0);
       edits.set('zones', i, 0);
     }

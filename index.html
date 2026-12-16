@@ -19,6 +19,7 @@
           <p>Clic gauche + glisser : construire</p>
           <p>Clic droit + glisser, flèches ou ZQSD : déplacer</p>
           <p>Molette : zoom · Ctrl+Z : annuler</p>
+          <p>R / A / H / J : rue, avenue, autoroute, bretelle</p>
           <p>E / O / V : vues électricité, eau et trafic</p>
           <p>Espace : pause · F : finances · Ctrl+S : enregistrer</p>
         </div>
@@ -74,7 +75,7 @@
       <button class="btn" data-tool="select" data-help="Sélection : regarder une case (Échap)">
         <i class="ico" style="--i: 0"></i>
       </button>
-      <button class="btn" data-tool="road" data-help="Route : 10 § par case (R)">
+      <button class="btn" data-group="roads" data-help="Voies : rue, avenue, autoroute, bretelle">
         <i class="ico" style="--i: 1"></i>
       </button>
       <button class="btn" data-group="zones" data-help="Zones : résidentiel, commerce, industrie">
@@ -107,6 +108,30 @@
         <i class="ico" style="--i: 9"></i>
       </button>
 
+      <div class="flyout panel" data-flyout="roads" hidden>
+        <h2>Voies</h2>
+        <button data-tool="road" data-help="Rue : 40 km/h, dessert les bâtiments (R)">
+          <i class="ico" style="--i: 1"></i><span>Rue</span><em>10 §</em>
+        </button>
+        <button
+          data-tool="avenue"
+          data-help="Avenue : 2 × 2 voies, 60 km/h, trois fois plus de trafic qu’une rue (A)"
+        >
+          <i class="ico" style="--i: 24"></i><span>Avenue</span><em>25 §</em>
+        </button>
+        <button
+          data-tool="highway"
+          data-help="Autoroute : 110 km/h, ne dessert pas les bâtiments, se relie par des bretelles (H)"
+        >
+          <i class="ico" style="--i: 25"></i><span>Autoroute</span><em>60 §</em>
+        </button>
+        <button
+          data-tool="ramp"
+          data-help="Bretelle : relie l’autoroute aux rues et avenues, c’est l’échangeur (J)"
+        >
+          <i class="ico" style="--i: 26"></i><span>Bretelle</span><em>40 §</em>
+        </button>
+      </div>
       <div class="flyout panel" data-flyout="zones" hidden>
         <h2>Zones</h2>
         <button data-tool="zoneR" data-help="Zone résidentielle : des logements poussent (1)">

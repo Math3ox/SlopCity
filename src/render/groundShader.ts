@@ -131,6 +131,41 @@ int marking(vec2 c, vec2 g, int m) {
   return 0;
 }
 
+/** Demi-largeur de chaussée (m) : rue, avenue, autoroute, bretelle. */
+float roadHalf(int t) {
+  return t == 2 ? 6.5 : t == 3 ? 7.2 : t == 4 ? 3.5 : 4.0;
+}
+
+/**
+ * Marquage des grandes voies : 1 pointillé, 3 ligne de rive, 4 terre-plein planté,
+ * 5 glissière centrale, 6 bordure du terre-plein, 0 rien. Pas de terre-plein ni de
+ * glissière dans un carrefour (trois branches ou plus).
+ */
+int bigMarking(vec2 c, vec2 g, int m, int t) {
+  int arms = (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+  float hw = roadHalf(t);
+  for (int k = 0; k < 4; k++) {
+    if ((m & (1 << k)) == 0) continue;
+    float along = k == 0 ? -c.y : k == 1 ? c.x : k == 2 ? c.y : -c.x;
+    float across = (k == 0 || k == 2) ? c.x : c.y;
+    float glob = (k == 0 || k == 2) ? g.y : g.x;
+    float a = abs(across);
+    if (a >= hw || along < -0.8) continue;
+    bool box = arms >= 3 && along < hw + 0.2;
+    if (t == 2) {
+      if (!box && a < 0.75) return a > 0.45 ? 6 : 4;
+      if (!box && abs(a - 3.25) < 0.25 && mod(floor(glob / 3.0), 2.0) == 0.0) return 1;
+    } else if (t == 3) {
+      if (!box && a < 0.45) return 5;
+      if (!box && abs(a - 6.75) < 0.2) return 3;
+      if (!box && abs(a - 3.6) < 0.2 && mod(floor(glob / 4.0), 2.0) == 0.0) return 1;
+    } else if (t == 4) {
+      if (abs(a - 3.05) < 0.2) return 3;
+    }
+  }
+  return 0;
+}
+
 /** Zone d'une tuile (0 hors carte ou sur une route). */
 int zoneAt(ivec2 t) {
   if (t.x < 0 || t.y < 0 || t.x >= int(uMapTiles) || t.y >= int(uMapTiles)) return 0;
@@ -205,6 +240,8 @@ void main() {
 
   bool road = roadCode >= 16;
   int mask = roadCode & 15;
+  int rtype = roadCode >> 4; // 1 rue, 2 avenue, 3 autoroute, 4 bretelle
+  float rhw = roadHalf(rtype);
 
   // Forêts vues de loin : taches de feuillage tramées à la place des arbres.
   if (!water && !road && trees > 0 && uLevel < 0.5) {
@@ -227,21 +264,37 @@ void main() {
 
   if (road) {
     float rs = 0.45 + (shade - 0.45) * 0.5;
+    vec3 asphalt = C(ASPHALT[rampIndex(4, rs, ip, f)]);
     if (water) {
       // Pont : tablier, garde-corps clairs et ombre sur l'eau.
-      if (band(c, mask, 4.0)) {
-        int mk = marking(c, g, mask);
-        col = mk == 1 ? C(0xd8d2b8) : C(ASPHALT[rampIndex(4, rs, ip, f)]);
-      } else if (band(c, mask, 4.6)) {
+      if (band(c, mask, rhw)) {
+        int mk = rtype == 1 ? marking(c, g, mask) : bigMarking(c, g, mask, rtype);
+        col = mk == 1 || mk == 3 ? C(0xd8d2b8) : mk >= 4 ? C(0xb9b4a6) : asphalt;
+      } else if (band(c, mask, rhw + 0.6)) {
         col = (imod(ip.x, 4) == 0) ? C(0x64686a) : C(0xd2cdbe);
-      } else if (band(c - vec2(1.5, 0.0), mask, 4.6)) {
+      } else if (band(c - vec2(1.5, 0.0), mask, rhw + 0.6)) {
         col *= 0.62;
       }
-    } else if (band(c, mask, 4.0)) {
-      int mk = marking(c, g, mask);
-      col = mk == 1 ? C(0xd8d2b8) : mk == 2 ? C(0xcfcab9) : C(ASPHALT[rampIndex(4, rs, ip, f)]);
-    } else if (band(c, mask, 6.0)) {
+    } else if (rtype == 1) {
+      if (band(c, mask, 4.0)) {
+        int mk = marking(c, g, mask);
+        col = mk == 1 ? C(0xd8d2b8) : mk == 2 ? C(0xcfcab9) : asphalt;
+      } else if (band(c, mask, 6.0)) {
+        col = C(WALK[rampIndex(4, rs, ip, f)]);
+      }
+    } else if (band(c, mask, rhw)) {
+      int mk = bigMarking(c, g, mask, rtype);
+      if (mk == 1 || mk == 3) col = C(0xd8d2b8);
+      else if (mk == 4) col = C(GRASS[rampIndex(7, shade, ip, f)]);
+      else if (mk == 5) col = imod(ip.x, 8) == 0 ? C(0x77736c) : C(0xb3ad9f); // glissière et ses poteaux
+      else if (mk == 6) col = C(0xb3ad9f);
+      else col = asphalt;
+    } else if (rtype == 2 && band(c, mask, 7.9)) {
+      // Avenue : larges trottoirs jusqu'au bord de la case.
       col = C(WALK[rampIndex(4, rs, ip, f)]);
+    } else if (rtype != 2 && band(c, mask, rhw + 0.5)) {
+      // Autoroute et bretelle : accotement gravillonné.
+      col = C(SAND[rampIndex(5, rs, ip, f)]) * 0.8;
     }
   }
 
@@ -249,12 +302,12 @@ void main() {
     // Tout est assombri et désaturé, sauf les routes colorées selon leur charge.
     vec3 grey = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
     col = mix(col, grey, 0.7) * 0.6;
-    if (road && band(c, mask, 4.6)) {
+    if (road && band(c, mask, rhw + 0.6)) {
       int lv = int(texelFetch(uPreview, tile, 0).g * 255.0 + 0.5);
       int k = lv == 0 ? 0 : lv < 48 ? 1 : lv < 96 ? 2 : lv < 128 ? 3 : lv < 192 ? 4 : 5;
       col = C(TRAFFIC[k]);
       // Contour sombre d'un pixel au bord de la chaussée, comme le reste du style.
-      if (!band(c, mask, 3.6)) col *= 0.55;
+      if (!band(c, mask, rhw - 0.4)) col *= 0.55;
     }
   }
 

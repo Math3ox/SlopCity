@@ -128,6 +128,52 @@ describe('Traffic', () => {
   });
 });
 
+describe('avenues et autoroutes', () => {
+  it('prend l’autoroute par les bretelles quand c’est plus rapide', () => {
+    const w = world();
+    // Rue lente sur y=8, coupée de carrefours ; autoroute sur y=2 reliée par deux bretelles.
+    road(w, 0, 8, 15, 8);
+    for (let x = 3; x <= 12; x += 2) road(w, x, 9, x, 11);
+    road(w, 1, 3, 1, 7);
+    road(w, 14, 3, 14, 7);
+    for (let y = 3; y <= 7; y++) {
+      w.roads[idx(1, y)] = RoadType.Ramp;
+      w.roads[idx(14, y)] = RoadType.Ramp;
+    }
+    road(w, 0, 2, 15, 2);
+    for (let x = 0; x <= 15; x++) w.roads[idx(x, 2)] = RoadType.Highway;
+    const t = new Traffic(w, fixed([{ home: idx(0, 9), work: idx(15, 9), people: 10 }]));
+    t.computeNow();
+    expect(t.load[idx(8, 2)]).toBe(10);
+    expect(t.load[idx(8, 8)]).toBe(0);
+  });
+
+  it('ne laisse pas entrer sur l’autoroute sans bretelle', () => {
+    const w = world();
+    road(w, 0, 8, 15, 8);
+    // Autoroute collée à la rue (y=7), sans bretelle : inutilisable.
+    for (let x = 0; x <= 15; x++) w.roads[idx(x, 7)] = RoadType.Highway;
+    const t = new Traffic(w, fixed([{ home: idx(0, 9), work: idx(15, 9), people: 10 }]));
+    t.computeNow();
+    expect(t.load[idx(8, 7)]).toBe(0);
+    expect(t.load[idx(8, 8)]).toBe(10);
+  });
+
+  it('ne raccorde pas un bâtiment à l’autoroute', () => {
+    const w = world();
+    for (let x = 0; x <= 15; x++) w.roads[idx(x, 5)] = RoadType.Highway;
+    const t = new Traffic(w);
+    expect(t.accessOf(idx(4, 4))).toBe(-1);
+    w.roads[idx(4, 6)] = RoadType.Avenue;
+    expect(t.accessOf(idx(4, 4))).toBe(idx(4, 6));
+  });
+
+  it('une avenue absorbe trois fois plus de trafic qu’une rue', () => {
+    const cap = (type: number) => ROAD_SPECS[type as 1].capacity;
+    expect(cap(RoadType.Avenue)).toBe(3 * cap(RoadType.Street));
+  });
+});
+
 describe('voitures et demande', () => {
   it('garde des itinéraires complets pour les voitures', () => {
     const w = world();

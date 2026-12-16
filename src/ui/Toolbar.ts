@@ -5,6 +5,7 @@
 
 /** Outils rangés dans chaque volet de la colonne. */
 export const TOOL_GROUPS: Record<string, readonly string[]> = {
+  roads: ['road', 'avenue', 'highway', 'ramp'],
   zones: ['zoneR', 'zoneC', 'zoneI'],
   services: ['powerLine', 'coalPlant', 'waterPipe', 'waterPump'],
 };

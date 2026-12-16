@@ -79,8 +79,8 @@ const api: SimApi = {
   inspectTile(tile) {
     return sim.inspectTile(tile.x, tile.y);
   },
-  buildRoad(from, to) {
-    return sim.buildRoad(from, to);
+  buildRoad(from, to, type) {
+    return sim.buildRoad(from, to, type);
   },
   bulldoze(from, to) {
     return sim.bulldoze(from, to);

@@ -1,3 +1,4 @@
+import { ROAD_SPECS, RoadType } from '../shared/traffic';
 import { describe, expect, it } from 'vitest';
 import { MAX_TAX_RATE } from '../shared/budget';
 import { Terrain, tileIndex } from '../shared/world';
@@ -78,6 +79,16 @@ describe('budget', () => {
     const funds = sim.funds;
     runFirstMonth(sim);
     expect(sim.funds - funds).toBe(-Math.round(10 * ROAD_UPKEEP));
+  });
+
+  it('fait payer plus cher l’entretien des avenues et des autoroutes', () => {
+    const sim = flatSim();
+    sim.buildRoad({ x: 0, y: 0 }, { x: 3, y: 0 }, RoadType.Avenue);
+    sim.buildRoad({ x: 0, y: 2 }, { x: 3, y: 2 }, RoadType.Highway);
+    const funds = sim.funds;
+    runFirstMonth(sim);
+    const upkeep = 4 * ROAD_SPECS[RoadType.Avenue].upkeep + 4 * ROAD_SPECS[RoadType.Highway].upkeep;
+    expect(sim.funds - funds).toBe(-Math.round(upkeep));
   });
 
   it('paie l’entretien des centrales, pompes, lignes et tuyaux', () => {
