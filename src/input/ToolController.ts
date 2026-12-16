@@ -28,6 +28,12 @@ import {
   grandKindOf,
   grandPlacementProblem,
 } from '../shared/grand';
+import {
+  LANDMARKS,
+  landmarkFootprint,
+  landmarkKindOf,
+  landmarkPlacementProblem,
+} from '../shared/progress';
 
 export type ToolName =
   | 'select'
@@ -56,7 +62,8 @@ export type ToolName =
   | 'boules'
   | 'district'
   | 'undistrict'
-  | 'grand';
+  | 'grand'
+  | 'landmark';
 
 /** Outils des quartiers : pinceau et gomme. */
 export const DISTRICT_TOOLS: readonly ToolName[] = ['district', 'undistrict'];
@@ -137,6 +144,8 @@ interface ToolUi {
   districtChanges?(changes: readonly number[]): void;
   /** Clic avec l'outil de sélection sur un grand projet. */
   inspectGrand?(kind: number): void;
+  /** Clic avec l'outil de sélection sur un monument. */
+  inspectLandmark?(kind: number): void;
   /** Un bâtiment a été posé, démoli ou rendu (les grands projets ont pu changer). */
   structuresChanged?(): void;
 }
@@ -244,6 +253,15 @@ export class ToolController {
     this.ui.setFunds(funds);
   }
 
+  /** Genre du monument posé par l'outil 'landmark'. */
+  landmarkKind = 0;
+
+  /** Prend l'outil de pose du monument de ce genre. */
+  placeLandmark(kind: number): void {
+    this.landmarkKind = kind;
+    this.setTool('landmark');
+  }
+
   /** Prend l'outil de pose du grand projet de ce genre. */
   placeGrand(kind: number): void {
     this.grandKind = kind;
@@ -253,6 +271,7 @@ export class ToolController {
   /** Emprise d'un bâtiment de l'outil courant posé avec son coin en `at`, ou null. */
   private toolFootprint(at: Tile): Tile[] | null {
     if (this.tool === 'grand') return grandFootprint(this.grandKind, at.x, at.y);
+    if (this.tool === 'landmark') return landmarkFootprint(this.landmarkKind, at.x, at.y);
     const structure = STRUCTURE_TOOLS[this.tool];
     return structure !== undefined ? footprint(structure, at.x, at.y) : null;
   }
@@ -296,6 +315,12 @@ export class ToolController {
     if (grand >= 0) {
       this.ui.inspect?.(undefined);
       this.ui.inspectGrand?.(grand);
+      return;
+    }
+    const landmark = landmarkKindOf(v);
+    if (landmark >= 0) {
+      this.ui.inspect?.(undefined);
+      this.ui.inspectLandmark?.(landmark);
       return;
     }
     this.ui.inspect?.(t && isCivic(structureType(v)) ? t : undefined);
@@ -356,6 +381,7 @@ export class ToolController {
       const key = grandKey(this.grandKind);
       return key ? GRAND_SITE_COST[key] : 0;
     }
+    if (this.tool === 'landmark') return LANDMARKS[this.landmarkKind]?.cost ?? 0;
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined) return STRUCTURES[structure].cost;
     const net = NET_TOOLS[this.tool];
@@ -390,6 +416,11 @@ export class ToolController {
         buildings.set(`grand-${grand}`, key ? GRAND_SITE_COST[key] / 10 : 0);
         continue;
       }
+      const landmark = landmarkKindOf(v);
+      if (landmark >= 0) {
+        buildings.set(`monument-${landmark}`, (LANDMARKS[landmark]?.cost ?? 0) / 10);
+        continue;
+      }
       const type = structureType(v);
       if (type === Structure.None) continue;
       const o = structureOrigin(v, x, y);
@@ -419,6 +450,7 @@ export class ToolController {
     if (this.tool === 'district') return this.ui.districtColor?.() ?? 0xffffff;
     if (this.tool === 'undistrict') return 0xd0c8b8;
     if (this.tool === 'grand') return 0xc89cff;
+    if (this.tool === 'landmark') return 0xf0c850;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
@@ -451,6 +483,17 @@ export class ToolController {
     if (this.tool === 'grand' && hovered && !this.start) {
       const blocked = grandPlacementProblem(
         this.grandKind,
+        hovered.x,
+        hovered.y,
+        this.terrain,
+        this.roads.roads,
+        this.utilities.structures,
+      );
+      color = blocked ? 0xe5484d : this.toolColor();
+    }
+    if (this.tool === 'landmark' && hovered && !this.start) {
+      const blocked = landmarkPlacementProblem(
+        this.landmarkKind,
         hovered.x,
         hovered.y,
         this.terrain,
@@ -495,6 +538,9 @@ export class ToolController {
       else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
       else if (this.tool === 'grand') {
         result = await this.sim.placeGrand(this.grandKind, start);
+        if (result.ok) this.setTool('select');
+      } else if (this.tool === 'landmark') {
+        result = await this.sim.placeLandmark(this.landmarkKind, start);
         if (result.ok) this.setTool('select');
       } else if (ROAD_TOOLS[this.tool] !== undefined) {
         result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);

@@ -70,7 +70,8 @@ button {
 #saves,
 #inspector,
 #district-panel,
-#grand-panel {
+#grand-panel,
+#city-panel {
   zoom: var(--hud-zoom);
 }
 
@@ -1169,6 +1170,229 @@ body.paused #date {
   background: var(--hover);
 }
 #grand-panel button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* ---------------------------------------------------------------- mairie : conseillers, journal, objectifs */
+#city-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+#city-toggle.active {
+  background: var(--press);
+}
+#advice-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  line-height: 20px;
+  font-weight: normal;
+  text-align: center;
+  color: var(--ink);
+  background: #e0b040;
+  border: var(--px) solid var(--ink);
+}
+#advice-badge.urgent {
+  color: #faecd2;
+  background: var(--red);
+}
+#advice-badge.flash {
+  animation: badge-flash 0.5s steps(2) 6;
+}
+@keyframes badge-flash {
+  50% {
+    background: #faecd2;
+    color: var(--red);
+  }
+}
+#city-panel {
+  position: fixed;
+  right: 8px;
+  top: 48px;
+  width: 480px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 6px 14px 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#city-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px 6px;
+  padding: 0 4px 0 10px;
+  background: var(--red);
+  color: #faecd2;
+}
+#city-panel h2 {
+  margin: 0;
+  font: inherit;
+}
+#city-panel header .flat {
+  height: 28px;
+  color: inherit;
+}
+#city-panel h3 {
+  margin: 14px 0 4px;
+  font: inherit;
+  color: var(--red);
+}
+#city-panel p {
+  margin: 4px 0;
+}
+#city-panel .empty {
+  opacity: 0.75;
+}
+.city-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.city-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 4px;
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+}
+.city-tabs button:hover {
+  background: var(--hover);
+}
+.city-tabs button.active {
+  background: var(--press);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--dark),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--light);
+}
+.advice {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-left: 6px solid var(--green);
+  background: rgb(244 232 204 / 0.5);
+}
+.advice.level-1 {
+  border-left-color: #d09a1c;
+}
+.advice.level-2 {
+  border-left-color: var(--red);
+}
+.advice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.advice-who {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.advice-who strong {
+  font-weight: normal;
+}
+.advice-who em {
+  font-style: normal;
+  opacity: 0.7;
+}
+.advice-state {
+  font-weight: normal;
+  color: var(--green);
+}
+.advice.level-1 .advice-state {
+  color: #9a6a10;
+}
+.advice.level-2 .advice-state {
+  color: var(--red);
+}
+.advice-title {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.news {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: var(--px) solid var(--dark);
+}
+.news-meta {
+  display: flex;
+  justify-content: space-between;
+  opacity: 0.75;
+}
+.news-kind {
+  text-transform: uppercase;
+}
+.news h4 {
+  margin: 2px 0;
+  font: inherit;
+  font-size: 20px;
+  line-height: 24px;
+  color: var(--ink);
+}
+.news.palier h4,
+.news.record h4 {
+  color: var(--green);
+}
+.news.alerte h4,
+.news.incendie h4 {
+  color: var(--red);
+}
+.tier-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  color: var(--red);
+}
+.tier-head strong {
+  font-weight: normal;
+}
+.goal {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  margin-top: 4px;
+}
+.goal .grand-bar {
+  grid-column: 1 / -1;
+  margin: 2px 0 4px;
+}
+.goal.done .goal-label {
+  color: var(--green);
+}
+.tiers {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.tiers li.reached {
+  color: var(--green);
+}
+#city-panel button.wide {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+}
+#city-panel button.wide:hover {
+  background: var(--hover);
+}
+#city-panel button:disabled {
   cursor: default;
   opacity: 0.55;
 }

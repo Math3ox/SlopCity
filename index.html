@@ -29,6 +29,7 @@
           <p>8 : décharge · 9 / 0 / K : square, jardin, pétanque</p>
           <p>M : quartiers (impôts et ordonnances) · G / X : peindre, retirer</p>
           <p>Espace : pause · F : finances · Ctrl+S : enregistrer</p>
+          <p>F2 / F3 / F4 : conseillers, journal, objectifs et monuments</p>
           <p>F11 : plein écran</p>
           <p>Région : bouton du nom de la ville, en haut à gauche</p>
         </div>
@@ -78,6 +79,15 @@
       <span class="stat" title="Eau : tuiles desservies / capacité">
         <i class="ico" style="--i: 7"></i><span id="water">–</span>
       </span>
+      <span class="sep"></span>
+      <button
+        id="city-toggle"
+        class="flat"
+        title="Mairie : conseillers (F2), journal (F3), objectifs (F4)"
+      >
+        <i class="ico" style="--i: 44"></i><span id="tier-name" hidden>Hameau</span>
+        <b id="advice-badge" hidden>0</b>
+      </button>
       <span class="fill"></span>
       <div id="demand" title="Demande résidentielle, commerciale et industrielle">
         <b class="r">R</b><span class="bar"><i id="demand-r"></i></span> <b class="c">C</b
@@ -408,6 +418,25 @@
         mois. Une fois terminé, il profite à la ville hôte et, un peu moins, à ses voisines.
       </p>
       <div id="grand-list"></div>
+    </div>
+
+    <div id="city-panel" class="panel" hidden>
+      <header>
+        <h2 id="city-title">Conseillers municipaux</h2>
+        <button id="city-close" class="flat" title="Fermer (Échap)">×</button>
+      </header>
+      <nav class="city-tabs">
+        <button data-city-tab="conseillers" title="Conseillers (F2)">
+          <i class="ico" style="--i: 42"></i>Conseillers
+        </button>
+        <button data-city-tab="journal" title="Journal local (F3)">
+          <i class="ico" style="--i: 41"></i>Journal
+        </button>
+        <button data-city-tab="objectifs" title="Objectifs et monuments (F4)">
+          <i class="ico" style="--i: 43"></i>Objectifs
+        </button>
+      </nav>
+      <div id="city-body"></div>
     </div>
 
     <div id="budget" class="panel" hidden>

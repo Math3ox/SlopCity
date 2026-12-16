@@ -17,6 +17,7 @@ import {
   loadLifeTextures,
   loadUtilityTextures,
   loadGrandTextures,
+  loadLandmarkTextures,
 } from './render/BuildingRenderer';
 import { EventBubbles } from './render/EventBubbles';
 import { loadConstructionTextures } from './render/construction';
@@ -28,6 +29,7 @@ import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/Util
 import { CivicPanel } from './ui/CivicPanel';
 import { DistrictPanel } from './ui/DistrictPanel';
 import { GrandPanel } from './ui/GrandPanel';
+import { CityPanel } from './ui/CityPanel';
 import { DistrictRenderer } from './render/DistrictRenderer';
 import type { District } from './shared/districts';
 import { GameClock } from './ui/GameClock';
@@ -244,6 +246,7 @@ async function boot(): Promise<void> {
       life: await loadLifeTextures(),
       utility: await loadUtilityTextures(),
       grand: await loadGrandTextures(),
+      landmarks: await loadLandmarkTextures(),
       terrain,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
@@ -344,6 +347,7 @@ async function boot(): Promise<void> {
       // Le panneau prend la place des finances et des grands projets.
       if (open && !byId('budget').hidden) byId('budget-close').click();
       if (open && grandPanel.isOpen) void grandPanel.toggle(false);
+      if (open && cityPanel.isOpen) cityPanel.toggle(false);
       updateDistrictView();
     },
     toast: (m) => toast(m),
@@ -366,8 +370,28 @@ async function boot(): Promise<void> {
       if (!open) return;
       if (!byId('budget').hidden) byId('budget-close').click();
       if (districtPanel.isOpen) void districtPanel.toggle(false);
+      if (cityPanel.isOpen) cityPanel.toggle(false);
     },
   });
+  // Mairie : conseillers, journal local, objectifs à paliers et monuments.
+  const cityPanel = new CityPanel(sim, {
+    toast: (m) => toast(m),
+    place: (kind) => tools.placeLandmark(kind),
+    focus([x, y, w, h]) {
+      const p = tileToWorld(x + w / 2, y + h / 2);
+      camera.x = p.x;
+      camera.y = p.y;
+      camera.apply();
+    },
+    onOpen(open) {
+      if (!open) return;
+      if (!byId('budget').hidden) byId('budget-close').click();
+      if (districtPanel.isOpen) void districtPanel.toggle(false);
+      if (grandPanel.isOpen) void grandPanel.toggle(false);
+    },
+    cityName: () => byId('city-name').textContent?.replace(/^Région$/, 'la ville') ?? 'la ville',
+  });
+  await cityPanel.load();
   const tools = new ToolController(
     sim,
     camera,
@@ -415,7 +439,11 @@ async function boot(): Promise<void> {
         if (districtPanel.isOpen) void districtPanel.refresh();
       },
       inspectGrand: () => void grandPanel.toggle(true),
-      structuresChanged: () => void grandPanel.refresh(),
+      inspectLandmark: () => cityPanel.toggle(true, 'objectifs'),
+      structuresChanged: () => {
+        void grandPanel.refresh();
+        void cityPanel.refreshProgress();
+      },
     },
   );
   tools.setFunds(snapshot.funds);
@@ -522,6 +550,7 @@ async function boot(): Promise<void> {
   void sim.start(
     Comlink.proxy((s) => {
       clock.onTick(s);
+      cityPanel.onTick(s);
       if (s.tick - stockDay >= 30) {
         stockDay = s.tick;
         void grandPanel.refresh();
@@ -642,6 +671,7 @@ async function boot(): Promise<void> {
       districts: districtLayer,
       districtPanel,
       grandPanel,
+      cityPanel,
       region: regionScreen,
     },
   });
