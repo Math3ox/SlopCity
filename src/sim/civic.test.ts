@@ -50,9 +50,12 @@ describe('services publics', () => {
 
   it('sans courant ou sans route, le bâtiment ne couvre rien', () => {
     const sim = base();
+    // On coupe la ligne : la route n'est plus reliée à la centrale.
+    sim.bulldoze({ x: 1, y: 9 }, { x: 1, y: 9 });
     sim.placeStructure(Structure.FireStation, { x: 20, y: 8 });
     expect(cov(sim, Civic.Fire, 21, 9)).toBe(0);
-    sim.layNet(Net.PowerLine, { x: 2, y: 9 }, { x: 19, y: 9 });
+    // Le courant suit la rue jusqu'à la caserne dès que la ligne est rétablie.
+    sim.layNet(Net.PowerLine, { x: 1, y: 9 }, { x: 1, y: 9 });
     expect(cov(sim, Civic.Fire, 21, 9)).toBeGreaterThan(0);
     // Loin de toute route, même avec du courant : rien.
     sim.placeStructure(Structure.Clinic, { x: 20, y: 20 });

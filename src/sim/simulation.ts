@@ -175,7 +175,7 @@ export class Simulation {
 
   /** Recalcule l'électricité et l'eau de toute la carte. */
   private updateServices(): void {
-    const r = computeServices(this.nets, this.zones, this.structures, this.size);
+    const r = computeServices(this.nets, this.zones, this.structures, this.size, this.roads);
     this.services = r.service;
     this.power = r.power;
     this.water = r.water;
