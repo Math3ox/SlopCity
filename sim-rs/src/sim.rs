@@ -15,8 +15,8 @@ use crate::mapgen::{generate_region_terrain, generate_terrain, generate_trees};
 use crate::population::Population;
 use crate::region::{RegionContext, RegionLink};
 use crate::traffic::{Traffic, TrafficStats, TrafficWorld};
-use crate::weather::{Weather, WeatherInfo, WeatherSave};
 use crate::utilities::{can_lay_net, compute_services, footprint, placement_problem, NetworkStats};
+use crate::weather::{Weather, WeatherInfo, WeatherSave};
 
 pub const START_FUNDS: f64 = 20_000.0;
 const HISTORY_LIMIT: usize = 50;

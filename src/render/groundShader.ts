@@ -171,7 +171,7 @@ int bigMarking(vec2 c, vec2 g, int m, int t) {
 }
 
 const int SNOW[4] = int[4](0xa9b8c8, 0xc6d2de, 0xdfe7ee, 0xf2f5f8);
-const int FLOOD[3] = int[3](0x41554f, 0x4f655c, 0x5f766a);
+const int FLOOD[3] = int[3](0x34566a, 0x416577, 0x557a84);
 
 /** Profondeur de crue (0 à 4) d'une tuile, 0 hors carte. */
 float floodAt(ivec2 t) {
@@ -269,7 +269,14 @@ void main() {
   float rhw = roadHalf(rtype);
 
   // Neige : elle tient d'abord sur l'herbe, par touffes tramées, et laisse les routes dégagées.
-  bool snowy = !water && !road && uSnow > 0.0 && grain(ip / 2) * 0.6 + bayer(ip) * 0.4 < uSnow * 1.15 - 0.05;
+  // Plaques de 4 m (la maille du relief) au bord tramé : la neige gagne plaque par plaque.
+  vec2 sq = g / 8.0;
+  ivec2 s0 = ivec2(floor(sq));
+  vec2 sf = smoothstep(0.0, 1.0, fract(sq));
+  float sn = mix(mix(hash(s0, 13u), hash(s0 + ivec2(1, 0), 13u), sf.x),
+                 mix(hash(s0 + ivec2(0, 1), 13u), hash(s0 + ivec2(1, 1), 13u), sf.x), sf.y);
+  sn = sn * 0.8 + bayer(ip) * 0.2;
+  bool snowy = !water && !road && uSnow > 0.0 && sn < uSnow * 1.2 - 0.1;
   if (snowy) col = C(SNOW[rampIndex(4, shade + 0.15, ip, f)]);
 
   // Forêts vues de loin : taches de feuillage tramées à la place des arbres.
@@ -331,7 +338,7 @@ void main() {
       if (k < 2 && imod(ip.y * 5 + int(floor(float(ip.x) / 5.0)), 7) == 0) fi = 2;
       else if (fl > 2.0 && fi == 1 && bayer(ip) < 0.25) fi = 0;
       col = C(FLOOD[fi]);
-      if (fl - rim < 0.07) col = C(0x8c9b88); // écume au bord de l'eau
+      if (fl - rim < 0.07) col = C(0x9fb8bc); // écume au bord de l'eau
     }
   }
 
@@ -339,7 +346,7 @@ void main() {
   col *= uAmbient;
   if (uLights > 0.0 && road && !water && band(c, mask, rhw + 2.5)) {
     float L = rtype == 1 ? 5.0 : rtype == 2 ? 7.0 : 0.0;
-    float d = min(length(c - vec2(L, L)), length(c + vec2(L, L)));
+    float d = length(c - vec2(L, L));
     float glow = clamp(1.0 - d / 7.5, 0.0, 1.0);
     float lv = floor(glow * glow * 3.0 + bayer(ip)) / 3.0;
     col += vec3(1.0, 0.76, 0.4) * lv * 0.32 * uLights;

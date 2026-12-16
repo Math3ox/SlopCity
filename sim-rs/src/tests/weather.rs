@@ -60,13 +60,20 @@ fn forced_flood_covers_the_banks_then_recedes() {
     for _ in 0..12 {
         let (snap, _) = sim.step();
         deepest = deepest.max(snap.weather.flood);
-        lost += snap.building_changes.chunks(2).filter(|c| c[1] == 0).count();
+        lost += snap
+            .building_changes
+            .chunks(2)
+            .filter(|c| c[1] == 0)
+            .count();
         events.extend(snap.events.iter().map(|e| e.kind));
         if snap.weather.flood > 0 {
             // La berge est sous l'eau, l'eau ne va pas au-delà de la hauteur de crue.
             assert!(sim.weather.flooded(at(11, 5, 32)) || sim.weather.flooded(at(11, 6, 32)));
             assert!(!sim.weather.flooded(at(16, 5, 32)));
-            assert!(!sim.weather.flooded(at(10, 5, 32)), "la rivière elle-même n'est pas « inondée »");
+            assert!(
+                !sim.weather.flooded(at(10, 5, 32)),
+                "la rivière elle-même n'est pas « inondée »"
+            );
         }
     }
     assert_eq!(deepest, 3);
@@ -113,7 +120,10 @@ fn forced_storm_strikes_buildings() {
         fires += snap.events.iter().filter(|e| e.kind == "lightning").count();
     }
     assert!(kinds.contains(&"storm"));
-    assert!(fires > 0, "au moins un coup de foudre en deux jours de tempête");
+    assert!(
+        fires > 0,
+        "au moins un coup de foudre en deux jours de tempête"
+    );
 }
 
 #[test]
@@ -142,10 +152,9 @@ fn weather_survives_a_reload() {
     assert_eq!(back.weather.flood, sim.weather.flood);
     assert_eq!(back.weather.today, sim.weather.today);
     // Une ancienne sauvegarde (sans météo) garde les catastrophes activées.
-    let meta: crate::sim::SaveMeta = serde_json::from_str(
-        r#"{"version":2,"seed":1,"size":32,"day":0,"funds":0,"gameId":"x"}"#,
-    )
-    .unwrap();
+    let meta: crate::sim::SaveMeta =
+        serde_json::from_str(r#"{"version":2,"seed":1,"size":32,"day":0,"funds":0,"gameId":"x"}"#)
+            .unwrap();
     let old = Simulation::from_save(&meta, &[]);
     assert!(old.weather.save.disasters);
 }

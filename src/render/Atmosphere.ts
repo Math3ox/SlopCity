@@ -47,8 +47,8 @@ const GRASS_BY_MONTH: RGB[] = [
 
 /** Teinte des arbres au milieu de chaque mois : feuillage roux à l'automne, terne l'hiver. */
 const TREES_BY_MONTH: RGB[] = [
-  [0.78, 0.8, 0.86],
-  [0.8, 0.82, 0.86],
+  [0.86, 0.88, 0.9],
+  [0.88, 0.9, 0.9],
   [0.92, 0.98, 0.92],
   [1, 1, 1],
   [1, 1, 1],
@@ -57,8 +57,8 @@ const TREES_BY_MONTH: RGB[] = [
   [1, 0.96, 0.88],
   [1, 0.9, 0.74],
   [1, 0.72, 0.46],
-  [0.92, 0.66, 0.46],
-  [0.8, 0.8, 0.84],
+  [0.94, 0.72, 0.52],
+  [0.86, 0.86, 0.88],
 ];
 
 const q = (v: number) => Math.round(Math.max(0, Math.min(2, v)) * 256) / 256;
@@ -229,7 +229,11 @@ export class Atmosphere {
    * Avance le temps (dt en secondes, `running` faux en pause). `plain` : vue d'information
    * ouverte (trafic, réseaux…), affichée en plein jour pour rester lisible.
    */
-  update(dt: number, running: boolean, plain: boolean): { state: AtmosphereState; changed: boolean } {
+  update(
+    dt: number,
+    running: boolean,
+    plain: boolean,
+  ): { state: AtmosphereState; changed: boolean } {
     this.time += dt;
     if (running && this.mode === 'cycle') this.phase = (this.phase + dt / CYCLE_SECONDS) % 1;
     const w = this.weather;

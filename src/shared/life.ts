@@ -48,7 +48,13 @@ export type CityEventKind =
   | 'out' // les pompiers ont éteint un feu
   | 'crime' // un délit
   | 'arrest' // la police a arrêté l'auteur d'un délit
-  | 'full'; // une décharge est pleine
+  | 'full' // une décharge est pleine
+  | 'flood' // la rivière déborde
+  | 'dry' // fin de la crue
+  | 'flooded' // la crue a détruit des bâtiments
+  | 'storm' // tempête ou orage violent
+  | 'lightning' // la foudre a mis le feu
+  | 'heat'; // canicule
 
 export interface CityEvent {
   kind: CityEventKind;

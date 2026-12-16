@@ -854,7 +854,7 @@ export class BuildingRenderer {
    * visibles sont reteints au prochain cull ; allumer ou éteindre la ville les reconstruit.
    */
   setNight(tint: number, lights: number): void {
-    if ((lights > 0) !== (this.lightAlpha > 0)) {
+    if (lights > 0 !== this.lightAlpha > 0) {
       for (let i = 0; i < this.chunks.length; i++) this.dirty.add(i);
     }
     this.nightTint = tint;
