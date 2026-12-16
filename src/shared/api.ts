@@ -8,7 +8,7 @@ import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 import type { CityEvent, LifeLayers, LifeStats } from './life';
 import type { DistrictInfo, PolicyId } from './districts';
-import type { RegionContext, RegionReport, RegionStatus } from './region';
+import type { GrandStatus, RegionContext, RegionReport, RegionStatus } from './region';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -170,6 +170,12 @@ export interface SimApi {
   ): { info: DistrictInfo; landValue: Uint8Array };
   /** Peint un quartier (0 = retirer) sur le rectangle entre deux tuiles. Gratuit, annulable. */
   paintDistrict(from: Tile, to: Tile, id: number): ActionResult;
+  /** Lance un grand projet régional (genre 0 aéroport, 1 port, 2 université), coin haut en `at`. */
+  placeGrand(kind: number, at: Tile): ActionResult;
+  /** Contribution mensuelle de la ville à un grand projet. Renvoie le nouvel état. */
+  setGrandPledge(kind: number, amount: number): GrandStatus[];
+  /** Grands projets vus de la ville jouée. */
+  getGrand(): GrandStatus[];
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

@@ -30,6 +30,8 @@ export interface SaveData {
   summary?: { population: number };
   /** Ville d'une région : identifiant de la région, case et nom. Absent pour une partie isolée. */
   region?: { id: string; slot: number; name: string };
+  /** Contributions aux grands projets (total versé et contribution mensuelle, par genre). */
+  grand?: { paid: number[]; pledge: number[] };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */

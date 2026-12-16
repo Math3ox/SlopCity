@@ -121,6 +121,13 @@
       >
         <i class="ico" style="--i: 33"></i>
       </button>
+      <button
+        class="btn"
+        id="grand-toggle"
+        data-help="Grands projets de la région : aéroport, port, université (I)"
+      >
+        <i class="ico" style="--i: 37"></i>
+      </button>
       <button class="btn" data-tool="bulldoze" data-help="Bulldozer : démolir (B)">
         <i class="ico" style="--i: 4"></i>
       </button>
@@ -383,6 +390,19 @@
       </div>
     </div>
     <div id="district-labels" hidden></div>
+
+    <!-- Grands projets de la région : lancement, chantier, contributions. -->
+    <div id="grand-panel" class="panel" hidden>
+      <header>
+        <h2>Grands projets de la région</h2>
+        <button id="grand-close" class="flat" title="Fermer (I)">×</button>
+      </header>
+      <p class="grand-intro">
+        Une ville accueille le projet, toutes les villes de la région peuvent le financer chaque
+        mois. Une fois terminé, il profite à la ville hôte et, un peu moins, à ses voisines.
+      </p>
+      <div id="grand-list"></div>
+    </div>
 
     <div id="budget" class="panel" hidden>
       <header>

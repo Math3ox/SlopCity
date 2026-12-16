@@ -21,6 +21,13 @@ import {
   structureType,
 } from '../shared/utilities';
 import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
+import {
+  GRAND_SITE_COST,
+  grandFootprint,
+  grandKey,
+  grandKindOf,
+  grandPlacementProblem,
+} from '../shared/grand';
 
 export type ToolName =
   | 'select'
@@ -47,7 +54,8 @@ export type ToolName =
   | 'garden'
   | 'boules'
   | 'district'
-  | 'undistrict';
+  | 'undistrict'
+  | 'grand';
 
 /** Outils des quartiers : pinceau et gomme. */
 export const DISTRICT_TOOLS: readonly ToolName[] = ['district', 'undistrict'];
@@ -124,6 +132,10 @@ interface ToolUi {
   districtColor?(): number;
   /** Quartiers peints ou effacés : [index, numéro…]. */
   districtChanges?(changes: readonly number[]): void;
+  /** Clic avec l'outil de sélection sur un grand projet. */
+  inspectGrand?(kind: number): void;
+  /** Un bâtiment a été posé, démoli ou rendu (les grands projets ont pu changer). */
+  structuresChanged?(): void;
 }
 
 /**
@@ -138,6 +150,8 @@ export class ToolController {
   private mouseY = -1;
   private funds = 0;
   private busy = false;
+  /** Genre du grand projet posé par l'outil 'grand'. */
+  grandKind = 0;
   /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
   private autoView: 'power' | 'water' | undefined;
 
@@ -227,6 +241,19 @@ export class ToolController {
     this.ui.setFunds(funds);
   }
 
+  /** Prend l'outil de pose du grand projet de ce genre. */
+  placeGrand(kind: number): void {
+    this.grandKind = kind;
+    this.setTool('grand');
+  }
+
+  /** Emprise d'un bâtiment de l'outil courant posé avec son coin en `at`, ou null. */
+  private toolFootprint(at: Tile): Tile[] | null {
+    if (this.tool === 'grand') return grandFootprint(this.grandKind, at.x, at.y);
+    const structure = STRUCTURE_TOOLS[this.tool];
+    return structure !== undefined ? footprint(structure, at.x, at.y) : null;
+  }
+
   setTool(tool: ToolName): void {
     this.tool = tool;
     this.utilities.setShowPipes(tool === 'waterPipe' || tool === 'waterPump');
@@ -262,6 +289,12 @@ export class ToolController {
   private inspectHovered(): void {
     const t = this.hovered();
     const v = t ? (this.utilities.structures[tileIndex(t.x, t.y)] ?? 0) : 0;
+    const grand = grandKindOf(v);
+    if (grand >= 0) {
+      this.ui.inspect?.(undefined);
+      this.ui.inspectGrand?.(grand);
+      return;
+    }
     this.ui.inspect?.(t && isCivic(structureType(v)) ? t : undefined);
   }
 
@@ -308,14 +341,18 @@ export class ToolController {
 
   private plannedTiles(): Tile[] {
     if (!this.start || !this.current) return [];
-    const structure = STRUCTURE_TOOLS[this.tool];
-    if (structure !== undefined) return footprint(structure, this.start.x, this.start.y);
+    const placed = this.toolFootprint(this.start);
+    if (placed) return placed;
     return ROAD_TOOLS[this.tool] !== undefined || NET_TOOLS[this.tool] !== undefined
       ? planLine(this.start, this.current)
       : planRect(this.start, this.current);
   }
 
   private plannedCost(tiles: Tile[]): number {
+    if (this.tool === 'grand') {
+      const key = grandKey(this.grandKind);
+      return key ? GRAND_SITE_COST[key] : 0;
+    }
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined) return STRUCTURES[structure].cost;
     const net = NET_TOOLS[this.tool];
@@ -344,6 +381,12 @@ export class ToolController {
       if (this.zones.zones[i]) zoned++;
       if (this.utilities.nets[i]) nets++;
       const v = this.utilities.structures[i] ?? 0;
+      const grand = grandKindOf(v);
+      if (grand >= 0) {
+        const key = grandKey(grand);
+        buildings.set(`grand-${grand}`, key ? GRAND_SITE_COST[key] / 10 : 0);
+        continue;
+      }
       const type = structureType(v);
       if (type === Structure.None) continue;
       const o = structureOrigin(v, x, y);
@@ -371,6 +414,7 @@ export class ToolController {
     if (structure !== undefined && isCivic(structure)) return 0x8fb0ff;
     if (this.tool === 'district') return this.ui.districtColor?.() ?? 0xffffff;
     if (this.tool === 'undistrict') return 0xd0c8b8;
+    if (this.tool === 'grand') return 0xc89cff;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
@@ -380,9 +424,7 @@ export class ToolController {
     const tiles = this.start
       ? this.plannedTiles()
       : hovered
-        ? structure !== undefined
-          ? footprint(structure, hovered.x, hovered.y)
-          : [hovered]
+        ? (this.toolFootprint(hovered) ?? [hovered])
         : [];
     if (tiles.length === 0) {
       label.hidden = true;
@@ -396,6 +438,17 @@ export class ToolController {
         structure,
         anchor.x,
         anchor.y,
+        this.terrain,
+        this.roads.roads,
+        this.utilities.structures,
+      );
+      color = blocked ? 0xe5484d : this.toolColor();
+    }
+    if (this.tool === 'grand' && hovered && !this.start) {
+      const blocked = grandPlacementProblem(
+        this.grandKind,
+        hovered.x,
+        hovered.y,
         this.terrain,
         this.roads.roads,
         this.utilities.structures,
@@ -436,7 +489,10 @@ export class ToolController {
       if (zone !== undefined) result = await this.sim.zone(start, current, zone);
       else if (net !== undefined) result = await this.sim.layNet(net, start, current);
       else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
-      else if (ROAD_TOOLS[this.tool] !== undefined) {
+      else if (this.tool === 'grand') {
+        result = await this.sim.placeGrand(this.grandKind, start);
+        if (result.ok) this.setTool('select');
+      } else if (ROAD_TOOLS[this.tool] !== undefined) {
         result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);
       } else if (this.tool === 'district') {
         const id = (await this.ui.districtBrush?.()) ?? 0;
@@ -464,6 +520,7 @@ export class ToolController {
     this.utilities.applyChanges(result.netChanges, result.structureChanges);
     this.buildings.applyCivicChanges(result.structureChanges, result.moduleChanges);
     if (result.districtChanges.length) this.ui.districtChanges?.(result.districtChanges);
+    if (result.structureChanges.length) this.ui.structuresChanged?.();
     if (result.coverage && result.landValue) {
       this.utilities.setCoverage(result.coverage, result.landValue);
     }

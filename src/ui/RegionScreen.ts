@@ -15,6 +15,8 @@ import {
   sideToward,
   slotXY,
   spareOf,
+  GRAND_PROJECTS,
+  mergeProjects,
 } from '../shared/region';
 import { newGameId, toBase64 } from '../shared/save';
 import { MAP_SIZE } from '../shared/world';
@@ -335,6 +337,7 @@ export class RegionScreen {
       this.info.innerHTML = `
         <h3>${esc(region.name)}</h3>
         <p>${founded.length} ville${founded.length > 1 ? 's' : ''} fondée${founded.length > 1 ? 's' : ''} sur ${region.cities.length} · ${fmt(people)} habitants</p>
+        ${this.projectsText(region)}
         <p class="hint">Cliquez une case de la carte pour voir sa ville ou en fonder une.</p>`;
       return;
     }
@@ -371,7 +374,14 @@ export class RegionScreen {
           return `<span>${SIDE_NAMES[side]} : ${parts.length ? parts.join(', ') : '–'}</span>`;
         }).join('')}</p>`
       : '';
-    let body = `<h3>${esc(city.name)}${isPlayed ? ' <small>(ville en cours)</small>' : ''}</h3>${rows}${links}`;
+    const hosted = region.projects
+      .filter((p) => p.slot === slot)
+      .map(
+        (p) =>
+          `${GRAND_PROJECTS[p.type].name} (${p.progress >= 1 ? 'terminé' : `${Math.floor(p.progress * 100)} %`})`,
+      );
+    const grand = hosted.length ? `<p>Accueille : ${esc(hosted.join(', '))}</p>` : '';
+    let body = `<h3>${esc(city.name)}${isPlayed ? ' <small>(ville en cours)</small>' : ''}</h3>${rows}${links}${grand}`;
     if (isPlayed) body += this.playedDetails();
     else {
       body += `<button data-act="play">Jouer cette ville</button>`;
@@ -383,6 +393,18 @@ export class RegionScreen {
       }
     }
     this.info.innerHTML = body;
+  }
+
+  /** Grands projets de la région : où, et où en est le chantier. */
+  private projectsText(region: RegionData): string {
+    if (!region.projects.length)
+      return '<p class="hint">Aucun grand projet lancé. Une ville peut en lancer un depuis son panneau Grands projets (I).</p>';
+    const items = region.projects.map((p) => {
+      const host = region.cities[p.slot]?.name ?? '?';
+      const state = p.progress >= 1 ? 'terminé' : `chantier ${Math.floor(p.progress * 100)} %`;
+      return `<li>${esc(GRAND_PROJECTS[p.type].name)} à ${esc(host)} · ${state}</li>`;
+    });
+    return `<h4>Grands projets</h4><ul>${items.join('')}</ul>`;
   }
 
   /** Frontières, commerce et accords de la ville jouée (état vivant de la simulation). */
@@ -576,7 +598,9 @@ export class RegionScreen {
       city.summary = report.summary;
       city.links = report.links;
       city.thumb = toBase64(report.thumb);
+      const done = mergeProjects(played.region, played.slot, report);
       await writeRegion(played.region);
+      for (const type of done) this.host.toast(`${GRAND_PROJECTS[type].name} terminé !`);
       if (this.region?.id === played.region.id) {
         this.image = regionImage(played.region);
         this.buildings = regionBuildings(played.region);

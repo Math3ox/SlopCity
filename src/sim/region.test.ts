@@ -1,10 +1,11 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   type Deal,
-  PROJECT_TYPES,
   REGION_SIZE,
   type RegionData,
+  type RegionReport,
   createRegion,
+  mergeProjects,
   neighborSlot,
   regionContext,
   sideToward,
@@ -260,23 +261,45 @@ describe('sauvegarde d’une ville de région', () => {
   });
 });
 
-describe('grands projets (architecture)', () => {
-  afterEach(() => {
-    delete PROJECT_TYPES.test;
-  });
-
-  it('un grand projet agit sur la demande et le budget des villes proches', () => {
-    PROJECT_TYPES.test = {
-      name: 'Aéroport de test',
-      effects: (_p, distance) =>
-        distance <= 1 ? [{ label: 'Aéroport', demand: { c: 0.3 }, monthly: 100 }] : [],
-    };
+describe('grands projets', () => {
+  it('un aéroport terminé relève la demande des villes proches plus que des lointaines', () => {
     const r = region();
-    r.projects.push({ id: 'p', type: 'test', slot: 6, progress: 1, contributions: {} });
+    r.projects.push({
+      id: 'aeroport',
+      type: 'aeroport',
+      slot: 6,
+      progress: 1,
+      contributions: { 6: 80_000 },
+    });
     const near = citySim(r, 5);
     const far = citySim(r, 15);
-    expect(near.step().demand.c).toBeGreaterThan(far.step().demand.c);
-    expect(near.line('grands-projets')).toBe(100);
+    const none = citySim(region(), 5);
+    const c = (s: City) => s.step().demand.c;
+    expect(c(near)).toBeGreaterThan(c(far));
+    expect(c(far)).toBeGreaterThan(c(none));
+  });
+
+  it('le rapport de la ville hôte inscrit le projet et ses contributions dans la région', () => {
+    const r = region();
+    const sim = citySim(r, 5);
+    sim.engine.setFunds(100_000);
+    const placed = JSON.parse(sim.engine.placeGrand(2, 2, 2)) as { ok: boolean };
+    expect(placed.ok).toBe(true);
+    sim.engine.setGrandPledge(2, 1000);
+    for (let d = 0; d < 31; d++) sim.step();
+    const report = JSON.parse(sim.engine.regionReport()) as RegionReport;
+    mergeProjects(r, 5, report);
+    expect(r.projects).toEqual([
+      { id: 'universite', type: 'universite', slot: 5, progress: 0.02, contributions: { 5: 1000 } },
+    ]);
+    // Une voisine voit le chantier et ce qui a déjà été versé.
+    const ctx = regionContext(r, 6);
+    expect(ctx.projects[0]).toMatchObject({
+      type: 'universite',
+      hostName: r.cities[5]?.name,
+      distance: 1,
+      fundedOthers: 1000,
+    });
   });
 
   it('les bords de carte font la bonne longueur', () => {

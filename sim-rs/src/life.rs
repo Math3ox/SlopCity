@@ -570,6 +570,9 @@ impl CityLife {
             let t = structure_type(v);
             if t == st::COAL_PLANT {
                 emit(x, y, 12.0, 7);
+            } else if t == st::GRAND && v & 15 != crate::grand::UNIVERSITY {
+                // Bruit et fumées des avions, des navires et des camions.
+                emit(x, y, 3.0, 4);
             } else if t == st::LANDFILL {
                 let (ox, oy) = structure_origin(v, x, y);
                 let burns = sim.modules[oy as usize * size + ox as usize] & INCINERATOR != 0;

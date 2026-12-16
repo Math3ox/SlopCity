@@ -3,7 +3,7 @@ import type { ActionResult, BudgetInfo, SimApi, SimSnapshot } from '../shared/ap
 import { SPEED_TICKS_PER_SECOND } from '../shared/calendar';
 import type { DistrictInfo } from '../shared/districts';
 import type { LifeLayers } from '../shared/life';
-import type { RegionReport, RegionStatus } from '../shared/region';
+import type { GrandStatus, RegionReport, RegionStatus } from '../shared/region';
 import { newGameId } from '../shared/save';
 import type { CarPaths } from '../shared/traffic';
 import type { TileReport } from '../shared/population';
@@ -186,6 +186,16 @@ const api: SimApi = {
   },
   undo() {
     return action(sim().undo());
+  },
+  placeGrand(kind, at) {
+    return action(sim().placeGrand(kind, at.x, at.y));
+  },
+  setGrandPledge(kind, amount) {
+    sim().setGrandPledge(kind, amount);
+    return JSON.parse(sim().grandStatus()) as GrandStatus[];
+  },
+  getGrand() {
+    return JSON.parse(sim().grandStatus()) as GrandStatus[];
   },
   getDistrictMap: () => sendGrid('districts'),
   getDistricts: districtInfo,

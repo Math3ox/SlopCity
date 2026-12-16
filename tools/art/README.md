@@ -47,3 +47,13 @@ python3 tools/art/reseaux.py src/assets/reseaux.png
 ```sh
 python3 tools/art/chantier.py src/assets/chantier.png
 ```
+
+- `grands_projets.py` : planche des grands projets régionaux (grand aéroport 10 × 5, port de commerce 6 × 4
+  avec le quai tourné vers l'eau des quatre côtés, université 5 × 5), en chantier et terminés. Les tailles de
+  case et origines imprimées sont recopiées dans `GRAND_CELLS` (`src/render/BuildingRenderer.ts`).
+  `icones.py` contient aussi leurs icônes (avion, ancre, toque) et celle du barrage.
+
+```sh
+python3 tools/art/grands_projets.py src/assets/grands-projets.png
+cd tools/art && python3 icones.py ../../src/assets/icones.png
+```

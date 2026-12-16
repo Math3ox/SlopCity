@@ -41,6 +41,12 @@ const COLORS: Record<number, readonly Rgb[]> = {
   [THUMB.Civic]: [[214, 204, 180]],
   [THUMB.Plant]: [[138, 132, 128]],
   [THUMB.Park]: [[92, 160, 70]],
+  // Grands projets : aéroport (piste sombre), port (quais), université (pierre), par niveau.
+  [THUMB.Grand]: [
+    [84, 86, 92],
+    [168, 150, 110],
+    [222, 206, 170],
+  ],
 };
 
 function colorOf(v: number): Rgb {

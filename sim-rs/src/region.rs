@@ -129,6 +129,12 @@ pub struct RegionContext {
     pub deals: Vec<Deal>,
     #[serde(default)]
     pub effects: Vec<RegionEffect>,
+    /// Grands projets de la région (voir `grand`).
+    #[serde(default)]
+    pub projects: Vec<crate::grand::RegionProject>,
+    /// Habitants des autres villes de la région.
+    #[serde(rename = "regionPopulation", default)]
+    pub region_population: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -187,10 +193,22 @@ pub struct CitySummary {
     pub garbage_capacity: f64,
 }
 
+/// Grand projet accueilli ou financé par la ville, pour le fichier de région.
+#[derive(Serialize)]
+pub struct ProjectReport {
+    #[serde(rename = "type")]
+    pub key: &'static str,
+    /// Vrai si la ville l'accueille sur sa carte.
+    pub here: bool,
+    /// Total versé par la ville.
+    pub paid: f64,
+}
+
 #[derive(Serialize)]
 pub struct RegionReportMeta {
     pub summary: CitySummary,
     pub links: BySide<BorderLinks>,
+    pub projects: Vec<ProjectReport>,
 }
 
 /// Cases du bord d'un côté de la carte.
@@ -670,6 +688,15 @@ impl RegionLink {
                 garbage_capacity: self.garbage_capacity(sim, &sim.life.stock),
             },
             links: self.links,
+            projects: crate::grand::statuses(sim)
+                .into_iter()
+                .filter(|s| s.here || s.paid > 0.0)
+                .map(|s| ProjectReport {
+                    key: s.key,
+                    here: s.here,
+                    paid: s.paid,
+                })
+                .collect(),
         }
     }
 }
@@ -688,6 +715,7 @@ pub fn city_thumbnail(sim: &Simulation) -> Vec<u8> {
     const CIVIC: u8 = 9;
     const PLANT: u8 = 10;
     const PARK: u8 = 11;
+    const GRAND: u8 = 12;
     let n = sim.size * sim.size;
     let mut out = vec![0u8; n];
     for (i, o) in out.iter_mut().enumerate() {
@@ -698,7 +726,10 @@ pub fn city_thumbnail(sim: &Simulation) -> Vec<u8> {
         let z = sim.zones[i];
         if t != st::NONE {
             let spec = structure_spec(t);
-            if t == st::SQUARE || t == st::GARDEN || t == st::BOULES {
+            if t == st::GRAND {
+                k = GRAND;
+                level = sim.structures[i] & 3;
+            } else if t == st::SQUARE || t == st::GARDEN || t == st::BOULES {
                 k = PARK;
             } else if spec.is_some_and(|s| s.capacity > 0.0) {
                 k = PLANT;
