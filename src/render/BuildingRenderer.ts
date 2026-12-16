@@ -243,11 +243,16 @@ function hash(x: number, y: number): number {
  * Calque des bâtiments des zones : un sprite pixel art par tuile construite, posé sur le relief
  * au pixel entier près, trié de l'arrière vers l'avant. Seuls les blocs modifiés sont reconstruits.
  */
+/** Taille maximale de la réserve de sprites (au-delà, ils sont détruits). */
+const POOL_MAX = 4096;
+
 export class BuildingRenderer {
   readonly container = new Container();
   private readonly chunks: Container[] = [];
   /** Blocs à reconstruire dès qu'ils sont visibles (voir cull). */
   private readonly dirty = new Set<number>();
+  /** Sprites de bloc libérés, réutilisés par la prochaine reconstruction. */
+  private readonly pool: Sprite[] = [];
   private readonly perSide: number;
   /** Ruines (jours restants) par tuile. */
   readonly ruins: Uint8Array;
@@ -553,7 +558,7 @@ export class BuildingRenderer {
     const strips = this.civicStrips(tex, n);
     return cols.map((c) => {
       const strip = strips[c] as { texture: Texture; left: number };
-      const sprite = new Sprite(strip.texture);
+      const sprite = this.take(strip.texture, 0, 0);
       sprite.position.set(px + strip.left - CIVIC_OX, py - CIVIC_OY);
       return sprite;
     });
@@ -594,8 +599,7 @@ export class BuildingRenderer {
   private lifeSprite(tex: Texture, x: number, y: number): Sprite {
     const z = Math.max(0, this.heights.heightAt((x + 0.5) * TILE_M, (y + 0.5) * TILE_M));
     const p = tileToWorld(x, y, z);
-    const sprite = new Sprite(tex);
-    sprite.anchor.set(CIVIC_OX / CIVIC_W, CIVIC_OY / CIVIC_H);
+    const sprite = this.take(tex, CIVIC_OX / CIVIC_W, CIVIC_OY / CIVIC_H);
     sprite.position.set(Math.round(p.x), Math.round(p.y));
     return sprite;
   }
@@ -612,17 +616,32 @@ export class BuildingRenderer {
       [-14, 0],
       [16, 6],
     ].map(([dx = 0, dy = 0], k) => {
-      const sp = new Sprite(frames[k % frames.length]);
-      sp.anchor.set(0.5, 1);
+      const sp = this.take(frames[k % frames.length] ?? Texture.EMPTY, 0.5, 1);
       sp.position.set(Math.round(p.x + dx), Math.round(p.y + dy - roof));
       return sp;
     });
   }
 
+  /**
+   * Sprite pris dans la réserve (ou créé) : reconstruire un bloc ne recrée pas des
+   * centaines d'objets, ce qui évite les pauses du ramasse-miettes.
+   */
+  private take(texture: Texture, anchorX: number, anchorY: number): Sprite {
+    const sprite = this.pool.pop() ?? new Sprite();
+    sprite.texture = texture;
+    sprite.anchor.set(anchorX, anchorY);
+    return sprite;
+  }
+
   private rebuild(index: number): void {
     const chunk = this.chunks[index];
     if (!chunk) return;
-    for (const child of chunk.removeChildren()) child.destroy({ children: true });
+    // Les sprites simples retournent à la réserve ; le reste (chantiers) est détruit.
+    for (const child of chunk.removeChildren()) {
+      if (child.constructor === Sprite && this.pool.length < POOL_MAX)
+        this.pool.push(child as Sprite);
+      else child.destroy({ children: true });
+    }
     // Les flammes du bloc sont recréées plus bas.
     for (const i of [...this.flames.keys()]) if (this.chunkOf(i) === index) this.flames.delete(i);
     const life = this.civic?.life;
@@ -663,8 +682,7 @@ export class BuildingRenderer {
         // Le lot est posé à plat à l'altitude du centre de la tuile.
         const z = Math.max(0, this.heights.heightAt((x + 0.5) * TILE_M, (y + 0.5) * TILE_M));
         const p = tileToWorld(x, y, z);
-        const sprite = new Sprite(tex);
-        sprite.anchor.set(ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
+        const sprite = this.take(tex, ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
         sprite.position.set(Math.round(p.x), Math.round(p.y));
         chunk.addChild(sprite);
         if (life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
