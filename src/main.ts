@@ -27,6 +27,7 @@ import { loadConstructionTextures } from './render/construction';
 import type { CityEvent, LifeStats } from './shared/life';
 import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
+import { ServiceVehicles, loadVehicleTextures } from './render/ServiceVehicles';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
@@ -276,6 +277,21 @@ async function boot(): Promise<void> {
   const bridges = new BridgeRenderer(roads, terrain, heights, MAP_SIZE);
   ground.onRoadsChanged = () => bridges.rebuild();
   carLayer.deckAt = (x, y) => bridges.deckAt(x, y);
+  // Pompiers, police, ambulances et bennes, partis des bâtiments de service.
+  const vehicles = new ServiceVehicles(
+    await loadVehicleTextures(),
+    {
+      structures,
+      modules,
+      roads: ground.roadLayer.roads,
+      services: () => utilityLayer.services,
+      stock,
+      buildings: buildingLayer.buildings,
+    },
+    MAP_SIZE,
+    heights,
+  );
+  vehicles.deckAt = carLayer.deckAt;
   // Piétons décoratifs sur les trottoirs, sous les bâtiments.
   const pedestrians = new PedestrianRenderer(
     ground.roadLayer.roads,
@@ -295,11 +311,13 @@ async function boot(): Promise<void> {
   world.addChild(
     bridges.container,
     carLayer.container,
+    vehicles.container,
     treeLayer.container,
     utilityLayer.overlayContainer,
     districtLayer.container,
     pedestrians.container,
     buildingLayer.container,
+    vehicles.jets,
     utilityLayer.container,
     bubbles.container,
   );
@@ -598,7 +616,8 @@ async function boot(): Promise<void> {
       if (s.carPaths) carLayer.setPaths(s.carPaths, s.traffic.commuters);
       treeLayer.applyChanges(s.treeChanges);
       buildingLayer.applyRuinChanges(s.ruinChanges);
-      buildingLayer.setFires(s.fires);
+      vehicles.onTick(s.fires, s.events);
+      buildingLayer.setFires(vehicles.visibleFires(s.fires));
       if (s.life) {
         buildingLayer.setLife(s.life.ruins, s.life.garbage);
         utilityLayer.setLife(s.life);
@@ -631,6 +650,8 @@ async function boot(): Promise<void> {
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
+    vehicles.daysPerSecond = clock.daysPerSecond;
+    vehicles.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, lifeGrids.garbage);
     buildingLayer.animate(performance.now() / 1000);
     buildingLayer.updateSites(clock.running ? ticker.deltaMS / 1000 : 0);
     bubbles.update(ticker.deltaMS / 1000);
@@ -696,6 +717,7 @@ async function boot(): Promise<void> {
       ground,
       groundCache,
       cars: carLayer,
+      vehicles,
       bridges,
       trees: treeLayer,
       buildings: buildingLayer,
