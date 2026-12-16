@@ -1,5 +1,6 @@
 import type { Tile } from './roads';
 import { MAP_SIZE, Terrain, inBounds, tileIndex } from './world';
+import { servesBuildings } from './traffic';
 
 /** Réseaux posés sur une tuile, en bits (une ligne et un tuyau peuvent se croiser). */
 export const Net = { PowerLine: 1, WaterPipe: 2 } as const;
@@ -197,8 +198,9 @@ export interface ServiceResult {
 
 /**
  * Propage l'électricité et l'eau depuis les bâtiments producteurs.
- * Le courant passe par les lignes, les zones et les bâtiments ; l'eau par les tuyaux,
- * les zones et les bâtiments. Chaque tuile zonée consomme une unité. Quand la
+ * Le courant passe par les lignes, les zones, les bâtiments et les rues ; l'eau par
+ * les tuyaux, les zones, les bâtiments et les rues (câbles et conduites suivent les rues
+ * et avenues, pas les autoroutes). Chaque tuile zonée consomme une unité. Quand la
  * production ne suffit pas, les tuiles les plus éloignées restent sans service.
  */
 export function computeServices(
@@ -206,6 +208,7 @@ export function computeServices(
   zones: Uint8Array,
   structures: Uint8Array,
   size = MAP_SIZE,
+  roads?: Uint8Array,
 ): ServiceResult {
   const service = new Uint8Array(size * size);
   const one = (svc: number, lineBit: number): NetworkStats => {
@@ -225,7 +228,10 @@ export function computeServices(
     for (let i = 0; i < zones.length; i++) if (zones[i]) demand++;
 
     const conducts = (i: number) =>
-      ((nets[i] ?? 0) & lineBit) !== 0 || (zones[i] ?? 0) !== 0 || (structures[i] ?? 0) !== 0;
+      ((nets[i] ?? 0) & lineBit) !== 0 ||
+      (zones[i] ?? 0) !== 0 ||
+      (structures[i] ?? 0) !== 0 ||
+      (roads !== undefined && servesBuildings(roads[i] ?? 0));
     const seen = new Uint8Array(size * size);
     const queue: number[] = [];
     // Les sources : toutes les tuiles des bâtiments producteurs.

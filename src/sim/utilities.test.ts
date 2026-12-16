@@ -1,3 +1,4 @@
+import { RoadType } from '../shared/traffic';
 import { describe, expect, it } from 'vitest';
 import {
   Net,
@@ -85,6 +86,33 @@ describe('électricité', () => {
     sim.undo();
     expect(sim.structures[tileIndex(2, 2, N)]).not.toBe(0);
     expect(sim.power.capacity).toBe(STRUCTURES[Structure.CoalPlant].capacity);
+  });
+
+  it('le courant et l’eau suivent les rues, d’un côté à l’autre', () => {
+    const sim = flatSim();
+    sim.terrain[tileIndex(0, 15, N)] = Terrain.Water;
+    sim.placeStructure(Structure.CoalPlant, { x: 0, y: 0 });
+    sim.placeStructure(Structure.WaterPump, { x: 1, y: 14 });
+    // Une rue longe la centrale et la pompe, puis passe entre deux zones.
+    sim.buildRoad({ x: 3, y: 0 }, { x: 3, y: 15 });
+    sim.buildRoad({ x: 3, y: 8 }, { x: 15, y: 8 });
+    sim.zone({ x: 10, y: 6 }, { x: 12, y: 7 }, Zone.Residential);
+    sim.zone({ x: 10, y: 9 }, { x: 12, y: 10 }, Zone.Commercial);
+    for (const [x, y] of [
+      [11, 6],
+      [11, 10],
+    ] as const) {
+      expect(powered(sim, x, y)).toBe(true);
+      expect(watered(sim, x, y)).toBe(true);
+    }
+  });
+
+  it('une autoroute ne transporte pas le courant', () => {
+    const sim = flatSim();
+    sim.placeStructure(Structure.CoalPlant, { x: 0, y: 0 });
+    sim.buildRoad({ x: 3, y: 0 }, { x: 3, y: 8 }, RoadType.Highway);
+    sim.zone({ x: 4, y: 7 }, { x: 5, y: 8 }, Zone.Residential);
+    expect(powered(sim, 4, 8)).toBe(false);
   });
 
   it('refuse un bâtiment sur une route', () => {
