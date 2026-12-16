@@ -457,7 +457,12 @@ impl Simulation {
         {
             let w = self.traffic_world();
             let pop = &self.population;
-            traffic.tick(&w, &|| pop.commutes());
+            let me = &*self;
+            traffic.tick(&w, &|| {
+                let mut c = pop.commutes();
+                c.extend(me.region.incoming_commutes(me));
+                c
+            });
         }
         self.traffic = traffic;
         lap(&mut self.profile, 4);
@@ -638,7 +643,8 @@ impl Simulation {
             sim.population.load_bytes(h);
         }
         sim.update_stats();
-        let commutes = sim.population.commutes();
+        let mut commutes = sim.population.commutes();
+        commutes.extend(sim.region.incoming_commutes(&sim));
         let mut traffic = std::mem::replace(&mut sim.traffic, Traffic::new(0));
         traffic.compute_now(&sim.traffic_world(), &commutes);
         sim.traffic = traffic;

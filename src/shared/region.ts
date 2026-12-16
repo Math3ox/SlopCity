@@ -447,6 +447,8 @@ export interface RegionStatus {
   regional: { jobs: number; workers: number };
   /** Habitants qui travaillent chez les voisins, par côté. */
   commutersOut: Record<Side, number>;
+  /** Travailleurs des villes voisines qui viennent travailler ici (voitures comprises). */
+  commutersIn: number;
   deals: DealStatus[];
   /** Surplus actuel de la ville jouée, en cases. */
   spare: Record<Resource, number>;

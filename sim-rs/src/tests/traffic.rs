@@ -249,3 +249,34 @@ fn niveau_de_trafic_0_a_vide_128_a_capacite_255_au_double() {
     assert_eq!(traffic_level(400.0, 400.0), 128);
     assert_eq!(traffic_level(2000.0, 400.0), 255);
 }
+
+#[test]
+fn les_travailleurs_voisins_viennent_par_la_route_de_la_frontiere() {
+    let mut sim = flat_sim(32);
+    // Voisin au nord avec 400 chômeurs ; une rue descend de la frontière jusqu'à une zone d'industrie.
+    sim.set_region(Some(
+        serde_json::from_value(serde_json::json!({
+            "regionId": "r", "regionSeed": 1, "slot": 5, "cityName": "Beaumont",
+            "neighbors": { "n": { "slot": 1, "summary": { "unemployed": 400 }, "availableJobs": 0 } },
+        }))
+        .unwrap(),
+    ));
+    sim.funds = 1_000_000.0;
+    sim.build_road((10, 0), (10, 20), road::STREET);
+    sim.zone((11, 5), (13, 15), zone::INDUSTRIAL);
+    for y in 5..=15 {
+        for x in 11..=13 {
+            sim.buildings[at(x, y, 32)] = 2;
+        }
+    }
+    let c = sim.region.incoming_commutes(&sim);
+    let people: f64 = c.iter().map(|c| c.people).sum();
+    assert_eq!(people, 200.0);
+    assert!(c.iter().all(|c| c.home == at(10, 0, 32) as i64));
+    // Le trafic les compte et en fait des voitures.
+    let mut traffic = std::mem::replace(&mut sim.traffic, crate::traffic::Traffic::new(0));
+    traffic.compute_now(&sim.traffic_world(), &c);
+    assert_eq!(traffic.stats.commuters, 200.0);
+    assert!(!traffic.car_paths.tiles.is_empty());
+    assert_eq!(sim.region.status(&sim).commuters_in, 200.0);
+}
