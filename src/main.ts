@@ -3,6 +3,7 @@ import { Application, Container } from 'pixi.js';
 import { CameraControls } from './input/CameraControls';
 import { DISTRICT_TOOLS, ToolController, type ToolName } from './input/ToolController';
 import { Camera } from './render/Camera';
+import { GroundCache } from './render/GroundCache';
 import { GroundRenderer } from './render/GroundRenderer';
 import { Heightmap } from './render/heightmap';
 import { setGroundHeight, tileToWorld } from './render/iso';
@@ -273,8 +274,10 @@ async function boot(): Promise<void> {
   const districtLayer = new DistrictRenderer(districtMap, MAP_SIZE, byId('district-labels'));
   districtLayer.setDistricts(districtInfo.districts);
   let districtList: District[] = districtInfo.districts;
+  // Le sol est peint dans une image à la taille de l'écran, sous le monde (voir GroundCache).
+  const groundCache = new GroundCache(app.renderer, ground.container);
+  app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
-    ground.container,
     bridges.container,
     carLayer.container,
     treeLayer.container,
@@ -470,7 +473,12 @@ async function boot(): Promise<void> {
         if (paused) {
           speedBeforeRegion = clock.running;
           clock.setSpeed(0);
-        } else if (speedBeforeRegion) clock.setSpeed(1);
+          // L'écran de région cache toute la ville : inutile de la redessiner.
+          app.stop();
+        } else {
+          app.start();
+          if (speedBeforeRegion) clock.setSpeed(1);
+        }
       },
       saveCurrent: () => clock.save('auto'),
       onServices: (s) => utilityLayer.setServices(s),
@@ -530,6 +538,10 @@ async function boot(): Promise<void> {
   let frames = 0;
   let lastFpsUpdate = performance.now();
   let lastCam = '';
+  // Le DOM n'est touché que si le texte change : sinon le navigateur refait le HUD à chaque image.
+  const setTileText = (text: string) => {
+    if (tileEl.textContent !== text) tileEl.textContent = text;
+  };
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
@@ -544,17 +556,18 @@ async function boot(): Promise<void> {
     treeLayer.cull(view, visible);
     utilityLayer.cull(view, visible);
     districtLayer.cull(view, visible);
-    districtLayer.updateLabels((x, y) => camera.worldToScreen(x, y));
     buildingLayer.cull(view, visible);
     // Les piétons s'arrêtent quand le temps est en pause.
     const paused = document.body.classList.contains('paused');
     pedestrians.update(paused ? 0 : ticker.deltaMS / 1000, view, camera.level);
     treeLayer.setZoom(camera.level);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
-    if (cam !== lastCam) {
+    const camMoved = cam !== lastCam;
+    if (camMoved) {
       lastCam = cam;
       tools.refresh();
     }
+    districtLayer.updateLabels((x, y) => camera.worldToScreen(x, y), camMoved);
     const t = tools.hovered();
     if (t) {
       const i = tileIndex(t.x, t.y);
@@ -565,10 +578,14 @@ async function boot(): Promise<void> {
       const crime = lifeGrids.crime[i] ?? 0;
       const smog = lifeGrids.pollution[i] ?? 0;
       const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}`;
-      tileEl.textContent = `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`;
+      setTileText(
+        `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`,
+      );
     } else {
-      tileEl.textContent = '–';
+      setTileText('–');
     }
+    // En dernier : la caméra et l'aperçu des outils sont à jour pour cette image.
+    groundCache.update(world, ground.takeChanged());
     frames += 1;
     const now = performance.now();
     if (now - lastFpsUpdate >= 500) {
@@ -584,6 +601,7 @@ async function boot(): Promise<void> {
       app,
       camera,
       ground,
+      groundCache,
       cars: carLayer,
       bridges,
       trees: treeLayer,

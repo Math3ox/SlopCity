@@ -18,6 +18,8 @@ export class DistrictRenderer {
   private readonly perSide: number;
   private districts: District[] = [];
   private visible = false;
+  /** Étiquettes déplacées ou réaffichées depuis le dernier updateLabels. */
+  private labelsMoved = true;
   /** Étiquettes HTML, une par quartier, et leur point d'ancrage dans le monde. */
   private readonly labels = new Map<number, { el: HTMLElement; x: number; y: number }>();
   /** Quartier mis en avant (celui qu'on peint ou qu'on regarde). */
@@ -47,6 +49,7 @@ export class DistrictRenderer {
     this.visible = on;
     this.container.visible = on;
     this.labelLayer.hidden = !on;
+    this.labelsMoved = true;
     if (on) this.redrawAll();
   }
 
@@ -55,9 +58,11 @@ export class DistrictRenderer {
     const colorsChanged =
       list.length !== this.districts.length ||
       list.some((d, k) => this.districts[k]?.id !== d.id || this.districts[k]?.color !== d.color);
+    const namesChanged = list.some((d, k) => this.districts[k]?.name !== d.name);
     this.districts = list.map((d) => ({ ...d }));
     if (colorsChanged && this.visible) this.redrawAll();
-    this.placeLabels();
+    // Replacer les étiquettes parcourt deux fois la carte : seulement si la liste a changé.
+    if (colorsChanged || namesChanged) this.placeLabels();
   }
 
   setHighlight(id: number): void {
@@ -167,6 +172,7 @@ export class DistrictRenderer {
    * (un quartier en L a son centre hors de ses cases).
    */
   private placeLabels(): void {
+    this.labelsMoved = true;
     const sums = new Map<number, { x: number; y: number; n: number }>();
     for (let i = 0; i < this.map.length; i++) {
       const id = this.map[i] ?? 0;
@@ -216,9 +222,13 @@ export class DistrictRenderer {
     }
   }
 
-  /** Recale les étiquettes sur l'écran (à chaque image où la caméra a bougé). */
-  updateLabels(toScreen: (x: number, y: number) => { x: number; y: number }): void {
-    if (!this.visible) return;
+  /** Recale les étiquettes sur l'écran, si la caméra ou les étiquettes ont bougé. */
+  updateLabels(
+    toScreen: (x: number, y: number) => { x: number; y: number },
+    cameraMoved: boolean,
+  ): void {
+    if (!this.visible || (!cameraMoved && !this.labelsMoved)) return;
+    this.labelsMoved = false;
     for (const l of this.labels.values()) {
       const p = toScreen(l.x, l.y);
       l.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;

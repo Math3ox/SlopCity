@@ -83,7 +83,7 @@ export class BridgeRenderer {
       this.sprites.set(key, sprite);
       this.container.addChild(sprite);
     }
-    for (const old of previous.values()) old.destroy({ texture: true });
+    for (const old of previous.values()) old.destroy({ texture: true, textureSource: true });
   }
 
   private draw({ run, z0, z1 }: Placed): Sprite {

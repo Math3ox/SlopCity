@@ -243,9 +243,16 @@ function hash(x: number, y: number): number {
  * Calque des bâtiments des zones : un sprite pixel art par tuile construite, posé sur le relief
  * au pixel entier près, trié de l'arrière vers l'avant. Seuls les blocs modifiés sont reconstruits.
  */
+/** Taille maximale de la réserve de sprites (au-delà, ils sont détruits). */
+const POOL_MAX = 4096;
+
 export class BuildingRenderer {
   readonly container = new Container();
   private readonly chunks: Container[] = [];
+  /** Blocs à reconstruire dès qu'ils sont visibles (voir cull). */
+  private readonly dirty = new Set<number>();
+  /** Sprites de bloc libérés, réutilisés par la prochaine reconstruction. */
+  private readonly pool: Sprite[] = [];
   private readonly perSide: number;
   /** Ruines (jours restants) par tuile. */
   readonly ruins: Uint8Array;
@@ -283,7 +290,7 @@ export class BuildingRenderer {
     for (const i of order) {
       const c = this.chunks[i];
       if (c) this.container.addChild(c);
-      this.rebuild(i);
+      this.dirty.add(i);
     }
     this.container.addChild(this.cranes);
   }
@@ -296,37 +303,31 @@ export class BuildingRenderer {
 
   /** Ruines apparues ou déblayées : [index, jours…]. */
   applyRuinChanges(changes: readonly number[]): void {
-    const dirty = new Set<number>();
     for (let k = 0; k < changes.length; k += 2) {
       const i = changes[k] ?? 0;
       this.ruins[i] = changes[k + 1] ?? 0;
-      dirty.add(this.chunkOf(i));
+      this.dirty.add(this.chunkOf(i));
     }
-    for (const c of dirty) this.rebuild(c);
   }
 
   /** Nouvelles grilles de ruines et d'ordures (sacs visibles). */
   setLife(ruins: Uint8Array, garbage: Uint8Array): void {
-    const dirty = new Set<number>();
     for (let i = 0; i < ruins.length; i++) {
       const was = (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE;
       const now = (garbage[i] ?? 0) >= GARBAGE_VISIBLE;
       if (was !== now || (this.ruins[i] ?? 0) > 0 !== (ruins[i] ?? 0) > 0)
-        dirty.add(this.chunkOf(i));
+        this.dirty.add(this.chunkOf(i));
     }
     this.ruins.set(ruins);
     this.garbage = garbage;
-    for (const c of dirty) this.rebuild(c);
   }
 
   /** Tuiles en feu : seuls les blocs dont l'incendie change sont reconstruits. */
   setFires(tiles: readonly number[]): void {
     const next = new Set(tiles);
-    const dirty = new Set<number>();
-    for (const i of next) if (!this.fires.has(i)) dirty.add(this.chunkOf(i));
-    for (const i of this.fires) if (!next.has(i)) dirty.add(this.chunkOf(i));
+    for (const i of next) if (!this.fires.has(i)) this.dirty.add(this.chunkOf(i));
+    for (const i of this.fires) if (!next.has(i)) this.dirty.add(this.chunkOf(i));
     this.fires = next;
-    for (const c of dirty) this.rebuild(c);
   }
 
   /** Fait danser les flammes (temps en secondes). */
@@ -348,13 +349,12 @@ export class BuildingRenderer {
    * démolitions et ce que fait le joueur (bulldozer, annuler) restent immédiats.
    */
   applyChanges(changes: readonly number[], animate = false): void {
-    const dirty = new Set<number>();
     for (let k = 0; k < changes.length; k += 2) {
       const i = changes[k] ?? 0;
       const before = this.buildings[i] ?? 0;
       const after = changes[k + 1] ?? 0;
       this.buildings[i] = after;
-      dirty.add(this.chunkOf(i));
+      this.dirty.add(this.chunkOf(i));
       const running = this.sites.get(i);
       if (running) this.endSite(i, running);
       if (!animate || !after || !this.construction || this.sites.size >= MAX_SITES) continue;
@@ -370,7 +370,6 @@ export class BuildingRenderer {
       if (next) steps.push(next);
       if (steps.length) this.sites.set(i, { steps, t: 0, key: '' });
     }
-    for (const c of dirty) this.rebuild(c);
   }
 
   private stepFor(x: number, y: number, i: number, level: number, reverse: boolean): Step | null {
@@ -402,7 +401,6 @@ export class BuildingRenderer {
   /** Fait avancer les chantiers (dt en secondes, 0 en pause). */
   updateSites(dt: number): void {
     if (this.sites.size === 0) return;
-    const done = new Set<number>();
     for (const [i, site] of this.sites) {
       site.t += dt;
       let step = site.steps[0];
@@ -413,7 +411,7 @@ export class BuildingRenderer {
       }
       if (!step) {
         this.endSite(i, site);
-        done.add(this.chunkOf(i));
+        this.dirty.add(this.chunkOf(i));
         continue;
       }
       const p = Math.min(1, site.t / step.seconds);
@@ -424,7 +422,6 @@ export class BuildingRenderer {
         siteState(step.reverse ? 1 - p : p, step.height, step.wall, step.crane),
       );
     }
-    for (const c of done) this.rebuild(c);
   }
 
   private endSite(i: number, site: Site): void {
@@ -470,6 +467,9 @@ export class BuildingRenderer {
         indices: CLIP_INDICES,
       });
       mesh.autoUpdate = false;
+      // Mesh.destroy() ne libère pas la géométrie (tampons GPU) : on s'en charge.
+      const geometry = mesh.geometry;
+      mesh.once('destroyed', () => geometry.destroy());
       view.addChild(mesh);
     }
     if (front) for (const dy of levels) view.addChild(sprite(front, dy));
@@ -498,11 +498,10 @@ export class BuildingRenderer {
   applyCivicChanges(structures: readonly number[], modules: readonly number[]): void {
     const civic = this.civic;
     if (!civic) return;
-    const dirty = new Set<number>();
     const mark = (i: number) => {
       const x = i % this.size;
       const y = Math.floor(i / this.size);
-      dirty.add(Math.floor(y / CHUNK_SIZE) * this.perSide + Math.floor(x / CHUNK_SIZE));
+      this.dirty.add(Math.floor(y / CHUNK_SIZE) * this.perSide + Math.floor(x / CHUNK_SIZE));
     };
     for (let k = 0; k < structures.length; k += 2) {
       const i = structures[k] ?? 0;
@@ -519,7 +518,6 @@ export class BuildingRenderer {
         mark(i + d * this.size + n - 1);
       }
     }
-    for (const c of dirty) this.rebuild(c);
   }
 
   /**
@@ -560,7 +558,7 @@ export class BuildingRenderer {
     const strips = this.civicStrips(tex, n);
     return cols.map((c) => {
       const strip = strips[c] as { texture: Texture; left: number };
-      const sprite = new Sprite(strip.texture);
+      const sprite = this.take(strip.texture, 0, 0);
       sprite.position.set(px + strip.left - CIVIC_OX, py - CIVIC_OY);
       return sprite;
     });
@@ -601,8 +599,7 @@ export class BuildingRenderer {
   private lifeSprite(tex: Texture, x: number, y: number): Sprite {
     const z = Math.max(0, this.heights.heightAt((x + 0.5) * TILE_M, (y + 0.5) * TILE_M));
     const p = tileToWorld(x, y, z);
-    const sprite = new Sprite(tex);
-    sprite.anchor.set(CIVIC_OX / CIVIC_W, CIVIC_OY / CIVIC_H);
+    const sprite = this.take(tex, CIVIC_OX / CIVIC_W, CIVIC_OY / CIVIC_H);
     sprite.position.set(Math.round(p.x), Math.round(p.y));
     return sprite;
   }
@@ -619,17 +616,32 @@ export class BuildingRenderer {
       [-14, 0],
       [16, 6],
     ].map(([dx = 0, dy = 0], k) => {
-      const sp = new Sprite(frames[k % frames.length]);
-      sp.anchor.set(0.5, 1);
+      const sp = this.take(frames[k % frames.length] ?? Texture.EMPTY, 0.5, 1);
       sp.position.set(Math.round(p.x + dx), Math.round(p.y + dy - roof));
       return sp;
     });
   }
 
+  /**
+   * Sprite pris dans la réserve (ou créé) : reconstruire un bloc ne recrée pas des
+   * centaines d'objets, ce qui évite les pauses du ramasse-miettes.
+   */
+  private take(texture: Texture, anchorX: number, anchorY: number): Sprite {
+    const sprite = this.pool.pop() ?? new Sprite();
+    sprite.texture = texture;
+    sprite.anchor.set(anchorX, anchorY);
+    return sprite;
+  }
+
   private rebuild(index: number): void {
     const chunk = this.chunks[index];
     if (!chunk) return;
-    for (const child of chunk.removeChildren()) child.destroy({ children: true });
+    // Les sprites simples retournent à la réserve ; le reste (chantiers) est détruit.
+    for (const child of chunk.removeChildren()) {
+      if (child.constructor === Sprite && this.pool.length < POOL_MAX)
+        this.pool.push(child as Sprite);
+      else child.destroy({ children: true });
+    }
     // Les flammes du bloc sont recréées plus bas.
     for (const i of [...this.flames.keys()]) if (this.chunkOf(i) === index) this.flames.delete(i);
     const life = this.civic?.life;
@@ -670,8 +682,7 @@ export class BuildingRenderer {
         // Le lot est posé à plat à l'altitude du centre de la tuile.
         const z = Math.max(0, this.heights.heightAt((x + 0.5) * TILE_M, (y + 0.5) * TILE_M));
         const p = tileToWorld(x, y, z);
-        const sprite = new Sprite(tex);
-        sprite.anchor.set(ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
+        const sprite = this.take(tex, ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
         sprite.position.set(Math.round(p.x), Math.round(p.y));
         chunk.addChild(sprite);
         if (life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
@@ -686,7 +697,18 @@ export class BuildingRenderer {
     }
   }
 
+  /**
+   * Affiche les blocs visibles et reconstruit ceux qui ont changé depuis l'image
+   * précédente. Les blocs hors de l'écran attendent d'y revenir.
+   */
   cull(view: Rect, isVisible: (index: number, view: Rect) => boolean): void {
-    this.chunks.forEach((c, i) => (c.visible = isVisible(i, view)));
+    this.chunks.forEach((c, i) => {
+      const v = isVisible(i, view);
+      if (v && this.dirty.has(i)) {
+        this.dirty.delete(i);
+        this.rebuild(i);
+      }
+      c.visible = v;
+    });
   }
 }
