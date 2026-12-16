@@ -79,7 +79,7 @@ sim.population.addFactor({
 
 ## Les quartiers
 
-Outil **Quartiers** de la colonne (pinceau `G`, gomme `X`) et panneau **N** : on peint des quartiers sur la carte
+Outil **Quartiers** de la colonne (pinceau `G`, gomme `X`) et panneau **M** : on peint des quartiers sur la carte
 (gratuit, annulable avec Ctrl+Z), on les nomme, puis chaque quartier peut avoir :
 
 - ses propres taux d'impôts habitants / commerces / industrie (bouton « ville » pour revenir au taux de la ville).

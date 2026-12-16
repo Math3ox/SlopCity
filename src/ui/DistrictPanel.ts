@@ -54,7 +54,7 @@ export interface DistrictPanelHost {
 }
 
 /**
- * Panneau des quartiers (touche N) : liste, statistiques, impôts propres au quartier
+ * Panneau des quartiers (touche M, comme mairie) : liste, statistiques, impôts propres au quartier
  * et ordonnances municipales.
  */
 export class DistrictPanel {
@@ -92,7 +92,7 @@ export class DistrictPanel {
     this.buildPolicyRows();
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key.toLowerCase() === 'n') this.toggle();
+      if (e.key.toLowerCase() === 'm') this.toggle();
     });
   }
 
