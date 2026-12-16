@@ -10,6 +10,7 @@ import type { CityEvent, LifeLayers, LifeStats } from './life';
 import type { DistrictInfo, PolicyId } from './districts';
 import type { GrandStatus, RegionContext, RegionReport, RegionStatus } from './region';
 import type { LineQuote, TransitMode, TransitState } from './transit';
+import type { Advice, JournalEntry, ProgressStatus } from './progress';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -56,6 +57,12 @@ export interface SimSnapshot {
   coverage?: Uint8Array;
   /** Nouvelle valeur du terrain, quand elle vient de changer. */
   landValue?: Uint8Array;
+  /** Palier atteint (0 = hameau, 6 = métropole). */
+  tier: number;
+  /** Articles du journal parus pendant ce tick. */
+  journal: JournalEntry[];
+  /** Avis des conseillers, quand ils viennent de changer (chaque semaine au plus). */
+  advice?: Advice[];
 }
 
 /** Budget affiché dans le panneau des finances. */
@@ -189,6 +196,14 @@ export interface SimApi {
   renameLine(id: number, name: string): TransitState;
   /** Lignes, tracés et fréquentation. */
   getTransit(): TransitState;
+  /** Construit un monument débloqué par un palier (genre 0 hôtel de ville… 5 tour), coin en `at`. */
+  placeLandmark(kind: number, at: Tile): ActionResult;
+  /** Paliers, objectifs et monuments. */
+  getProgress(): ProgressStatus;
+  /** Journal de la ville, du plus ancien au plus récent article. */
+  getJournal(): JournalEntry[];
+  /** Avis actuels des conseillers. */
+  getAdvice(): Advice[];
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

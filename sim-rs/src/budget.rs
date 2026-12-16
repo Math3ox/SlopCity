@@ -101,6 +101,11 @@ impl Budget {
                     sim.transit.monthly_fares(),
                 ),
                 line(
+                    "tourisme",
+                    "Visiteurs des monuments",
+                    crate::progress::landmark_effects(sim).tourism,
+                ),
+                line(
                     "grands-projets",
                     "Grands projets de la région",
                     sim.region.effect_monthly() + crate::grand::active_effects(sim).monthly,
@@ -134,6 +139,11 @@ impl Budget {
                 structure_upkeep(sim, st::WATER_PUMP),
             ),
             line("parcs", "Parcs et jardins", parks),
+            line(
+                "monuments",
+                "Monuments",
+                crate::progress::landmark_effects(sim).upkeep,
+            ),
             line("achats-region", "Achats aux villes voisines", purchases),
             line(
                 "ordonnances",
