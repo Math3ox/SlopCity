@@ -14,6 +14,7 @@ use crate::life::{CityEvent, CityLife, LifeStats};
 use crate::mapgen::{generate_region_terrain, generate_terrain, generate_trees};
 use crate::population::Population;
 use crate::region::{RegionContext, RegionLink};
+use crate::traffic::Commute;
 use crate::traffic::{Traffic, TrafficStats, TrafficWorld};
 use crate::utilities::{can_lay_net, compute_services, footprint, placement_problem, NetworkStats};
 
@@ -91,6 +92,12 @@ pub struct Snapshot {
     pub events: Vec<CityEvent>,
     #[serde(rename = "ruinChanges")]
     pub ruin_changes: Vec<i32>,
+    /// Actifs qui vont au travail en transports en commun.
+    #[serde(rename = "transitRiders")]
+    pub transit_riders: f64,
+    /// Change quand les lignes ou leur fréquentation changent.
+    #[serde(rename = "transitVersion")]
+    pub transit_version: u32,
     /// Palier atteint (0 = hameau).
     pub tier: usize,
     /// Articles du journal parus pendant ce jour.
@@ -154,6 +161,9 @@ pub struct SaveMeta {
     /// Contributions aux grands projets (absent si la ville n'en a jamais fait).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grand: Option<crate::grand::GrandSave>,
+    /// Lignes de transports en commun (absent si la ville n'en a jamais tracé).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transit: Option<crate::transit::TransitSave>,
     /// Paliers atteints et journal (absent avant le premier palier ou le premier article).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<crate::progress::ProgressSave>,
@@ -194,6 +204,7 @@ pub struct Simulation {
     sent_life_version: u32,
     pub region: RegionLink,
     pub grand: crate::grand::GrandProjects,
+    pub transit: crate::transit::Transit,
     pub progress: crate::progress::Progress,
 }
 
@@ -304,6 +315,7 @@ impl Simulation {
             sent_life_version: 0,
             region: RegionLink::new(size),
             grand: Default::default(),
+            transit: crate::transit::Transit::new(),
             progress: Default::default(),
         };
         sim.coverage = compute_coverage(
@@ -385,8 +397,26 @@ impl Simulation {
         let mut life = std::mem::take(&mut self.life);
         life.structures_changed(self);
         self.life = life;
+        self.transit.roads_changed();
+        self.refresh_transit();
         self.update_coverage();
         self.traffic.roads_changed();
+    }
+
+    /// Tracés et temps de parcours des lignes de transports en commun.
+    pub fn refresh_transit(&mut self) {
+        self.transit
+            .refresh(&self.roads, &self.traffic.levels, self.size);
+    }
+
+    /// Trajets domicile-travail en voiture, une fois retirés ceux qui prennent les transports.
+    fn car_commutes(&mut self) -> Vec<Commute> {
+        let mut c = self.population.commutes();
+        c.extend(self.region.incoming_commutes(self));
+        self.refresh_transit();
+        let per_tile = self.traffic.mean_tile_seconds(&self.roads);
+        self.transit.assign(self.size, &mut c, per_tile);
+        c
     }
 
     fn update_coverage(&mut self) {
@@ -404,6 +434,7 @@ impl Simulation {
     fn update_land_value(&mut self) {
         let mut v = compute_land_value(&self.coverage, self.size);
         self.life.adjust_land_value(&mut v);
+        self.transit.adjust_land_value(self.size, &mut v);
         self.district_rules
             .adjust_land_value(&self.districts, &mut v);
         self.land_value = v;
@@ -466,16 +497,15 @@ impl Simulation {
         self.update_stats();
         lap(&mut self.profile, 3);
 
+        let commutes = if self.traffic.cycle_due() {
+            self.car_commutes()
+        } else {
+            Vec::new()
+        };
         let mut traffic = std::mem::replace(&mut self.traffic, Traffic::new(0));
         {
             let w = self.traffic_world();
-            let pop = &self.population;
-            let me = &*self;
-            traffic.tick(&w, &|| {
-                let mut c = pop.commutes();
-                c.extend(me.region.incoming_commutes(me));
-                c
-            });
+            traffic.tick(&w, &|| commutes.clone());
         }
         self.traffic = traffic;
         lap(&mut self.profile, 4);
@@ -539,6 +569,8 @@ impl Simulation {
             life_stats: self.life.stats,
             events: Vec::new(),
             ruin_changes: Vec::new(),
+            transit_riders: self.transit.riders,
+            transit_version: self.transit.version,
             tier: self.progress.tier,
             journal: Vec::new(),
             advice: None,
@@ -625,6 +657,7 @@ impl Simulation {
                 |c| serde_json::json!({ "id": c.region_id, "slot": c.slot, "name": c.city_name }),
             ),
             grand: self.grand.save(),
+            transit: self.transit.save(),
             progress: self.progress.save(),
         }
     }
@@ -635,6 +668,7 @@ impl Simulation {
         sim.tick_count = meta.day;
         sim.funds = meta.funds;
         sim.grand = crate::grand::GrandProjects::load(meta.grand.as_ref());
+        sim.transit = crate::transit::Transit::load(meta.transit.as_ref());
         sim.progress = crate::progress::Progress::load(meta.progress.as_ref());
         for (k, r) in meta.tax_rates.0.iter().enumerate() {
             if let Some(r) = r {
@@ -667,8 +701,7 @@ impl Simulation {
             sim.population.load_bytes(h);
         }
         sim.update_stats();
-        let mut commutes = sim.population.commutes();
-        commutes.extend(sim.region.incoming_commutes(&sim));
+        let commutes = sim.car_commutes();
         let mut traffic = std::mem::replace(&mut sim.traffic, Traffic::new(0));
         traffic.compute_now(&sim.traffic_world(), &commutes);
         sim.traffic = traffic;
@@ -1037,6 +1070,39 @@ impl Simulation {
     /// Contribution mensuelle de la ville à un grand projet (§ par mois).
     pub fn set_grand_pledge(&mut self, kind: u8, amount: f64) -> bool {
         self.grand.set_pledge(kind, amount)
+    }
+
+    // ---------------------------------------------------------------- transports en commun
+
+    /// Prix et tracé d'une ligne avant de la créer.
+    pub fn quote_line(&self, m: u8, stops: &[(i64, i64)]) -> crate::transit::LineQuote {
+        self.transit.quote(&self.roads, self.size, m, stops)
+    }
+
+    /// Trace une ligne de bus, de tram ou de métro (arrêts sur des rues ou des avenues).
+    pub fn create_line(&mut self, m: u8, stops: &[(i64, i64)], name: Option<&str>) -> ActionResult {
+        let q = self.quote_line(m, stops);
+        if !q.ok {
+            return self.refuse(q.reason.as_deref().unwrap_or("Ligne impossible"), 0.0);
+        }
+        if q.cost > self.funds {
+            return self.refuse("Pas assez d’argent", q.cost);
+        }
+        self.funds -= q.cost;
+        self.transit.add_line(self.size, m, stops, name);
+        self.refresh_transit();
+        self.update_land_value();
+        self.result(q.cost, Default::default())
+    }
+
+    /// Supprime une ligne (rien n'est remboursé).
+    pub fn delete_line(&mut self, id: u32) -> bool {
+        let ok = self.transit.delete_line(id);
+        if ok {
+            self.refresh_transit();
+            self.update_land_value();
+        }
+        ok
     }
 
     // ---------------------------------------------------------------- quartiers

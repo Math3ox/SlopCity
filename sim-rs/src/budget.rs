@@ -96,6 +96,11 @@ impl Budget {
             [
                 line("ventes-region", "Ventes aux villes voisines", sales),
                 line(
+                    "tickets-transports",
+                    "Tickets de bus, tram et métro",
+                    sim.transit.monthly_fares(),
+                ),
+                line(
                     "tourisme",
                     "Visiteurs des monuments",
                     crate::progress::landmark_effects(sim).tourism,
@@ -146,6 +151,11 @@ impl Budget {
                 sim.district_rules.policy_cost(sim),
             ),
         ];
+        expenses.push(line(
+            "transports",
+            "Transports en commun",
+            sim.transit.monthly_upkeep(),
+        ));
         let (pay, grand_upkeep) = crate::grand::monthly_costs(sim);
         expenses.push(line(
             "grands-projets-contributions",

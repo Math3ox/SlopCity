@@ -31,7 +31,7 @@ pub struct Factor {
     pub praise: &'static str,
 }
 
-pub const FACTORS: [Factor; 13] = [
+pub const FACTORS: [Factor; 14] = [
     Factor {
         label: "Pas de courant",
         weight: 2.0,
@@ -122,6 +122,13 @@ pub const FACTORS: [Factor; 13] = [
         per_home: true,
         complaint: "Pas un banc, pas un arbre : les enfants jouent sur le parking.",
         praise: "Le jardin public est juste en bas, on y passe nos dimanches.",
+    },
+    Factor {
+        label: "Loin des transports en commun",
+        weight: 0.6,
+        per_home: true,
+        complaint: "Sans voiture, on est coincés : pas un bus dans le quartier.",
+        praise: "L’arrêt est au coin de la rue, on se passe de la voiture.",
     },
 ];
 
@@ -869,7 +876,15 @@ impl Population {
                 }
             }
             11 => clamp01(1.0 - (sim.life.garbage[home] as f64 - 20.0) / 120.0),
-            _ => 0.55 + (0.45 * sim.life.parks[home] as f64) / 100.0,
+            12 => 0.55 + (0.45 * sim.life.parks[home] as f64) / 100.0,
+            // Seulement en bien : un arrêt à portée de marche.
+            _ => {
+                if sim.transit.serves(home) {
+                    1.0
+                } else {
+                    return None;
+                }
+            }
         })
     }
 

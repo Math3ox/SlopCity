@@ -71,7 +71,8 @@ button {
 #inspector,
 #district-panel,
 #grand-panel,
-#city-panel {
+#city-panel,
+#transit-panel {
   zoom: var(--hud-zoom);
 }
 
@@ -1395,4 +1396,101 @@ body.paused #date {
 #city-panel button:disabled {
   cursor: default;
   opacity: 0.55;
+}
+
+/* ---------------------------------------------------------------- transports en commun */
+.ico.tr {
+  background-image: url('../assets/icones-transports.png');
+  background-size: auto 32px;
+}
+#transit-panel {
+  position: fixed;
+  right: 8px;
+  top: 48px;
+  width: 460px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 6px 14px 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#transit-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px 6px;
+  padding: 0 4px 0 10px;
+  background: var(--red);
+  color: #faecd2;
+}
+#transit-panel h2 {
+  margin: 0;
+  font: inherit;
+}
+#transit-panel header .flat {
+  height: 28px;
+  color: inherit;
+}
+#transit-panel p {
+  margin: 4px 0;
+}
+#transit-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#transit-panel button.wide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px;
+  text-align: left;
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+}
+#transit-panel button.wide:hover {
+  background: var(--hover);
+}
+#transit-panel button.wide.active {
+  background: var(--press);
+}
+#transit-hint {
+  opacity: 0.8;
+}
+#transit-panel .bad {
+  color: var(--red);
+  opacity: 1;
+}
+#transit-panel .warn {
+  color: #b5651d;
+}
+#transit-totals {
+  color: var(--green);
+}
+.transit-line {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--px) solid var(--dark);
+}
+.transit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.transit-head .chip {
+  border: var(--px) solid var(--ink);
+}
+.transit-head input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  height: 28px;
+  padding: 0 6px;
+  color: var(--ink);
+  background: var(--light);
+  border: var(--px) solid var(--ink);
 }
