@@ -23,6 +23,8 @@ function money(n: number, sign = false): string {
 interface ClockUi {
   toast(message: string): void;
   setFunds(funds: number): void;
+  /** Bruitage d'un événement de la barre du temps. */
+  sfx?(name: 'coins' | 'loss' | 'save'): void;
 }
 
 /**
@@ -87,6 +89,7 @@ export class GameClock {
     }
     if (s.tick > 0 && isMonthStart(s.tick) && s.lastMonthNet !== null) {
       this.ui.toast(`Bilan de ${formatMonth(s.tick - 1)} : ${money(s.lastMonthNet, true)}`);
+      this.ui.sfx?.(s.lastMonthNet < 0 ? 'loss' : 'coins');
       if (!this.budgetEl.hidden) void this.refreshBudget();
     }
   }
@@ -172,7 +175,10 @@ export class GameClock {
     try {
       await writeSave(slot, await this.sim.exportSave());
       (byId('load') as HTMLButtonElement).disabled = false;
-      if (slot === 'manuelle') this.ui.toast('Partie enregistrée');
+      if (slot === 'manuelle') {
+        this.ui.toast('Partie enregistrée');
+        this.ui.sfx?.('save');
+      }
     } catch (err) {
       console.error(err);
       this.ui.toast('Impossible d’enregistrer la partie');

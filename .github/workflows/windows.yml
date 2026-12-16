@@ -1,0 +1,48 @@
+name: Exe Windows
+
+# Fabrique le jeu pour Windows avec Tauri : un installateur (setup) et un exe portable.
+# Les fichiers sont à télécharger dans l'onglet Actions (section « Artifacts ») ;
+# un tag v* (par exemple v0.1.0) les publie aussi dans une Release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx tauri build
+      - name: Rassembler les fichiers
+        shell: bash
+        run: |
+          mkdir -p sortie
+          cp src-tauri/target/release/slopcity.exe sortie/SlopCity-portable.exe
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe sortie/
+          ls -la sortie
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SlopCity-Windows
+          path: sortie/
+          retention-days: 30
+      - name: Publier la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" sortie/* --title "SlopCity $GITHUB_REF_NAME" --generate-notes

@@ -13,6 +13,17 @@ npm run dev
 
 Puis ouvrir l'adresse affichée (par défaut http://localhost:5173).
 
+## Version Windows (.exe)
+
+Le jeu est aussi emballé en application Windows avec [Tauri](https://tauri.app). Chaque PR et chaque fusion dans `main` fabriquent :
+
+- `SlopCity_x.y.z_x64-setup.exe` : l'installateur (installe WebView2 s'il manque) ;
+- `SlopCity-portable.exe` : l'exe seul, à lancer sans installer (WebView2 est déjà présent sur Windows 10 et 11 à jour).
+
+Les deux sont à télécharger dans l'onglet **Actions** du dépôt, workflow « Exe Windows », section **Artifacts**. Pousser un tag `v0.1.0` les publie en plus dans une Release.
+
+Pour fabriquer l'exe soi-même sous Windows : installer [Rust](https://rustup.rs), puis `npm run exe`.
+
 ## Commandes
 
 | Commande         | Rôle                                                         |
@@ -29,7 +40,9 @@ Puis ouvrir l'adresse affichée (par défaut http://localhost:5173).
 - `src/render/` : affichage. Le sol (relief, eau, routes, zones, aperçu des outils) est peint au pixel près par un shader (`groundShader.ts`), les arbres sont des sprites en pixel art.
 - `src/sim/` : la simulation, qui tourne dans un Web Worker séparé.
 - `src/shared/` : types communs à l'affichage et à la simulation (calendrier, budget, format de sauvegarde).
-- `src/ui/` : panneaux HTML (temps, finances, sauvegarde).
+- `src/ui/` : panneaux HTML (temps, finances, sauvegarde, réglages du son).
+- `src/audio/` : le son, entièrement synthétisé (aucun fichier audio). `compose.ts` écrit les morceaux, `sampler.ts` enregistre les instruments au lancement puis rejoue les notes, `sfx.ts` les bruitages, `ambience.ts` la rumeur de la ville. Planche d'écoute : `npm run dev` puis `/tools/son/`.
+- `src-tauri/` : l'emballage en application Windows (Tauri).
 
 ## Brancher un coût au budget
 

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>SlopCity : planche sonore</title>
+    <style>
+      body {
+        font: 16px sans-serif;
+        background: #d6c4a0;
+        color: #3c2a1c;
+        margin: 24px;
+      }
+      button {
+        margin: 4px;
+        padding: 6px 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Planche sonore</h1>
+    <p>
+      Écouter les bruitages et les morceaux du jeu sans lancer de partie (npm run dev, puis
+      /tools/son/).
+    </p>
+    <h2>Bruitages</h2>
+    <div id="sfx"></div>
+    <h2>Morceaux</h2>
+    <div id="music"></div>
+    <button id="stop">Arrêter</button>
+    <script type="module" src="./apercu.ts"></script>
+  </body>
+</html>
