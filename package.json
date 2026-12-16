@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "bench:trafic": "BENCH=1 vitest run src/sim/traffic.bench.test.ts --silent=false",
+    "bench:sim": "BENCH=1 vitest run src/sim/simulation.bench.test.ts --silent=false",
     "tauri": "tauri",
     "exe": "tauri build"
   },
