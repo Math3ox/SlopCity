@@ -61,8 +61,7 @@ export class DistrictRenderer {
     const namesChanged = list.some((d, k) => this.districts[k]?.name !== d.name);
     this.districts = list.map((d) => ({ ...d }));
     if (colorsChanged && this.visible) this.redrawAll();
-    // Le panneau renvoie la liste chaque seconde : on ne replace les étiquettes
-    // (deux parcours de toute la carte) que si elle a vraiment changé.
+    // Replacer les étiquettes parcourt deux fois la carte : seulement si la liste a changé.
     if (colorsChanged || namesChanged) this.placeLabels();
   }
 

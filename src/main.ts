@@ -3,6 +3,7 @@ import { Application, Container } from 'pixi.js';
 import { CameraControls } from './input/CameraControls';
 import { DISTRICT_TOOLS, ToolController, type ToolName } from './input/ToolController';
 import { Camera } from './render/Camera';
+import { GroundCache } from './render/GroundCache';
 import { GroundRenderer } from './render/GroundRenderer';
 import { Heightmap } from './render/heightmap';
 import { setGroundHeight, tileToWorld } from './render/iso';
@@ -273,8 +274,10 @@ async function boot(): Promise<void> {
   const districtLayer = new DistrictRenderer(districtMap, MAP_SIZE, byId('district-labels'));
   districtLayer.setDistricts(districtInfo.districts);
   let districtList: District[] = districtInfo.districts;
+  // Le sol est peint dans une image à la taille de l'écran, sous le monde (voir GroundCache).
+  const groundCache = new GroundCache(app.renderer, ground.container);
+  app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
-    ground.container,
     bridges.container,
     carLayer.container,
     treeLayer.container,
@@ -536,11 +539,8 @@ async function boot(): Promise<void> {
   let lastFpsUpdate = performance.now();
   let lastCam = '';
   // Le DOM n'est touché que si le texte change : sinon le navigateur refait le HUD à chaque image.
-  let tileText = '';
   const setTileText = (text: string) => {
-    if (text === tileText) return;
-    tileText = text;
-    tileEl.textContent = text;
+    if (tileEl.textContent !== text) tileEl.textContent = text;
   };
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
@@ -584,6 +584,8 @@ async function boot(): Promise<void> {
     } else {
       setTileText('–');
     }
+    // En dernier : la caméra et l'aperçu des outils sont à jour pour cette image.
+    groundCache.update(world, ground.takeChanged());
     frames += 1;
     const now = performance.now();
     if (now - lastFpsUpdate >= 500) {
@@ -599,6 +601,7 @@ async function boot(): Promise<void> {
       app,
       camera,
       ground,
+      groundCache,
       cars: carLayer,
       bridges,
       trees: treeLayer,

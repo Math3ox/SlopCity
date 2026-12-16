@@ -76,6 +76,9 @@ export class GroundRenderer {
   private readonly uniforms: GroundUniforms;
   private previewTiles: readonly Tile[] = [];
   private previewColor = -1;
+  private waterStep = -1;
+  /** Vrai si l'image du sol a changé depuis le dernier takeChanged() (hors caméra). */
+  private changed = true;
 
   readonly roadLayer: DataLayer & { roads: Uint8Array };
   readonly zoneLayer: DataLayer & { zones: Uint8Array };
@@ -165,7 +168,10 @@ export class GroundRenderer {
         }
       }
     }
-    if (changes.length) this.tileSource.update();
+    if (changes.length) {
+      this.tileSource.update();
+      this.changed = true;
+    }
   }
 
   /** Appelé après chaque modification des routes (les ponts se redessinent). */
@@ -193,7 +199,10 @@ export class GroundRenderer {
     for (const { x, y } of tiles) {
       if (inBounds(x, y, this.size)) this.previewData[tileIndex(x, y, this.size) * 4] = code;
     }
-    if (tiles.length || this.previewTiles.length) this.previewSource.update();
+    if (tiles.length || this.previewTiles.length) {
+      this.previewSource.update();
+      this.changed = true;
+    }
     this.previewTiles = tiles;
   }
 
@@ -201,6 +210,8 @@ export class GroundRenderer {
   setTrafficLevels(levels: Uint8Array): void {
     for (let i = 0; i < levels.length; i++) this.previewData[i * 4 + 1] = levels[i] ?? 0;
     this.previewSource.update();
+    // Les niveaux ne se voient que dans la vue trafic.
+    if (this.trafficView) this.changed = true;
   }
 
   get trafficView(): boolean {
@@ -209,10 +220,12 @@ export class GroundRenderer {
 
   set trafficView(v: boolean) {
     this.uniforms.uTraffic = v ? 1 : 0;
+    this.changed = true;
   }
 
   set gridVisible(v: boolean) {
     this.uniforms.uGrid = v ? 1 : 0;
+    this.changed = true;
   }
 
   /** Tuile sous le point du monde (px, py), en tenant compte du relief. */
@@ -223,8 +236,15 @@ export class GroundRenderer {
 
   /** Découpe la vue, choisit le niveau de détail et anime l'eau. */
   update(view: Rectangle, level: number, timeSeconds: number): void {
+    if (level !== this.uniforms.uLevel) this.changed = true;
     this.uniforms.uLevel = level;
     this.uniforms.uTime = timeSeconds;
+    // L'eau n'avance que par pas d'une demi-seconde (int(uTime * 2.0) dans le shader).
+    const waterStep = Math.floor(timeSeconds * 2);
+    if (waterStep !== this.waterStep) {
+      this.waterStep = waterStep;
+      this.changed = true;
+    }
     const coarse = level < COARSE_BELOW;
     for (const c of this.chunks) {
       c.container.visible = this.intersects(c.bounds, view);
@@ -237,6 +257,13 @@ export class GroundRenderer {
     return (
       b.x <= v.x + v.width && b.x + b.width >= v.x && b.y <= v.y + v.height && b.y + b.height >= v.y
     );
+  }
+
+  /** Indique si le sol doit être repeint (données, vue ou eau), et remet l'indicateur à zéro. */
+  takeChanged(): boolean {
+    const c = this.changed;
+    this.changed = false;
+    return c;
   }
 
   isChunkVisible(index: number, view: Rectangle): boolean {

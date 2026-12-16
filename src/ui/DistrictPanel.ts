@@ -69,7 +69,7 @@ export class DistrictPanel {
   private readonly newButton = byId('district-new') as HTMLButtonElement;
   private info: DistrictInfo | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
-  private renderedKey = '';
+  private infoKey = '';
   /** Quartier choisi (0 = aucun). */
   selected = 0;
 
@@ -131,6 +131,11 @@ export class DistrictPanel {
   }
 
   private apply(info: DistrictInfo): void {
+    // Rafraîchi chaque seconde : si rien n'a changé, on ne touche ni au DOM (la liste
+    // remplacée sous la souris pouvait faire perdre un clic) ni aux étiquettes de la carte.
+    const key = JSON.stringify(info);
+    if (key === this.infoKey) return;
+    this.infoKey = key;
     this.info = info;
     if (this.selected && !info.districts.some((d) => d.id === this.selected)) {
       this.selected = 0;
@@ -230,11 +235,6 @@ export class DistrictPanel {
   private render(): void {
     const info = this.info;
     if (!info) return;
-    // Rafraîchi chaque seconde : si rien n'a changé, on ne touche pas au DOM
-    // (sinon la liste est remplacée sous la souris et un clic peut se perdre).
-    const key = `${this.selected}|${JSON.stringify(info)}`;
-    if (key === this.renderedKey) return;
-    this.renderedKey = key;
     this.newButton.disabled = info.districts.length >= MAX_DISTRICTS;
     this.list.innerHTML = info.districts.length
       ? info.districts
