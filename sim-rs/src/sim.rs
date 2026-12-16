@@ -1,0 +1,1079 @@
+//! Cœur de la simulation : la carte, les actions du joueur, l'avancée d'un jour.
+
+use serde::{Deserialize, Serialize};
+
+use crate::budget::Budget;
+use crate::civic::{compute_coverage, compute_land_value};
+use crate::consts::*;
+use crate::districts::{DistrictRules, RawDistrict};
+use crate::growth::{
+    city_stats, compute_demand, growth_step, CityStats, Demand, GrowthInput, GrowthRules,
+};
+use crate::js::Rng;
+use crate::life::{CityEvent, CityLife, LifeStats};
+use crate::mapgen::{generate_region_terrain, generate_terrain, generate_trees};
+use crate::population::Population;
+use crate::region::{RegionContext, RegionLink};
+use crate::traffic::{Traffic, TrafficStats, TrafficWorld};
+use crate::utilities::{can_lay_net, compute_services, footprint, placement_problem, NetworkStats};
+
+pub const START_FUNDS: f64 = 20_000.0;
+const HISTORY_LIMIT: usize = 50;
+const BULLDOZE_NET_COST: f64 = 1.0;
+pub const SAVE_VERSION: u32 = 2;
+
+/// Calques modifiables par le joueur, dans l'ordre de `LAYERS` côté TypeScript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Roads = 0,
+    Trees,
+    Zones,
+    Nets,
+    Structures,
+    Buildings,
+    Modules,
+    Districts,
+}
+const LAYER_COUNT: usize = 8;
+const ALL_LAYERS: [Layer; LAYER_COUNT] = [
+    Layer::Roads,
+    Layer::Trees,
+    Layer::Zones,
+    Layer::Nets,
+    Layer::Structures,
+    Layer::Buildings,
+    Layer::Modules,
+    Layer::Districts,
+];
+
+/// Grilles écrites dans les sauvegardes (avec les foyers et la vie de la ville).
+pub const SAVED_LAYERS: [&str; 9] = [
+    "terrain",
+    "roads",
+    "trees",
+    "zones",
+    "nets",
+    "structures",
+    "buildings",
+    "modules",
+    "districts",
+];
+
+/// Modifications par calque, à plat : [index, valeur, index, valeur…].
+type Changes = [Vec<i32>; LAYER_COUNT];
+
+struct HistoryEntry {
+    previous: Changes,
+    cost: f64,
+}
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    pub tick: i64,
+    pub funds: f64,
+    #[serde(rename = "lastMonthNet")]
+    pub last_month_net: Option<f64>,
+    pub power: NetworkStats,
+    pub water: NetworkStats,
+    pub population: f64,
+    pub jobs: f64,
+    pub demand: Demand,
+    pub traffic: TrafficStats,
+    pub happiness: Option<f64>,
+    pub unemployed: f64,
+    #[serde(rename = "buildingChanges")]
+    pub building_changes: Vec<i32>,
+    #[serde(rename = "treeChanges")]
+    pub tree_changes: Vec<i32>,
+    pub fires: Vec<usize>,
+    #[serde(rename = "lifeStats")]
+    pub life_stats: LifeStats,
+    pub events: Vec<CityEvent>,
+    #[serde(rename = "ruinChanges")]
+    pub ruin_changes: Vec<i32>,
+}
+
+/// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
+#[derive(Default, Clone, Copy)]
+pub struct StepExtras {
+    pub coverage: bool,
+    pub life: bool,
+    pub traffic: bool,
+}
+
+#[derive(Serialize)]
+pub struct ActionResult {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub cost: f64,
+    pub funds: f64,
+    #[serde(rename = "roadChanges")]
+    pub road_changes: Vec<i32>,
+    #[serde(rename = "treeChanges")]
+    pub tree_changes: Vec<i32>,
+    #[serde(rename = "zoneChanges")]
+    pub zone_changes: Vec<i32>,
+    #[serde(rename = "netChanges")]
+    pub net_changes: Vec<i32>,
+    #[serde(rename = "structureChanges")]
+    pub structure_changes: Vec<i32>,
+    #[serde(rename = "buildingChanges")]
+    pub building_changes: Vec<i32>,
+    #[serde(rename = "moduleChanges")]
+    pub module_changes: Vec<i32>,
+    #[serde(rename = "districtChanges")]
+    pub district_changes: Vec<i32>,
+}
+
+/// Métadonnées d'une sauvegarde (les grilles passent à part).
+#[derive(Serialize, Deserialize)]
+pub struct SaveMeta {
+    pub version: u32,
+    pub seed: f64,
+    pub size: usize,
+    pub day: i64,
+    pub funds: f64,
+    #[serde(rename = "taxRates", default)]
+    pub tax_rates: crate::districts::ZoneRates,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub districts: Option<serde_json::Value>,
+    #[serde(rename = "gameId")]
+    pub game_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<serde_json::Value>,
+}
+
+pub struct Simulation {
+    /// Temps passé par partie du jour (ms cumulées) : croissance, vie, population, stats, trafic.
+    pub profile: [f64; 5],
+    pub tick_count: i64,
+    pub seed: f64,
+    pub size: usize,
+    pub terrain: Vec<u8>,
+    pub roads: Vec<u8>,
+    pub trees: Vec<u8>,
+    pub zones: Vec<u8>,
+    pub nets: Vec<u8>,
+    pub structures: Vec<u8>,
+    pub services: Vec<u8>,
+    pub buildings: Vec<u8>,
+    pub modules: Vec<u8>,
+    pub districts: Vec<u8>,
+    pub district_rules: DistrictRules,
+    pub coverage: Vec<u8>,
+    pub land_value: Vec<u8>,
+    pub stats: CityStats,
+    pub demand: Demand,
+    rng: Rng,
+    pub power: NetworkStats,
+    pub water: NetworkStats,
+    pub funds: f64,
+    pub game_id: String,
+    pub budget: Budget,
+    pub population: Population,
+    history: Vec<HistoryEntry>,
+    pub traffic: Traffic,
+    sent_traffic_version: u32,
+    pub life: CityLife,
+    sent_life_version: u32,
+    pub region: RegionLink,
+}
+
+/// Règles des quartiers et blocages lus pendant la croissance.
+struct Rules<'a> {
+    sim: &'a Simulation,
+}
+
+impl GrowthRules for Rules<'_> {
+    fn blocked(&self, i: usize) -> bool {
+        self.sim.life.blocks(i)
+    }
+    fn demand_bias(&self, i: usize, z: u8) -> f64 {
+        self.sim.district_rules.demand_bias(self.sim, i, z)
+    }
+    fn max_level(&self, i: usize) -> u8 {
+        self.sim.district_rules.at(&self.sim.districts, i).max_level
+    }
+    fn dense_value(&self, i: usize) -> f64 {
+        self.sim
+            .district_rules
+            .at(&self.sim.districts, i)
+            .dense_value
+    }
+}
+
+fn plan_line(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
+    let mut path = Vec::new();
+    let dx = (b.0 - a.0).signum();
+    let dy = (b.1 - a.1).signum();
+    let x_first = (b.0 - a.0).abs() >= (b.1 - a.1).abs();
+    let (mut x, mut y) = a;
+    path.push((x, y));
+    if x_first {
+        while x != b.0 {
+            x += dx;
+            path.push((x, y));
+        }
+        while y != b.1 {
+            y += dy;
+            path.push((x, y));
+        }
+    } else {
+        while y != b.1 {
+            y += dy;
+            path.push((x, y));
+        }
+        while x != b.0 {
+            x += dx;
+            path.push((x, y));
+        }
+    }
+    path
+}
+
+fn plan_rect(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
+    let mut out = Vec::new();
+    for y in a.1.min(b.1)..=a.1.max(b.1) {
+        for x in a.0.min(b.0)..=a.0.max(b.0) {
+            out.push((x, y));
+        }
+    }
+    out
+}
+
+struct Edits {
+    previous: Changes,
+    changes: Changes,
+}
+
+impl Simulation {
+    /// `terrain` : terrain imposé (ville de région), sinon tiré de la graine.
+    pub fn new(seed: f64, size: usize, terrain_grid: Option<Vec<u8>>, game_id: String) -> Self {
+        let n = size * size;
+        let terrain_grid = terrain_grid.unwrap_or_else(|| generate_terrain(seed, size));
+        let trees = generate_trees(seed, &terrain_grid, size);
+        let mut sim = Simulation {
+            profile: [0.0; 5],
+            tick_count: 0,
+            seed,
+            size,
+            terrain: terrain_grid,
+            roads: vec![0; n],
+            trees,
+            zones: vec![0; n],
+            nets: vec![0; n],
+            structures: vec![0; n],
+            services: vec![0; n],
+            buildings: vec![0; n],
+            modules: vec![0; n],
+            districts: vec![0; n],
+            district_rules: DistrictRules::default(),
+            coverage: Vec::new(),
+            land_value: Vec::new(),
+            stats: CityStats::default(),
+            demand: compute_demand(&CityStats::default(), &Default::default()),
+            rng: Rng::new(seed * 7919.0 + 17.0),
+            power: NetworkStats::default(),
+            water: NetworkStats::default(),
+            funds: START_FUNDS,
+            game_id,
+            budget: Budget::default(),
+            population: Population::new(size, seed),
+            history: Vec::new(),
+            traffic: Traffic::new(size),
+            sent_traffic_version: 0,
+            life: CityLife::new(size, seed),
+            sent_life_version: 0,
+            region: RegionLink::new(size),
+        };
+        sim.coverage = compute_coverage(
+            &sim.structures,
+            &sim.modules,
+            &sim.services,
+            &sim.roads,
+            size,
+            None,
+        );
+        sim.land_value = compute_land_value(&sim.coverage, size);
+        sim
+    }
+
+    /// Nouvelle ville dans une case de région : le terrain se raccorde à celui des voisines.
+    pub fn for_region(ctx: RegionContext, seed: f64, size: usize, game_id: String) -> Self {
+        let slot = ctx.slot as i64;
+        let t = generate_region_terrain(ctx.region_seed, slot % 4, slot / 4, size);
+        let mut sim = Simulation::new(seed, size, Some(t), game_id);
+        sim.set_region(Some(ctx));
+        sim
+    }
+
+    pub fn traffic_world(&self) -> TrafficWorld<'_> {
+        TrafficWorld {
+            size: self.size,
+            roads: &self.roads,
+            zones: &self.zones,
+            buildings: &self.buildings,
+            gates: &self.region.gate_jobs,
+        }
+    }
+
+    pub fn set_region(&mut self, ctx: Option<RegionContext>) {
+        self.region.ctx = ctx;
+        self.update_services();
+        self.population.mark_roads_dirty();
+        self.update_stats();
+    }
+
+    fn update_stats(&mut self) {
+        let built = city_stats(&self.zones, &self.buildings);
+        self.demand = compute_demand(
+            &built,
+            &self.region.regional_demand(&self.population.employees),
+        );
+        let fx = self.region.effect_demand();
+        self.demand.r = (self.demand.r + fx.0).clamp(-1.0, 1.0);
+        self.demand.c = (self.demand.c + fx.1).clamp(-1.0, 1.0);
+        self.demand.i = (self.demand.i + fx.2).clamp(-1.0, 1.0);
+        if let Some(mood) = self.population.average_happiness {
+            if self.demand.r > 0.0 {
+                self.demand.r *= (mood / 60.0).max(0.2).min(1.0);
+            }
+        }
+        self.stats = CityStats {
+            population: self.population.people,
+            ..built
+        };
+    }
+
+    /// Recalcule l'électricité et l'eau de toute la carte.
+    fn update_services(&mut self) {
+        self.region.scan_borders(&self.roads, &self.nets);
+        let extra = self.region.extra_supply(&self.roads, &self.nets);
+        let r = compute_services(
+            &self.nets,
+            &self.zones,
+            &self.structures,
+            self.size,
+            &self.roads,
+            extra.as_ref(),
+        );
+        self.services = r.service;
+        self.power = r.power;
+        self.water = r.water;
+        let mut life = std::mem::take(&mut self.life);
+        life.structures_changed(self);
+        self.life = life;
+        self.update_coverage();
+        self.traffic.roads_changed();
+    }
+
+    fn update_coverage(&mut self) {
+        self.coverage = compute_coverage(
+            &self.structures,
+            &self.modules,
+            &self.services,
+            &self.roads,
+            self.size,
+            Some(&self.life.stock),
+        );
+        self.update_land_value();
+    }
+
+    fn update_land_value(&mut self) {
+        let mut v = compute_land_value(&self.coverage, self.size);
+        self.life.adjust_land_value(&mut v);
+        self.district_rules
+            .adjust_land_value(&self.districts, &mut v);
+        self.land_value = v;
+    }
+
+    /// Avance la simulation d'un jour.
+    pub fn step(&mut self) -> (Snapshot, StepExtras) {
+        let mut t = crate::clock::now_ms();
+        let mut lap = |profile: &mut [f64; 5], k: usize| {
+            let now = crate::clock::now_ms();
+            profile[k] += now - t;
+            t = now;
+        };
+        self.tick_count += 1;
+        let samples = (self.size * self.size).div_ceil(16);
+        let mut buildings = std::mem::take(&mut self.buildings);
+        let mut trees = std::mem::take(&mut self.trees);
+        let growth = {
+            let input = GrowthInput {
+                size: self.size,
+                zones: &self.zones,
+                roads: &self.roads,
+                services: &self.services,
+                land_value: &self.land_value,
+            };
+            let mut rng = std::mem::replace(&mut self.rng, Rng::from_u32(0));
+            let rules = Rules { sim: self };
+            let demand = self.demand;
+            let g = growth_step(
+                &input,
+                &mut buildings,
+                &mut trees,
+                &rules,
+                &demand,
+                &mut rng,
+                samples,
+            );
+            self.rng = rng;
+            g
+        };
+        self.buildings = buildings;
+        self.trees = trees;
+        lap(&mut self.profile, 0);
+
+        let day = self.tick_count;
+        let mut life = std::mem::take(&mut self.life);
+        let life_out = life.step(self, day);
+        self.life = life;
+        if life_out.coverage_changed {
+            self.update_coverage();
+        } else if life_out.layers_changed {
+            self.update_land_value();
+        }
+        lap(&mut self.profile, 1);
+
+        let mut pop = std::mem::take(&mut self.population);
+        pop.step(self, day);
+        self.population = pop;
+        lap(&mut self.profile, 2);
+        self.update_stats();
+        lap(&mut self.profile, 3);
+
+        let mut traffic = std::mem::replace(&mut self.traffic, Traffic::new(0));
+        {
+            let w = self.traffic_world();
+            let pop = &self.population;
+            traffic.tick(&w, &|| pop.commutes());
+        }
+        self.traffic = traffic;
+        lap(&mut self.profile, 4);
+
+        if is_month_start(self.tick_count) {
+            self.close_month();
+        }
+        let mut snap = self.snapshot();
+        snap.building_changes = growth.building_changes;
+        snap.building_changes.extend(life_out.building_changes);
+        snap.tree_changes = growth.tree_changes;
+        snap.events = self.life.events.clone();
+        snap.ruin_changes = life_out.ruin_changes;
+        let mut extras = StepExtras {
+            coverage: life_out.coverage_changed || life_out.layers_changed,
+            ..Default::default()
+        };
+        if self.life.version != self.sent_life_version {
+            self.sent_life_version = self.life.version;
+            extras.life = true;
+        }
+        if self.traffic.version != self.sent_traffic_version {
+            self.sent_traffic_version = self.traffic.version;
+            extras.traffic = true;
+        }
+        (snap, extras)
+    }
+
+    fn close_month(&mut self) {
+        let report = self.budget.report(self);
+        self.funds += report.net;
+        self.budget.last_report = Some(report);
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            tick: self.tick_count,
+            funds: self.funds,
+            last_month_net: self.budget.last_report.as_ref().map(|r| r.net),
+            power: self.power,
+            water: self.water,
+            population: self.stats.population,
+            jobs: self.stats.commercial_jobs + self.stats.industrial_jobs,
+            demand: self.demand,
+            traffic: self.traffic.stats,
+            happiness: self.population.average_happiness,
+            unemployed: self.population.unemployed,
+            building_changes: Vec::new(),
+            tree_changes: Vec::new(),
+            fires: self.life.burning(),
+            life_stats: self.life.stats,
+            events: Vec::new(),
+            ruin_changes: Vec::new(),
+        }
+    }
+
+    pub fn inspect_tile(&mut self, x: i64, y: i64) -> Option<crate::population::TileReport> {
+        let mut pop = std::mem::take(&mut self.population);
+        let r = pop.inspect(self, x, y, self.tick_count);
+        self.population = pop;
+        r
+    }
+
+    // ---------------------------------------------------------------- sauvegarde
+
+    pub fn layer(&self, name: &str) -> Option<&Vec<u8>> {
+        Some(match name {
+            "terrain" => &self.terrain,
+            "roads" => &self.roads,
+            "trees" => &self.trees,
+            "zones" => &self.zones,
+            "nets" => &self.nets,
+            "structures" => &self.structures,
+            "buildings" => &self.buildings,
+            "modules" => &self.modules,
+            "districts" => &self.districts,
+            "fire" => &self.life.fire,
+            "ruins" => &self.life.ruins,
+            "garbage" => &self.life.garbage,
+            "stock" => &self.life.stock,
+            _ => return None,
+        })
+    }
+
+    /// Remplace une grille de la carte (tests, débogage) puis recalcule ce qui en dépend.
+    pub fn set_layer(&mut self, name: &str, data: &[u8]) -> bool {
+        let ok = match self.layer_mut(name) {
+            Some(g) if g.len() == data.len() => {
+                g.copy_from_slice(data);
+                true
+            }
+            _ => false,
+        };
+        if ok {
+            self.update_services();
+            self.population.mark_roads_dirty();
+        }
+        ok
+    }
+
+    fn layer_mut(&mut self, name: &str) -> Option<&mut Vec<u8>> {
+        Some(match name {
+            "terrain" => &mut self.terrain,
+            "roads" => &mut self.roads,
+            "trees" => &mut self.trees,
+            "zones" => &mut self.zones,
+            "nets" => &mut self.nets,
+            "structures" => &mut self.structures,
+            "buildings" => &mut self.buildings,
+            "modules" => &mut self.modules,
+            "districts" => &mut self.districts,
+            _ => return None,
+        })
+    }
+
+    /// Métadonnées de la sauvegarde (sans les grilles ni la date d'enregistrement).
+    pub fn save_meta(&self) -> SaveMeta {
+        let rates = crate::districts::ZoneRates([
+            Some(self.budget.tax_rates[0]),
+            Some(self.budget.tax_rates[1]),
+            Some(self.budget.tax_rates[2]),
+        ]);
+        SaveMeta {
+            version: SAVE_VERSION,
+            seed: self.seed,
+            size: self.size,
+            day: self.tick_count,
+            funds: self.funds,
+            tax_rates: rates,
+            districts: Some(serde_json::to_value(&self.district_rules.list).unwrap_or_default()),
+            game_id: self.game_id.clone(),
+            summary: Some(serde_json::json!({ "population": self.stats.population })),
+            region: self.region.ctx.as_ref().map(
+                |c| serde_json::json!({ "id": c.region_id, "slot": c.slot, "name": c.city_name }),
+            ),
+        }
+    }
+
+    /// Recrée une partie depuis une sauvegarde. `layers` : grilles par nom.
+    pub fn from_save(meta: &SaveMeta, layers: &[(String, Vec<u8>)]) -> Self {
+        let mut sim = Simulation::new(meta.seed, meta.size, None, meta.game_id.clone());
+        sim.tick_count = meta.day;
+        sim.funds = meta.funds;
+        for (k, r) in meta.tax_rates.0.iter().enumerate() {
+            if let Some(r) = r {
+                sim.budget.set_tax_rate(k as u8 + 1, *r);
+            }
+        }
+        for (name, grid) in layers {
+            if !SAVED_LAYERS.contains(&name.as_str()) {
+                continue;
+            }
+            if let Some(g) = sim.layer_mut(name) {
+                if g.len() == grid.len() {
+                    g.copy_from_slice(grid);
+                }
+            }
+        }
+        for (name, grid) in layers {
+            sim.life.load_layer(name, grid);
+        }
+        sim.life.rebuild_fill();
+        let raw: Vec<RawDistrict> = meta
+            .districts
+            .as_ref()
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        sim.district_rules.load(&raw);
+        sim.clean_district_map();
+        sim.update_services();
+        if let Some((_, h)) = layers.iter().find(|(n, _)| n == "households") {
+            sim.population.load_bytes(h);
+        }
+        sim.update_stats();
+        let commutes = sim.population.commutes();
+        let mut traffic = std::mem::replace(&mut sim.traffic, Traffic::new(0));
+        traffic.compute_now(&sim.traffic_world(), &commutes);
+        sim.traffic = traffic;
+        let mut life = std::mem::take(&mut sim.life);
+        life.compute_now(&sim);
+        sim.life = life;
+        sim.update_land_value();
+        sim
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    fn in_map(&self, t: &(i64, i64)) -> bool {
+        in_bounds(t.0, t.1, self.size)
+    }
+
+    fn idx(&self, x: i64, y: i64) -> usize {
+        y as usize * self.size + x as usize
+    }
+
+    pub fn build_road(&mut self, from: (i64, i64), to: (i64, i64), t: u8) -> ActionResult {
+        let path: Vec<_> = plan_line(from, to)
+            .into_iter()
+            .filter(|p| self.in_map(p))
+            .collect();
+        if path
+            .iter()
+            .any(|&(x, y)| self.structures[self.idx(x, y)] != 0)
+        {
+            return self.refuse("Un bâtiment est sur le passage", 0.0);
+        }
+        let unit = road_spec(t).map(|s| s.cost).unwrap_or(0.0);
+        let mut cost = 0.0;
+        for &(x, y) in &path {
+            let i = self.idx(x, y);
+            if self.roads[i] == t {
+                continue;
+            }
+            cost += if self.terrain[i] == terrain::WATER {
+                unit * BRIDGE_FACTOR
+            } else {
+                unit
+            };
+        }
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
+        }
+        let mut e = Self::edits();
+        for &(x, y) in &path {
+            let i = self.idx(x, y);
+            self.set(&mut e, Layer::Roads, i, t);
+            self.set(&mut e, Layer::Trees, i, 0);
+            self.set(&mut e, Layer::Zones, i, 0);
+        }
+        self.commit(e, cost, false)
+    }
+
+    pub fn bulldoze(&mut self, from: (i64, i64), to: (i64, i64)) -> ActionResult {
+        let area: Vec<_> = plan_rect(from, to)
+            .into_iter()
+            .filter(|p| self.in_map(p))
+            .collect();
+        // Un bâtiment touché est démoli en entier (ordre de première rencontre, comme une Map).
+        let mut buildings: Vec<(usize, Vec<(i64, i64)>)> = Vec::new();
+        for &(x, y) in &area {
+            let v = self.structures[self.idx(x, y)];
+            let t = structure_type(v);
+            if t == st::NONE {
+                continue;
+            }
+            let o = structure_origin(v, x, y);
+            let oi = self.idx(o.0, o.1);
+            let fp = footprint(t, o.0, o.1);
+            match buildings.iter_mut().find(|b| b.0 == oi) {
+                Some(b) => b.1 = fp,
+                None => buildings.push((oi, fp)),
+            }
+        }
+        let net_tiles = area
+            .iter()
+            .filter(|&&(x, y)| self.nets[self.idx(x, y)] != 0)
+            .count() as f64;
+        let mut demolish = 0.0;
+        for (i, _) in &buildings {
+            if let Some(spec) = structure_spec(structure_type(self.structures[*i])) {
+                demolish += spec.cost / 10.0;
+            }
+        }
+        let roads = area
+            .iter()
+            .filter(|&&(x, y)| self.roads[self.idx(x, y)] != 0)
+            .count() as f64;
+        let zones = area
+            .iter()
+            .filter(|&&(x, y)| self.zones[self.idx(x, y)] != 0)
+            .count() as f64;
+        let cost =
+            roads * BULLDOZE_COST + zones * DEZONE_COST + net_tiles * BULLDOZE_NET_COST + demolish;
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
+        }
+        let mut e = Self::edits();
+        for &(x, y) in &area {
+            let i = self.idx(x, y);
+            self.set(&mut e, Layer::Roads, i, 0);
+            self.set(&mut e, Layer::Zones, i, 0);
+            self.set(&mut e, Layer::Nets, i, 0);
+        }
+        for (origin, tiles) in &buildings {
+            self.set(&mut e, Layer::Modules, *origin, 0);
+            for &(x, y) in tiles {
+                // Une emprise qui dépasse du bord tomberait hors du tableau, comme en TypeScript.
+                let i = y * self.size as i64 + x;
+                if i >= 0 && (i as usize) < self.structures.len() {
+                    self.set(&mut e, Layer::Structures, i as usize, 0);
+                }
+            }
+        }
+        self.commit(e, cost, false)
+    }
+
+    pub fn zone(&mut self, from: (i64, i64), to: (i64, i64), z: u8) -> ActionResult {
+        let area: Vec<_> = plan_rect(from, to)
+            .into_iter()
+            .filter(|p| {
+                if !self.in_map(p) {
+                    return false;
+                }
+                let i = self.idx(p.0, p.1);
+                self.structures[i] == 0 && self.nets[i] & net::POWER_LINE == 0
+            })
+            .collect();
+        let targets: Vec<_> = area
+            .into_iter()
+            .filter(|&(x, y)| {
+                let i = self.idx(x, y);
+                self.terrain[i] != terrain::WATER && self.roads[i] == 0 && self.zones[i] != z
+            })
+            .collect();
+        let cost = targets.len() as f64 * zone_cost(z);
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
+        }
+        let mut e = Self::edits();
+        for &(x, y) in &targets {
+            let i = self.idx(x, y);
+            self.set(&mut e, Layer::Zones, i, z);
+        }
+        self.commit(e, cost, false)
+    }
+
+    pub fn lay_net(&mut self, bit: u8, from: (i64, i64), to: (i64, i64)) -> ActionResult {
+        let path: Vec<_> = plan_line(from, to)
+            .into_iter()
+            .filter(|&(x, y)| can_lay_net(bit, x, y, &self.terrain, &self.structures, self.size))
+            .collect();
+        let unit = if bit == net::POWER_LINE {
+            POWER_LINE_COST
+        } else {
+            WATER_PIPE_COST
+        };
+        let fresh = path
+            .iter()
+            .filter(|&&(x, y)| self.nets[self.idx(x, y)] & bit == 0)
+            .count();
+        let cost = fresh as f64 * unit;
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
+        }
+        let mut e = Self::edits();
+        for &(x, y) in &path {
+            let i = self.idx(x, y);
+            let v = self.nets[i] | bit;
+            self.set(&mut e, Layer::Nets, i, v);
+            if bit == net::POWER_LINE {
+                self.set(&mut e, Layer::Zones, i, 0);
+                self.set(&mut e, Layer::Trees, i, 0);
+            }
+        }
+        self.commit(e, cost, false)
+    }
+
+    pub fn place_structure(&mut self, t: u8, at: (i64, i64)) -> ActionResult {
+        let Some(spec) = structure_spec(t) else {
+            return self.refuse("Bâtiment inconnu", 0.0);
+        };
+        if let Some(p) = placement_problem(
+            t,
+            at.0,
+            at.1,
+            &self.terrain,
+            &self.roads,
+            &self.structures,
+            self.size,
+        ) {
+            return self.refuse(p, 0.0);
+        }
+        let cost = spec.cost;
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
+        }
+        let mut e = Self::edits();
+        let n = spec.size;
+        for y in at.1 - 1..=at.1 + n {
+            for x in at.0 - 1..=at.0 + n {
+                if in_bounds(x, y, self.size) {
+                    let i = self.idx(x, y);
+                    self.set(&mut e, Layer::Trees, i, 0);
+                }
+            }
+        }
+        for (x, y) in footprint(t, at.0, at.1) {
+            let i = self.idx(x, y);
+            self.set(
+                &mut e,
+                Layer::Structures,
+                i,
+                encode_structure(t, x - at.0, y - at.1),
+            );
+            self.set(&mut e, Layer::Zones, i, 0);
+            self.set(&mut e, Layer::Nets, i, 0);
+            self.set(&mut e, Layer::Trees, i, 0);
+        }
+        self.commit(e, cost, false)
+    }
+
+    pub fn add_module(&mut self, at: (i64, i64), module: usize) -> ActionResult {
+        if !self.in_map(&at) {
+            return self.refuse("Hors de la carte", 0.0);
+        }
+        let v = self.structures[self.idx(at.0, at.1)];
+        let t = structure_type(v);
+        let Some(spec) = civic_spec(t) else {
+            return self.refuse("Pas de bâtiment de service ici", 0.0);
+        };
+        let Some(m) = spec.modules.get(module).copied() else {
+            return self.refuse("Module inconnu", 0.0);
+        };
+        let o = structure_origin(v, at.0, at.1);
+        let i = self.idx(o.0, o.1);
+        let bits = self.modules[i];
+        if bits & (1 << module) != 0 {
+            return self.refuse("Module déjà installé", 0.0);
+        }
+        if m.cost > self.funds {
+            return self.refuse("Pas assez d’argent", m.cost);
+        }
+        let mut e = Self::edits();
+        self.set(&mut e, Layer::Modules, i, bits | (1 << module));
+        self.commit(e, m.cost, false)
+    }
+
+    // ---------------------------------------------------------------- quartiers
+
+    pub fn paint_district(&mut self, from: (i64, i64), to: (i64, i64), id: u8) -> ActionResult {
+        if id != 0 && self.district_rules.get(id as f64).is_none() {
+            return self.refuse("Quartier inconnu", 0.0);
+        }
+        let mut e = Self::edits();
+        for (x, y) in plan_rect(from, to) {
+            if !in_bounds(x, y, self.size) {
+                continue;
+            }
+            let i = self.idx(x, y);
+            if id != 0 && self.terrain[i] == terrain::WATER {
+                continue;
+            }
+            self.set(&mut e, Layer::Districts, i, id);
+        }
+        self.commit(e, 0.0, true)
+    }
+
+    pub fn create_district(&mut self, name: Option<&str>) -> Option<f64> {
+        self.district_rules.create(name)
+    }
+
+    pub fn delete_district(&mut self, id: f64) -> Vec<i32> {
+        if !self.district_rules.remove(id) {
+            return Vec::new();
+        }
+        let mut changes = Vec::new();
+        for i in 0..self.districts.len() {
+            if self.districts[i] as f64 == id {
+                self.districts[i] = 0;
+                changes.extend([i as i32, 0]);
+            }
+        }
+        self.update_land_value();
+        changes
+    }
+
+    pub fn rename_district(&mut self, id: f64, name: &str) -> bool {
+        self.district_rules.rename(id, name)
+    }
+
+    pub fn set_district_tax(&mut self, id: f64, z: u8, rate: Option<f64>) -> bool {
+        self.district_rules.set_tax_rate(id, z, rate)
+    }
+
+    pub fn set_district_policy(&mut self, id: f64, policy: &str, on: bool) -> bool {
+        let ok = self.district_rules.set_policy(id, policy, on);
+        if ok {
+            self.update_land_value();
+        }
+        ok
+    }
+
+    fn clean_district_map(&mut self) {
+        for i in 0..self.districts.len() {
+            let id = self.districts[i];
+            if id != 0 && self.district_rules.get(id as f64).is_none() {
+                self.districts[i] = 0;
+            }
+        }
+    }
+
+    pub fn set_tax_rate(&mut self, z: u8, rate: f64) {
+        self.budget.set_tax_rate(z, rate);
+    }
+
+    // ---------------------------------------------------------------- annulation
+
+    pub fn undo(&mut self) -> ActionResult {
+        let Some(entry) = self.history.pop() else {
+            return self.refuse("Rien à annuler", 0.0);
+        };
+        let mut changes: Changes = Default::default();
+        for layer in ALL_LAYERS {
+            let prev = &entry.previous[layer as usize];
+            let mut k = prev.len() as i64 - 2;
+            while k >= 0 {
+                let i = prev[k as usize] as usize;
+                let v = prev[k as usize + 1];
+                self.grid_mut(layer)[i] = v as u8;
+                changes[layer as usize].extend([i as i32, v]);
+                k -= 2;
+            }
+        }
+        self.funds += entry.cost;
+        let d = Layer::Districts as usize;
+        let mut k = 0;
+        while k < changes[d].len() {
+            let i = changes[d][k] as usize;
+            if self.district_rules.get(self.districts[i] as f64).is_none() {
+                self.districts[i] = 0;
+                changes[d][k + 1] = 0;
+            }
+            k += 2;
+        }
+        self.update_services();
+        self.population.mark_roads_dirty();
+        self.result(-entry.cost, changes)
+    }
+
+    fn grid_mut(&mut self, layer: Layer) -> &mut Vec<u8> {
+        match layer {
+            Layer::Roads => &mut self.roads,
+            Layer::Trees => &mut self.trees,
+            Layer::Zones => &mut self.zones,
+            Layer::Nets => &mut self.nets,
+            Layer::Structures => &mut self.structures,
+            Layer::Buildings => &mut self.buildings,
+            Layer::Modules => &mut self.modules,
+            Layer::Districts => &mut self.districts,
+        }
+    }
+
+    fn edits() -> Edits {
+        Edits {
+            previous: Default::default(),
+            changes: Default::default(),
+        }
+    }
+
+    fn set(&mut self, e: &mut Edits, layer: Layer, i: usize, value: u8) {
+        let old = self.grid_mut(layer)[i];
+        if old == value {
+            return;
+        }
+        e.previous[layer as usize].extend([i as i32, old as i32]);
+        self.grid_mut(layer)[i] = value;
+        e.changes[layer as usize].extend([i as i32, value as i32]);
+        // Changer ou effacer la zone rase le bâtiment qui y avait poussé.
+        if layer == Layer::Zones {
+            let b = self.buildings[i];
+            if b != 0 {
+                e.previous[Layer::Buildings as usize].extend([i as i32, b as i32]);
+                self.buildings[i] = 0;
+                e.changes[Layer::Buildings as usize].extend([i as i32, 0]);
+            }
+        }
+    }
+
+    fn commit(&mut self, e: Edits, cost: f64, light: bool) -> ActionResult {
+        let changed = e.changes.iter().any(|c| !c.is_empty());
+        if !changed {
+            return self.result(0.0, e.changes);
+        }
+        self.funds -= cost;
+        self.history.push(HistoryEntry {
+            previous: e.previous,
+            cost,
+        });
+        if self.history.len() > HISTORY_LIMIT {
+            self.history.remove(0);
+        }
+        if light {
+            self.update_land_value();
+            return self.result(cost, e.changes);
+        }
+        self.update_services();
+        self.population.mark_roads_dirty();
+        self.result(cost, e.changes)
+    }
+
+    fn result(&self, cost: f64, c: Changes) -> ActionResult {
+        let [roads, trees, zones, nets, structures, buildings, modules, districts] = c;
+        ActionResult {
+            ok: true,
+            reason: None,
+            cost,
+            funds: self.funds,
+            road_changes: roads,
+            tree_changes: trees,
+            zone_changes: zones,
+            net_changes: nets,
+            structure_changes: structures,
+            building_changes: buildings,
+            module_changes: modules,
+            district_changes: districts,
+        }
+    }
+
+    fn refuse(&self, reason: &str, cost: f64) -> ActionResult {
+        ActionResult {
+            ok: false,
+            reason: Some(reason.to_string()),
+            cost,
+            funds: self.funds,
+            road_changes: Vec::new(),
+            tree_changes: Vec::new(),
+            zone_changes: Vec::new(),
+            net_changes: Vec::new(),
+            structure_changes: Vec::new(),
+            building_changes: Vec::new(),
+            module_changes: Vec::new(),
+            district_changes: Vec::new(),
+        }
+    }
+}

@@ -3,3 +3,5 @@ coverage/
 package-lock.json
 src-tauri/target/
 src-tauri/gen/
+sim-rs/target/
+src/sim/engine/

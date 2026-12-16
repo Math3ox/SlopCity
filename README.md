@@ -4,9 +4,11 @@ Jeu de gestion de ville en vue isométrique, pensé pour tourner sur une petite 
 
 ## Lancer le jeu
 
-Il faut [Node.js](https://nodejs.org) 22 ou plus récent.
+Il faut [Node.js](https://nodejs.org) 22 ou plus récent et [Rust](https://rustup.rs) (la simulation est écrite en Rust, compilée en WebAssembly) :
 
 ```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130
 npm install
 npm run dev
 ```
@@ -22,40 +24,34 @@ Le jeu est aussi emballé en application Windows avec [Tauri](https://tauri.app)
 
 Les deux sont à télécharger dans l'onglet **Actions** du dépôt, workflow « Exe Windows », section **Artifacts**. Pousser un tag `v0.1.0` les publie en plus dans une Release.
 
-Pour fabriquer l'exe soi-même sous Windows : installer [Rust](https://rustup.rs), puis `npm run exe`.
+Pour fabriquer l'exe soi-même sous Windows : installer Rust et wasm-bindgen comme ci-dessus, puis `npm run exe`.
 
 ## Commandes
 
-| Commande         | Rôle                                                         |
-| ---------------- | ------------------------------------------------------------ |
-| `npm run dev`    | Serveur de développement avec rechargement automatique       |
-| `npm run build`  | Vérification des types puis build de production dans `dist/` |
-| `npm test`       | Tests de la simulation (Vitest)                              |
-| `npm run lint`   | Analyse du code (ESLint)                                     |
-| `npm run format` | Mise en forme du code (Prettier)                             |
+| Commande            | Rôle                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `npm run dev`       | Serveur de développement avec rechargement automatique                                   |
+| `npm run build`     | Vérification des types puis build de production dans `dist/`                             |
+| `npm run build:sim` | Compile la simulation Rust en WebAssembly (lancé tout seul par `dev`, `build` et `test`) |
+| `npm test`          | Tests TypeScript (Vitest), sur le moteur compilé                                         |
+| `npm run test:sim`  | Tests du moteur Rust (`cargo test`)                                                      |
+| `npm run bench:sim` | Mesure d'un jour simulé sur une grande ville                                             |
+| `npm run lint`      | Analyse du code (ESLint)                                                                 |
+| `npm run format`    | Mise en forme du code (Prettier)                                                         |
 
 ## Organisation
 
 - `src/main.ts` : démarrage et boucle d'affichage.
 - `src/render/` : affichage. Le sol (relief, eau, routes, zones, aperçu des outils) est peint au pixel près par un shader (`groundShader.ts`), les arbres sont des sprites en pixel art.
-- `src/sim/` : la simulation, qui tourne dans un Web Worker séparé.
+- `sim-rs/` : la simulation (croissance, réseaux, services, habitants, trafic, vie de la ville, budget, quartiers, région), en Rust. Ses règles et constantes sont dans `sim-rs/src/consts.rs` ; celles de `src/shared/` ne servent plus qu'à l'affichage : changer une règle, c'est changer les deux.
+- `src/sim/worker.ts` : le Web Worker qui fait tourner le moteur (compilé dans `src/sim/engine/`, non versionné) et garde la même interface (`SimApi`) pour l'affichage. `src/sim/mapgen.ts` reste en TypeScript pour l'écran de la région ; un test vérifie qu'il génère les mêmes cartes que le moteur.
 - `src/shared/` : types communs à l'affichage et à la simulation (calendrier, budget, format de sauvegarde).
 - `src/ui/` : panneaux HTML (temps, finances, sauvegarde).
 - `src-tauri/` : l'emballage en application Windows (Tauri).
 
 ## Brancher un coût au budget
 
-Un nouveau bâtiment ajoute sa ligne de dépense dans la simulation :
-
-```ts
-sim.budget.addExpense({
-  id: 'centrales',
-  label: 'Centrales',
-  monthly: (s) => nbCentrales(s) * 300,
-});
-```
-
-Le montant est recalculé chaque mois et apparaît tout seul dans le panneau Finances. Pour sauvegarder une nouvelle grille, ajouter son nom à `SAVED_LAYERS` dans `src/sim/simulation.ts`.
+Une nouvelle dépense s'ajoute dans `Budget::report` (`sim-rs/src/budget.rs`) : le montant est recalculé chaque mois et apparaît tout seul dans le panneau Finances. Pour sauvegarder une nouvelle grille, ajouter son nom à `SAVED_LAYERS` dans `sim-rs/src/sim.rs` et dans `src/sim/engineSave.ts`.
 
 ## Sauvegardes
 
@@ -65,23 +61,7 @@ Le montant est recalculé chaque mois et apparaît tout seul dans le panneau Fin
 
 ## Les habitants
 
-La population est simulée par foyers (1 à 5 personnes) dans `src/sim/population.ts` : chaque foyer a un logement, un lieu de travail, un bonheur de 0 à 100 et un avis qu'on lit en cliquant sur un bâtiment avec l'outil Sélection. Les gens arrivent quand il y a des logements libres et que la ville attire, et repartent s'ils restent malheureux.
-
-Un nouveau service se branche sur le bonheur comme une dépense sur le budget :
-
-```ts
-sim.population.addFactor({
-  id: 'police',
-  label: 'Quartier mal protégé',
-  weight: 2,
-  perHome: true, // la note ne dépend que du logement
-  score: (s, home) => couverturePolice(s, home), // de 0 à 1, ou null si sans objet
-  complaint: 'On n’ose plus sortir le soir.',
-  praise: 'Le quartier est très sûr.',
-});
-```
-
-`sim.population.happinessAt(tuile)` et `sim.population.averageHappiness` donnent le bonheur, et `sim.population.commutes()` les trajets domicile-travail regroupés (format `Commute` de `src/shared/commute.ts`).
+La population est simulée par foyers (1 à 5 personnes) dans `sim-rs/src/population.rs` : chaque foyer a un logement, un lieu de travail, un bonheur de 0 à 100 et un avis qu'on lit en cliquant sur un bâtiment avec l'outil Sélection. Les gens arrivent quand il y a des logements libres et que la ville attire, et repartent s'ils restent malheureuxLes critères du bonheur sont dans `FACTORS` (`sim-rs/src/population.rs`) : leur ordre est écrit dans les sauvegardes, on n'ajoute un critère qu'à la fin.
 
 ## Les quartiers
 
@@ -97,5 +77,5 @@ Outil **Quartiers** de la colonne (pinceau `G`, gomme `X`) et panneau **M** : on
 
 Le panneau donne les statistiques de chaque quartier (habitants, emplois, bonheur, valeur du terrain, délinquance,
 pollution, impôts perçus, coût des ordonnances). Le code : `src/shared/districts.ts` (ordonnances et leurs effets),
-`src/sim/districts.ts` (règles locales), `src/render/DistrictRenderer.ts` et `src/ui/DistrictPanel.ts`.
+`sim-rs/src/districts.rs` (règles locales), `src/render/DistrictRenderer.ts` et `src/ui/DistrictPanel.ts`.
 Pour ajouter une ordonnance, il suffit d'une entrée dans `POLICIES` si ses effets existent déjà dans `PolicyEffects`.

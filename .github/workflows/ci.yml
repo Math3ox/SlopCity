@@ -14,7 +14,22 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Moteur de simulation en Rust, compilé en WebAssembly (voir sim-rs/).
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sim-rs
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
       - run: npm ci
+      - run: cargo fmt --check --manifest-path sim-rs/Cargo.toml
+      - run: cargo clippy --release --all-targets --manifest-path sim-rs/Cargo.toml -- -D warnings
+      - run: npm run test:sim
+      - run: npm run build:sim
       - run: npm run format:check
       - run: npm run lint
       - run: npm test

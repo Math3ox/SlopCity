@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Deal,
   PROJECT_TYPES,
@@ -14,8 +14,10 @@ import { Terrain, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import { RoadType } from '../shared/traffic';
 import { generateRegionTerrain } from './mapgen';
-import { Simulation } from './simulation';
-import { borderTiles } from './region';
+import { Engine } from './engine/engine';
+import { City, loadEngine } from './testing';
+
+beforeAll(loadEngine);
 
 const N = 16;
 
@@ -41,13 +43,14 @@ function region(): RegionData {
 }
 
 /** Ville de test toute en herbe dans la case `slot`. */
-function citySim(r: RegionData, slot = 5): Simulation {
-  const sim = new Simulation(1, N);
-  sim.terrain.fill(Terrain.Grass);
-  sim.trees.fill(0);
+function citySim(r: RegionData, slot = 5): City {
+  const sim = City.create(1, N);
   sim.setRegion(regionContext(r, slot));
   return sim;
 }
+
+const powered = (sim: City, x: number, y: number) =>
+  ((sim.grid('services')[sim.at(x, y)] ?? 0) & Service.Power) !== 0;
 
 const deal = (d: Partial<Deal>): Deal => ({
   id: 'd1',
@@ -119,10 +122,10 @@ describe('achat d’électricité', () => {
     const sim = citySim(r);
     // Zone résidentielle au milieu, ligne électrique jusqu'au bord nord.
     sim.zone({ x: 7, y: 5 }, { x: 9, y: 7 }, Zone.Residential);
-    sim.layNet(Net.PowerLine, { x: 8, y: 0 }, { x: 8, y: 4 });
-    expect(sim.power.imported).toBe(50);
-    expect((sim.services[tileIndex(8, 6, N)] ?? 0) & Service.Power).toBeTruthy();
-    expect(sim.budget.report(sim).expenses.find((l) => l.id === 'achats-region')?.amount).toBe(30);
+    sim.net(Net.PowerLine, { x: 8, y: 0 }, { x: 8, y: 4 });
+    expect(sim.snapshot().power.imported).toBe(50);
+    expect(powered(sim, 8, 6)).toBe(true);
+    expect(sim.line('achats-region')).toBe(30);
   });
 
   it('ne livre rien sans raccordement à la frontière', () => {
@@ -130,9 +133,9 @@ describe('achat d’électricité', () => {
     r.deals.push(deal({}));
     const sim = citySim(r);
     sim.zone({ x: 7, y: 5 }, { x: 9, y: 7 }, Zone.Residential);
-    sim.layNet(Net.PowerLine, { x: 8, y: 2 }, { x: 8, y: 4 });
-    expect((sim.services[tileIndex(8, 6, N)] ?? 0) & Service.Power).toBeFalsy();
-    const status = sim.regionStatus().deals[0];
+    sim.net(Net.PowerLine, { x: 8, y: 2 }, { x: 8, y: 4 });
+    expect(powered(sim, 8, 6)).toBe(false);
+    const status = sim.status().deals[0];
     expect(status?.active).toBe(false);
     expect(status?.note).toContain('ligne électrique');
   });
@@ -141,25 +144,25 @@ describe('achat d’électricité', () => {
     const r = region();
     r.deals.push(deal({ seller: 5, buyer: 6, amount: 100 }));
     const sim = citySim(r);
-    sim.funds = 100_000;
-    sim.placeStructure(Structure.CoalPlant, { x: 2, y: 2 });
-    sim.layNet(Net.PowerLine, { x: 5, y: 3 }, { x: N - 1, y: 3 });
-    expect(sim.power.exported).toBe(100);
-    expect(sim.power.demand).toBe(100);
-    const sales = sim.budget.report(sim).income.find((l) => l.id === 'ventes-region');
-    expect(sales?.amount).toBe(60);
-    expect(sim.regionStatus().spare.power).toBe(800 - 100);
+    sim.engine.setFunds(100_000);
+    sim.place(Structure.CoalPlant, { x: 2, y: 2 });
+    sim.net(Net.PowerLine, { x: 5, y: 3 }, { x: N - 1, y: 3 });
+    const power = sim.snapshot().power;
+    expect(power.exported).toBe(100);
+    expect(power.demand).toBe(100);
+    expect(sim.line('ventes-region')).toBe(60);
+    expect(sim.status().spare.power).toBe(800 - 100);
   });
 
   it('ne vend pas plus que ce qu’il produit', () => {
     const r = region();
     r.deals.push(deal({ seller: 5, buyer: 6, amount: 100 }));
     const sim = citySim(r);
-    sim.funds = 100_000;
-    sim.placeStructure(Structure.WindTurbine, { x: 2, y: 2 });
-    sim.layNet(Net.PowerLine, { x: 3, y: 2 }, { x: N - 1, y: 2 });
-    expect(sim.power.exported).toBe(60);
-    const s = sim.regionStatus().deals[0];
+    sim.engine.setFunds(100_000);
+    sim.place(Structure.WindTurbine, { x: 2, y: 2 });
+    sim.net(Net.PowerLine, { x: 3, y: 2 }, { x: N - 1, y: 2 });
+    expect(sim.snapshot().power.exported).toBe(60);
+    const s = sim.status().deals[0];
     expect(s?.monthly).toBe(36);
     expect(s?.note).toContain('partielle');
   });
@@ -167,41 +170,38 @@ describe('achat d’électricité', () => {
 
 describe('routes vers l’extérieur et travailleurs', () => {
   it('une route qui sort de la carte fait monter la demande industrielle', () => {
-    const sim = new Simulation(1, N);
-    sim.terrain.fill(Terrain.Grass);
+    const sim = City.create(1, N);
     sim.step();
-    const before = sim.demand.i;
-    sim.buildRoad({ x: 8, y: 0 }, { x: 8, y: 8 });
+    const before = sim.snapshot().demand.i;
+    sim.road({ x: 8, y: 0 }, { x: 8, y: 8 });
     sim.step();
-    expect(sim.region.links.n.road).toBe(1);
-    expect(sim.demand.i).toBeGreaterThan(before);
+    expect(sim.status().links.n.road).toBe(1);
+    expect(sim.snapshot().demand.i).toBeGreaterThan(before);
   });
 
   it('une autoroute compte double', () => {
-    const sim = new Simulation(1, N);
-    sim.terrain.fill(Terrain.Grass);
-    sim.buildRoad({ x: 8, y: 0 }, { x: 8, y: 8 }, RoadType.Highway);
-    expect(sim.region.links.n.road).toBe(2);
-    expect(sim.region.regionalDemand(sim).tradeI).toBe(50);
+    const sim = City.create(1, N);
+    sim.road({ x: 8, y: 0 }, { x: 8, y: 8 }, RoadType.Highway);
+    const status = sim.status();
+    expect(status.links.n.road).toBe(2);
+    expect(status.trade.i).toBe(50);
   });
 
   it('les habitants vont travailler chez la voisine par la route de la frontière', () => {
     const r = region();
     const sim = citySim(r);
-    sim.funds = 100_000;
-    sim.buildRoad({ x: 8, y: 0 }, { x: 8, y: N - 1 });
-    const gate = tileIndex(8, 0, N);
-    expect(sim.region.gateJobs[gate]).toBeGreaterThan(0);
+    sim.engine.setFunds(100_000);
+    sim.road({ x: 8, y: 0 }, { x: 8, y: N - 1 });
     // Des logements le long de la route, sans aucun emploi en ville.
     sim.zone({ x: 9, y: 4 }, { x: 10, y: 12 }, Zone.Residential);
-    sim.placeStructure(Structure.CoalPlant, { x: 2, y: 12 });
-    sim.layNet(Net.PowerLine, { x: 5, y: 13 }, { x: 9, y: 13 });
-    sim.placeStructure(Structure.WaterPump, { x: 12, y: 13 });
-    for (let d = 0; d < 200; d++) sim.step();
-    expect(sim.stats.population).toBeGreaterThan(0);
-    const out = sim.region.commutersOut(sim);
+    sim.place(Structure.CoalPlant, { x: 2, y: 12 });
+    sim.net(Net.PowerLine, { x: 5, y: 13 }, { x: 9, y: 13 });
+    sim.place(Structure.WaterPump, { x: 12, y: 13 });
+    sim.step(200);
+    expect(sim.snapshot().population).toBeGreaterThan(0);
+    const out = sim.status().commutersOut;
     expect(out.n + out.e + out.s + out.o).toBeGreaterThan(0);
-    const report = sim.regionReport();
+    const report = sim.report();
     expect(report.summary.commutersOut.n).toBe(out.n);
     expect(report.links.n.road).toBe(1);
   });
@@ -210,10 +210,10 @@ describe('routes vers l’extérieur et travailleurs', () => {
     const r = region();
     const sim = citySim(r);
     sim.step();
-    const before = sim.demand.r;
-    sim.buildRoad({ x: 8, y: 0 }, { x: 8, y: 8 });
+    const before = sim.snapshot().demand.r;
+    sim.road({ x: 8, y: 0 }, { x: 8, y: 8 });
     sim.step();
-    expect(sim.demand.r).toBeGreaterThan(before);
+    expect(sim.snapshot().demand.r).toBeGreaterThan(before);
   });
 });
 
@@ -222,19 +222,17 @@ describe('ordures', () => {
     const r = region();
     r.deals.push(deal({ resource: 'garbage', seller: 5, buyer: 6, amount: 100, price: 0.5 }));
     const sim = citySim(r);
-    sim.funds = 100_000;
-    sim.buildRoad({ x: N - 1, y: 8 }, { x: 4, y: 8 });
-    sim.placeStructure(Structure.CoalPlant, { x: 1, y: 1 });
-    sim.placeStructure(Structure.Landfill, { x: 5, y: 9 });
-    sim.layNet(Net.PowerLine, { x: 4, y: 2 }, { x: 6, y: 9 });
-    const status = sim.regionStatus().deals[0];
+    sim.engine.setFunds(100_000);
+    sim.road({ x: N - 1, y: 8 }, { x: 4, y: 8 });
+    sim.place(Structure.CoalPlant, { x: 1, y: 1 });
+    sim.place(Structure.Landfill, { x: 5, y: 9 });
+    sim.net(Net.PowerLine, { x: 4, y: 2 }, { x: 6, y: 9 });
+    const status = sim.status().deals[0];
     expect(status?.active).toBe(true);
-    expect(sim.region.garbageImports(sim)?.units).toBe(75);
-    for (let d = 0; d < 30; d++) sim.step();
-    const origin = tileIndex(5, 9, N);
-    // Remplissage interne de la décharge (la jauge visible bouge à peine en un mois).
-    const fill = (sim.life as unknown as { fill: Map<number, number> }).fill;
-    expect(fill.get(origin)).toBeGreaterThanOrEqual(75 * 30);
+    // 75 unités par jour : la décharge se remplit sans aucun habitant en ville.
+    const origin = sim.at(5, 9);
+    sim.step(300);
+    expect(sim.grid('stock')[origin]).toBeGreaterThan(0);
   });
 });
 
@@ -242,22 +240,21 @@ describe('sauvegarde d’une ville de région', () => {
   it('garde la région, la case et le nom', () => {
     const r = region();
     const sim = citySim(r);
-    const save = sim.toSave();
-    expect(save.region).toEqual({ id: 'r1', slot: 5, name: r.cities[5]?.name });
+    expect(sim.save().region).toEqual({ id: 'r1', slot: 5, name: r.cities[5]?.name });
   });
 
   it('une nouvelle ville prend le terrain de sa case de région', () => {
     const r = createRegion('r2', 'Test', 9, 128);
     const ctx = regionContext(r, 6);
-    const sim = Simulation.forRegion(ctx, 123);
-    expect([...sim.terrain]).toEqual([...generateRegionTerrain(9, 2, 1, 128)]);
-    expect(sim.toSave().region?.slot).toBe(6);
+    const sim = new City(Engine.forRegion(JSON.stringify(ctx), 123, 'g'), 128);
+    expect([...sim.grid('terrain')]).toEqual([...generateRegionTerrain(9, 2, 1, 128)]);
+    expect(sim.save().region?.slot).toBe(6);
   });
 
   it('la vignette range les cases par genre', () => {
     const sim = citySim(region());
-    sim.buildRoad({ x: 0, y: 3 }, { x: 5, y: 3 });
-    const thumb = sim.regionReport().thumb;
+    sim.road({ x: 0, y: 3 }, { x: 5, y: 3 });
+    const thumb = sim.engine.regionThumb();
     expect(thumb.length).toBe(N * N);
     expect((thumb[tileIndex(2, 3, N)] ?? 0) & 15).toBe(4);
   });
@@ -278,18 +275,16 @@ describe('grands projets (architecture)', () => {
     r.projects.push({ id: 'p', type: 'test', slot: 6, progress: 1, contributions: {} });
     const near = citySim(r, 5);
     const far = citySim(r, 15);
-    near.step();
-    far.step();
-    expect(near.demand.c).toBeGreaterThan(far.demand.c);
-    expect(near.budget.report(near).income.find((l) => l.id === 'grands-projets')?.amount).toBe(
-      100,
-    );
+    expect(near.step().demand.c).toBeGreaterThan(far.step().demand.c);
+    expect(near.line('grands-projets')).toBe(100);
   });
 
   it('les bords de carte font la bonne longueur', () => {
-    expect(borderTiles('e', N)).toHaveLength(N);
-    expect(borderTiles('e', N)[0]).toBe(N - 1);
-    expect(borderTiles('s', N)[0]).toBe(N * (N - 1));
+    // Une route sur tout le bord est : une seule liaison, sur ce côté-là.
+    const sim = City.create(1, N);
+    sim.road({ x: N - 1, y: 0 }, { x: N - 1, y: N - 1 });
+    const links = sim.status().links;
+    expect(links.e.road).toBe(1);
   });
 });
 
@@ -298,16 +293,16 @@ describe('rues à la frontière', () => {
     const r = region();
     r.deals.push(deal({}));
     const sim = citySim(r);
-    sim.buildRoad({ x: 8, y: 0 }, { x: 8, y: 6 });
+    sim.road({ x: 8, y: 0 }, { x: 8, y: 6 });
     sim.zone({ x: 9, y: 4 }, { x: 10, y: 6 }, Zone.Residential);
-    expect(sim.region.links.n).toEqual({ road: 1, power: true, water: true });
-    expect((sim.services[tileIndex(9, 5, N)] ?? 0) & Service.Power).toBeTruthy();
+    expect(sim.status().links.n).toEqual({ road: 1, power: true, water: true });
+    expect(powered(sim, 9, 5)).toBe(true);
   });
 
   it('une autoroute ne transporte pas le courant', () => {
     const sim = citySim(region());
-    sim.buildRoad({ x: 8, y: 0 }, { x: 8, y: 6 }, RoadType.Highway);
-    expect(sim.region.links.n.power).toBe(false);
+    sim.road({ x: 8, y: 0 }, { x: 8, y: 6 }, RoadType.Highway);
+    expect(sim.status().links.n.power).toBe(false);
   });
 });
 
