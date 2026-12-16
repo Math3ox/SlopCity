@@ -77,6 +77,16 @@ const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   boules: Structure.Boules,
 };
 
+/** Vue ouverte d'office quand on prend l'outil. */
+const TOOL_VIEWS: Partial<Record<ToolName, 'power' | 'water'>> = {
+  powerLine: 'power',
+  coalPlant: 'power',
+  nuclearPlant: 'power',
+  windTurbine: 'power',
+  waterPipe: 'water',
+  waterPump: 'water',
+};
+
 /** Type de zone tracé par chaque outil de zonage. */
 const ZONE_TOOLS: Partial<Record<ToolName, Zone>> = {
   zoneR: Zone.Residential,
@@ -117,6 +127,8 @@ export class ToolController {
   private mouseY = -1;
   private funds = 0;
   private busy = false;
+  /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
+  private autoView: 'power' | 'water' | undefined;
 
   constructor(
     private readonly sim: Remote<SimApi>,
@@ -205,8 +217,32 @@ export class ToolController {
   setTool(tool: ToolName): void {
     this.tool = tool;
     this.utilities.setShowPipes(tool === 'waterPipe' || tool === 'waterPump');
+    this.followToolView(tool);
     this.cancel();
     this.ui.setActiveTool(tool);
+  }
+
+  /**
+   * Les outils du réseau électrique ouvrent la vue « électricité », ceux de l'eau la vue « eau ».
+   * En reprenant un autre outil, on revient à la vue normale, sauf si le joueur a changé de vue
+   * entre-temps.
+   */
+  private followToolView(tool: ToolName): void {
+    const wanted = TOOL_VIEWS[tool];
+    const current = this.utilities.currentView;
+    if (wanted) {
+      if (current !== wanted) {
+        this.utilities.setView(wanted);
+        this.ui.setView?.(wanted);
+      }
+      this.autoView = wanted;
+    } else if (this.autoView) {
+      if (current === this.autoView) {
+        this.utilities.setView('normal');
+        this.ui.setView?.('normal');
+      }
+      this.autoView = undefined;
+    }
   }
 
   /** Ouvre la fiche du bâtiment de service sous le curseur, ou la ferme. */
