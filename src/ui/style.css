@@ -27,6 +27,8 @@
   --c: #3d78c8;
   --i: #d09a1c;
   --px: 2px;
+  /* Taille de l'interface : 0.9 = 10 % plus petite que la maquette d'origine. */
+  --hud-zoom: 0.9;
 }
 
 html,
@@ -53,6 +55,22 @@ button {
 }
 [hidden] {
   display: none !important;
+}
+
+/*
+ * Réduction de toute l'interface (barre du haut, outils, fiches, bulle d'aide). Les étiquettes
+ * posées sur la carte (#cost, #district-labels) suivent des coordonnées d'écran : pas de zoom.
+ */
+#topbar,
+#tools,
+#status,
+#toast,
+#civic-panel,
+#budget,
+#saves,
+#inspector,
+#district-panel {
+  zoom: var(--hud-zoom);
 }
 
 /* Panneau de base : biseau clair en haut à gauche, sombre en bas à droite, coins coupés. */
