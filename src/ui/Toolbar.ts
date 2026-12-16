@@ -7,7 +7,7 @@
 export const TOOL_GROUPS: Record<string, readonly string[]> = {
   roads: ['road', 'avenue', 'highway', 'ramp'],
   zones: ['zoneR', 'zoneC', 'zoneI'],
-  services: ['powerLine', 'coalPlant', 'waterPipe', 'waterPump'],
+  services: ['powerLine', 'coalPlant', 'nuclearPlant', 'windTurbine', 'waterPipe', 'waterPump'],
   civic: ['policeStation', 'fireStation', 'clinic', 'school'],
   life: ['landfill', 'square', 'garden', 'boules'],
 };

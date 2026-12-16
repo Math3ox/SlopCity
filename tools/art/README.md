@@ -30,3 +30,11 @@ python3 tools/art/services.py src/assets/services.png
 python3 tools/art/vie.py src/assets/vie.png
 cd tools/art && python3 icones_vie.py ../../src/assets/icones-vie.png
 ```
+
+- `reseaux.py` : génère la planche des réseaux, style français d'après les vraies centrales, sans logo
+  (centrale au charbon 3×3, station de pompage 2×2 avec château d'eau, centrale nucléaire 3×3, éolienne).
+  Réutilise `batiments.py` et `services.py`.
+
+```sh
+python3 tools/art/reseaux.py src/assets/reseaux.png
+```

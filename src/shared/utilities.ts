@@ -21,6 +21,8 @@ export const Structure = {
   Square: 8,
   Garden: 9,
   Boules: 10,
+  NuclearPlant: 11,
+  WindTurbine: 12,
 } as const;
 export type Structure = (typeof Structure)[keyof typeof Structure];
 
@@ -119,6 +121,23 @@ export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
     upkeep: 8,
     service: 0,
     capacity: 0,
+  },
+  // Autres centrales : chères mais propres (nucléaire), ou petites et bon marché (éolienne).
+  [Structure.NuclearPlant]: {
+    name: 'Centrale nucléaire',
+    size: 3,
+    cost: 15000,
+    upkeep: 700,
+    service: Service.Power,
+    capacity: 4000,
+  },
+  [Structure.WindTurbine]: {
+    name: 'Éolienne',
+    size: 1,
+    cost: 900,
+    upkeep: 15,
+    service: Service.Power,
+    capacity: 60,
   },
 };
 

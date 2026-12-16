@@ -92,7 +92,10 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
   {
     id: 'centrales',
     label: 'Centrales électriques',
-    monthly: (sim) => structureUpkeep(sim, Structure.CoalPlant),
+    monthly: (sim) =>
+      structureUpkeep(sim, Structure.CoalPlant) +
+      structureUpkeep(sim, Structure.NuclearPlant) +
+      structureUpkeep(sim, Structure.WindTurbine),
   },
   {
     id: 'pompes',

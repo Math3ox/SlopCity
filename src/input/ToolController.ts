@@ -35,6 +35,8 @@ export type ToolName =
   | 'powerLine'
   | 'waterPipe'
   | 'coalPlant'
+  | 'nuclearPlant'
+  | 'windTurbine'
   | 'waterPump'
   | 'policeStation'
   | 'fireStation'
@@ -62,6 +64,8 @@ const NET_TOOLS: Partial<Record<ToolName, number>> = {
 /** Bâtiment posé par les outils de centrale et de pompe. */
 const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   coalPlant: Structure.CoalPlant,
+  nuclearPlant: Structure.NuclearPlant,
+  windTurbine: Structure.WindTurbine,
   waterPump: Structure.WaterPump,
   policeStation: Structure.PoliceStation,
   fireStation: Structure.FireStation,
@@ -71,6 +75,16 @@ const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   square: Structure.Square,
   garden: Structure.Garden,
   boules: Structure.Boules,
+};
+
+/** Vue ouverte d'office quand on prend l'outil. */
+const TOOL_VIEWS: Partial<Record<ToolName, 'power' | 'water'>> = {
+  powerLine: 'power',
+  coalPlant: 'power',
+  nuclearPlant: 'power',
+  windTurbine: 'power',
+  waterPipe: 'water',
+  waterPump: 'water',
 };
 
 /** Type de zone tracé par chaque outil de zonage. */
@@ -113,6 +127,8 @@ export class ToolController {
   private mouseY = -1;
   private funds = 0;
   private busy = false;
+  /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
+  private autoView: 'power' | 'water' | undefined;
 
   constructor(
     private readonly sim: Remote<SimApi>,
@@ -173,6 +189,8 @@ export class ToolController {
       else if (key === 't') this.setTool('waterPipe');
       else if (key === 'c') this.setTool('coalPlant');
       else if (key === 'p') this.setTool('waterPump');
+      else if (key === 'n') this.setTool('nuclearPlant');
+      else if (key === 'y') this.setTool('windTurbine');
       else if (key === 'e') this.toggleView('power');
       else if (key === 'o') this.toggleView('water');
       else if (key === 'u') this.nextCoverageView();
@@ -199,8 +217,32 @@ export class ToolController {
   setTool(tool: ToolName): void {
     this.tool = tool;
     this.utilities.setShowPipes(tool === 'waterPipe' || tool === 'waterPump');
+    this.followToolView(tool);
     this.cancel();
     this.ui.setActiveTool(tool);
+  }
+
+  /**
+   * Les outils du réseau électrique ouvrent la vue « électricité », ceux de l'eau la vue « eau ».
+   * En reprenant un autre outil, on revient à la vue normale, sauf si le joueur a changé de vue
+   * entre-temps.
+   */
+  private followToolView(tool: ToolName): void {
+    const wanted = TOOL_VIEWS[tool];
+    const current = this.utilities.currentView;
+    if (wanted) {
+      if (current !== wanted) {
+        this.utilities.setView(wanted);
+        this.ui.setView?.(wanted);
+      }
+      this.autoView = wanted;
+    } else if (this.autoView) {
+      if (current === this.autoView) {
+        this.utilities.setView('normal');
+        this.ui.setView?.('normal');
+      }
+      this.autoView = undefined;
+    }
   }
 
   /** Ouvre la fiche du bâtiment de service sous le curseur, ou la ferme. */
@@ -302,7 +344,13 @@ export class ToolController {
   private toolColor(): number {
     const zone = ZONE_TOOLS[this.tool];
     if (zone !== undefined) return ZONE_COLORS[zone] ?? 0xffffff;
-    if (this.tool === 'powerLine' || this.tool === 'coalPlant') return 0xffd84a;
+    if (
+      this.tool === 'powerLine' ||
+      this.tool === 'coalPlant' ||
+      this.tool === 'nuclearPlant' ||
+      this.tool === 'windTurbine'
+    )
+      return 0xffd84a;
     if (this.tool === 'waterPipe' || this.tool === 'waterPump') return 0x5cc8ff;
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined && isPark(structure)) return 0x6ccf5a;

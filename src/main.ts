@@ -13,6 +13,7 @@ import {
   loadBuildingTextures,
   loadCivicTextures,
   loadLifeTextures,
+  loadUtilityTextures,
 } from './render/BuildingRenderer';
 import { EventBubbles } from './render/EventBubbles';
 import type { CityEvent, LifeStats } from './shared/life';
@@ -186,7 +187,13 @@ async function boot(): Promise<void> {
     MAP_SIZE,
     await loadBuildingTextures(),
     heights,
-    { structures, modules, textures: await loadCivicTextures(), life: await loadLifeTextures() },
+    {
+      structures,
+      modules,
+      textures: await loadCivicTextures(),
+      life: await loadLifeTextures(),
+      utility: await loadUtilityTextures(),
+    },
   );
   buildingLayer.setLife(life.ruins, life.garbage);
   buildingLayer.setFires(snapshot.fires);

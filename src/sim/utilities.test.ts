@@ -45,6 +45,18 @@ describe('électricité', () => {
     expect(sim.power.demand).toBe(9);
   });
 
+  it('la centrale nucléaire et les éoliennes produisent du courant', () => {
+    const sim = flatSim();
+    expect(sim.placeStructure(Structure.NuclearPlant, { x: 0, y: 0 }).ok).toBe(true);
+    expect(sim.placeStructure(Structure.WindTurbine, { x: 5, y: 5 }).ok).toBe(true);
+    expect(sim.power.capacity).toBe(
+      STRUCTURES[Structure.NuclearPlant].capacity + STRUCTURES[Structure.WindTurbine].capacity,
+    );
+    sim.zone({ x: 8, y: 0 }, { x: 10, y: 2 }, Zone.Residential);
+    sim.layNet(Net.PowerLine, { x: 3, y: 1 }, { x: 7, y: 1 });
+    expect(powered(sim, 10, 2)).toBe(true);
+  });
+
   it('la ligne efface la zone et abat les arbres', () => {
     const sim = flatSim();
     sim.zone({ x: 0, y: 0 }, { x: 3, y: 0 }, Zone.Commercial);
