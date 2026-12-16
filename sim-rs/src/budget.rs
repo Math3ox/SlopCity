@@ -98,7 +98,7 @@ impl Budget {
                 line(
                     "grands-projets",
                     "Grands projets de la région",
-                    sim.region.effect_monthly(),
+                    sim.region.effect_monthly() + crate::grand::active_effects(sim).monthly,
                 ),
             ]
             .into_iter()
@@ -135,6 +135,17 @@ impl Budget {
                 sim.district_rules.policy_cost(sim),
             ),
         ];
+        let (pay, grand_upkeep) = crate::grand::monthly_costs(sim);
+        expenses.push(line(
+            "grands-projets-contributions",
+            "Contributions aux grands projets",
+            pay.iter().fold(0.0, |a, b| a + b),
+        ));
+        expenses.push(line(
+            "grands-projets-entretien",
+            "Entretien des grands projets",
+            grand_upkeep,
+        ));
         let civic = civic_buildings(&sim.structures, &sim.modules, sim.size);
         for t in CIVIC_STRUCTURES {
             let total: f64 = civic

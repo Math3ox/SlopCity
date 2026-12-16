@@ -144,6 +144,9 @@ pub struct SaveMeta {
     pub summary: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<serde_json::Value>,
+    /// Contributions aux grands projets (absent si la ville n'en a jamais fait).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grand: Option<crate::grand::GrandSave>,
 }
 
 pub struct Simulation {
@@ -180,6 +183,7 @@ pub struct Simulation {
     pub life: CityLife,
     sent_life_version: u32,
     pub region: RegionLink,
+    pub grand: crate::grand::GrandProjects,
 }
 
 /// Règles des quartiers et blocages lus pendant la croissance.
@@ -288,6 +292,7 @@ impl Simulation {
             life: CityLife::new(size, seed),
             sent_life_version: 0,
             region: RegionLink::new(size),
+            grand: Default::default(),
         };
         sim.coverage = compute_coverage(
             &sim.structures,
@@ -334,9 +339,10 @@ impl Simulation {
             &self.region.regional_demand(&self.population.employees),
         );
         let fx = self.region.effect_demand();
-        self.demand.r = (self.demand.r + fx.0).clamp(-1.0, 1.0);
-        self.demand.c = (self.demand.c + fx.1).clamp(-1.0, 1.0);
-        self.demand.i = (self.demand.i + fx.2).clamp(-1.0, 1.0);
+        let gx = crate::grand::active_effects(self);
+        self.demand.r = (self.demand.r + fx.0 + gx.r).clamp(-1.0, 1.0);
+        self.demand.c = (self.demand.c + fx.1 + gx.c).clamp(-1.0, 1.0);
+        self.demand.i = (self.demand.i + fx.2 + gx.i).clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
                 self.demand.r *= (mood / 60.0).max(0.2).min(1.0);
@@ -482,6 +488,10 @@ impl Simulation {
 
     fn close_month(&mut self) {
         let report = self.budget.report(self);
+        let (pay, _) = crate::grand::monthly_costs(self);
+        for (k, p) in pay.iter().enumerate() {
+            self.grand.paid[k] += p;
+        }
         self.funds += report.net;
         self.budget.last_report = Some(report);
     }
@@ -587,6 +597,7 @@ impl Simulation {
             region: self.region.ctx.as_ref().map(
                 |c| serde_json::json!({ "id": c.region_id, "slot": c.slot, "name": c.city_name }),
             ),
+            grand: self.grand.save(),
         }
     }
 
@@ -595,6 +606,7 @@ impl Simulation {
         let mut sim = Simulation::new(meta.seed, meta.size, None, meta.game_id.clone());
         sim.tick_count = meta.day;
         sim.funds = meta.funds;
+        sim.grand = crate::grand::GrandProjects::load(meta.grand.as_ref());
         for (k, r) in meta.tax_rates.0.iter().enumerate() {
             if let Some(r) = r {
                 sim.budget.set_tax_rate(k as u8 + 1, *r);
@@ -691,10 +703,33 @@ impl Simulation {
             .collect();
         // Un bâtiment touché est démoli en entier (ordre de première rencontre, comme une Map).
         let mut buildings: Vec<(usize, Vec<(i64, i64)>)> = Vec::new();
+        let mut grand_cost = 0.0;
         for &(x, y) in &area {
             let v = self.structures[self.idx(x, y)];
             let t = structure_type(v);
             if t == st::NONE {
+                continue;
+            }
+            if t == st::GRAND {
+                let kind = v & 15;
+                let Some(o) = crate::grand::grand_origin(&self.structures, self.size, kind) else {
+                    continue;
+                };
+                let oi = self.idx(o.0, o.1);
+                if buildings.iter().any(|b| b.0 == oi) {
+                    continue;
+                }
+                let status = &crate::grand::statuses(self)[kind as usize];
+                if status.funded > 0.0 {
+                    return self.refuse(
+                        &format!("{} : déjà financé, il ne se démolit plus", status.name),
+                        0.0,
+                    );
+                }
+                grand_cost += crate::grand::grand_spec(kind)
+                    .map(|s| s.site_cost / 10.0)
+                    .unwrap_or(0.0);
+                buildings.push((oi, crate::grand::grand_footprint(kind, o.0, o.1)));
                 continue;
             }
             let o = structure_origin(v, x, y);
@@ -709,7 +744,7 @@ impl Simulation {
             .iter()
             .filter(|&&(x, y)| self.nets[self.idx(x, y)] != 0)
             .count() as f64;
-        let mut demolish = 0.0;
+        let mut demolish = grand_cost;
         for (i, _) in &buildings {
             if let Some(spec) = structure_spec(structure_type(self.structures[*i])) {
                 demolish += spec.cost / 10.0;
@@ -877,6 +912,42 @@ impl Simulation {
         let mut e = Self::edits();
         self.set(&mut e, Layer::Modules, i, bits | (1 << module));
         self.commit(e, m.cost, false)
+    }
+
+    /// Lance un grand projet régional, coin haut de son emprise en `at`.
+    pub fn place_grand(&mut self, kind: u8, at: (i64, i64)) -> ActionResult {
+        let Some(spec) = crate::grand::grand_spec(kind) else {
+            return self.refuse("Grand projet inconnu", 0.0);
+        };
+        if let Some(p) = crate::grand::placement_problem(self, kind, at.0, at.1) {
+            return self.refuse(&p, 0.0);
+        }
+        let cost = spec.site_cost;
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
+        }
+        let mut e = Self::edits();
+        for y in at.1 - 1..=at.1 + spec.h {
+            for x in at.0 - 1..=at.0 + spec.w {
+                if in_bounds(x, y, self.size) {
+                    let i = self.idx(x, y);
+                    self.set(&mut e, Layer::Trees, i, 0);
+                }
+            }
+        }
+        let v = crate::grand::encode_grand(kind);
+        for (x, y) in crate::grand::grand_footprint(kind, at.0, at.1) {
+            let i = self.idx(x, y);
+            self.set(&mut e, Layer::Structures, i, v);
+            self.set(&mut e, Layer::Zones, i, 0);
+            self.set(&mut e, Layer::Nets, i, 0);
+        }
+        self.commit(e, cost, false)
+    }
+
+    /// Contribution mensuelle de la ville à un grand projet (§ par mois).
+    pub fn set_grand_pledge(&mut self, kind: u8, amount: f64) -> bool {
+        self.grand.set_pledge(kind, amount)
     }
 
     // ---------------------------------------------------------------- quartiers

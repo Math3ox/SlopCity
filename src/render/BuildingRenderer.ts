@@ -11,6 +11,10 @@ import atlasUrl from '../assets/batiments.png';
 import servicesUrl from '../assets/services.png';
 import reseauxUrl from '../assets/reseaux.png';
 import vieUrl from '../assets/vie.png';
+import grandUrl from '../assets/grands-projets.png';
+import { grandKey, grandKindOf, grandOrigin } from '../shared/grand';
+import { GRAND_PROJECTS } from '../shared/region';
+import { Terrain } from '../shared/world';
 import { GARBAGE_VISIBLE } from '../shared/life';
 import { type CivicStructure, isCivic } from '../shared/civic';
 import { STRUCTURES, Structure, structureOrigin, structureType } from '../shared/utilities';
@@ -195,6 +199,36 @@ export async function loadUtilityTextures(): Promise<UtilityTextures> {
   };
 }
 
+/**
+ * Planche des grands projets générée par tools/art/grands_projets.py : une ligne par genre,
+ * cases de largeur `w` et hauteur `h`, coin nord de l'emprise en (ox, oy) dans chaque case.
+ * Aéroport et université : chantier, terminé. Port : chantier et terminé pour l'eau au n, e, s, o.
+ */
+const GRAND_CELLS = [
+  { y: 0, w: 856, h: 568, ox: 288, oy: 140, frames: 2 },
+  { y: 568, w: 576, h: 418, ox: 232, oy: 130, frames: 8 },
+  { y: 986, w: 576, h: 428, ox: 288, oy: 140, frames: 2 },
+] as const;
+
+/** Images des grands projets : [genre][case]. */
+export type GrandTextures = Texture[][];
+
+export async function loadGrandTextures(): Promise<GrandTextures> {
+  const atlas = await Assets.load<Texture>(grandUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  return GRAND_CELLS.map((c) =>
+    Array.from(
+      { length: c.frames },
+      (_, f) => new Texture({ source, frame: new Rectangle(f * c.w, c.y, c.w, c.h) }),
+    ),
+  );
+}
+
 /** Hauteur approximative du toit selon le niveau, pour poser les flammes dessus (pixels). */
 const ROOF_PX = [0, 26, 56, 104];
 
@@ -207,6 +241,10 @@ export interface CivicLayer {
   life?: LifeTextures;
   /** Centrale et pompe à eau (planche reseaux.png). */
   utility?: UtilityTextures;
+  /** Grands projets (planche grands-projets.png). */
+  grand?: GrandTextures;
+  /** Terrain, pour tourner le quai du port vers l'eau. */
+  terrain?: Uint8Array;
 }
 
 /** Une étape de chantier : construction d'un bâtiment, ou sa déconstruction (`reverse`). */
@@ -498,6 +536,7 @@ export class BuildingRenderer {
   applyCivicChanges(structures: readonly number[], modules: readonly number[]): void {
     const civic = this.civic;
     if (!civic) return;
+    if (structures.length) this.grandAt.clear();
     const mark = (i: number) => {
       const x = i % this.size;
       const y = Math.floor(i / this.size);
@@ -562,6 +601,113 @@ export class BuildingRenderer {
       sprite.position.set(px + strip.left - CIVIC_OX, py - CIVIC_OY);
       return sprite;
     });
+  }
+
+  /** Coin et case de planche de chaque grand projet posé (recalculés quand la carte change). */
+  private readonly grandAt = new Map<number, { x: number; y: number; frame: number } | null>();
+  /** Grands projets terminés, par genre. */
+  private readonly grandDone: boolean[] = [];
+
+  /** Avancement des grands projets : un projet qui se termine quitte son chantier. */
+  setGrandDone(kind: number, done: boolean): void {
+    if (Boolean(this.grandDone[kind]) === done) return;
+    this.grandDone[kind] = done;
+    this.grandAt.delete(kind);
+    const civic = this.civic;
+    const o = civic && grandOrigin(civic.structures, kind, this.size);
+    const key = grandKey(kind);
+    if (!o || !key) return;
+    const { w, h } = GRAND_PROJECTS[key];
+    for (let dy = 0; dy < h; dy++)
+      for (let dx = 0; dx < w; dx++)
+        this.dirty.add(this.chunkOf(tileIndex(o.x + dx, o.y + dy, this.size)));
+  }
+
+  /** Côté de l'emprise qui borde le plus d'eau (0 n, 1 e, 2 s, 3 o). */
+  private waterSide(x: number, y: number, w: number, h: number): number {
+    const t = this.civic?.terrain;
+    if (!t) return 2;
+    const water = (tx: number, ty: number) =>
+      tx >= 0 &&
+      ty >= 0 &&
+      tx < this.size &&
+      ty < this.size &&
+      t[tileIndex(tx, ty, this.size)] === Terrain.Water
+        ? 1
+        : 0;
+    const count: [number, number, number, number] = [0, 0, 0, 0];
+    for (let dx = 0; dx < w; dx++) {
+      count[0] += water(x + dx, y - 1);
+      count[2] += water(x + dx, y + h);
+    }
+    for (let dy = 0; dy < h; dy++) {
+      count[3] += water(x - 1, y + dy);
+      count[1] += water(x + w, y + dy);
+    }
+    let best = 2;
+    for (let k = 0; k < 4; k++) if ((count[k] ?? 0) > (count[best] ?? 0)) best = k;
+    return best;
+  }
+
+  /** Tranches du grand projet à dessiner avec la tuile (x, y), si elle est sur son bord avant. */
+  private grandSprites(x: number, y: number, i: number): Sprite[] {
+    const civic = this.civic;
+    if (!civic?.grand) return [];
+    const kind = grandKindOf(civic.structures[i] ?? 0);
+    const key = grandKey(kind);
+    const cell = GRAND_CELLS[kind];
+    if (kind < 0 || !key || !cell) return [];
+    const { w, h } = GRAND_PROJECTS[key];
+    let at = this.grandAt.get(kind);
+    if (at === undefined) {
+      const o = grandOrigin(civic.structures, kind, this.size);
+      const done = this.grandDone[kind] ? 1 : 0;
+      at = o
+        ? { ...o, frame: key === 'port' ? this.waterSide(o.x, o.y, w, h) * 2 + done : done }
+        : null;
+      this.grandAt.set(kind, at);
+    }
+    if (!at) return [];
+    const dx = x - at.x;
+    const dy = y - at.y;
+    // Colonnes d'une demi-tuile : bord avant gauche (dernière rangée), puis bord avant droit.
+    const cols: number[] = [];
+    if (dy === h - 1) cols.push(dx);
+    if (dx === w - 1) cols.push(w + h - 1 - dy);
+    if (cols.length === 0) return [];
+    const tex = civic.grand[kind]?.[at.frame];
+    if (!tex) return [];
+    const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));
+    const p = tileToWorld(at.x, at.y, z);
+    const strips = this.rectStrips(tex, w, h, cell.ox);
+    return cols.map((c) => {
+      const strip = strips[c] as { texture: Texture; left: number };
+      const sprite = this.take(strip.texture, 0, 0);
+      sprite.position.set(Math.round(p.x) + strip.left - cell.ox, Math.round(p.y) - cell.oy);
+      return sprite;
+    });
+  }
+
+  /** Comme civicStrips, pour une emprise de w × h tuiles (coin nord à `ox` dans la case). */
+  private rectStrips(
+    tex: Texture,
+    w: number,
+    h: number,
+    ox: number,
+  ): { texture: Texture; left: number }[] {
+    const cached = this.stripCache.get(tex);
+    if (cached) return cached;
+    const f = tex.frame;
+    const half = TILE_W / 2;
+    const strips: { texture: Texture; left: number }[] = [];
+    for (let c = 0; c < w + h; c++) {
+      const left = c === 0 ? 0 : ox + (c - h) * half;
+      const right = c === w + h - 1 ? f.width : ox + (c + 1 - h) * half;
+      const frame = new Rectangle(f.x + left, f.y, right - left, f.height);
+      strips.push({ texture: new Texture({ source: tex.source, frame }), left });
+    }
+    this.stripCache.set(tex, strips);
+    return strips;
   }
 
   /** Découpes en colonnes des textures des bâtiments de service, gardées d'un bloc à l'autre. */
@@ -657,6 +803,7 @@ export class BuildingRenderer {
         const y = s - x;
         const i = tileIndex(x, y, this.size);
         for (const strip of this.civicSprites(x, y, i)) chunk.addChild(strip);
+        for (const strip of this.grandSprites(x, y, i)) chunk.addChild(strip);
         const site = this.sites.get(i);
         if (site) {
           // Chantier : dessiné par updateSites dans son propre conteneur, à la place du bâtiment.

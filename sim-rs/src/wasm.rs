@@ -251,6 +251,24 @@ impl Engine {
         json(&self.sim.add_module((x as i64, y as i64), module))
     }
 
+    /// Lance un grand projet régional (genre 0 aéroport, 1 port, 2 université).
+    #[wasm_bindgen(js_name = placeGrand)]
+    pub fn place_grand(&mut self, kind: u8, x: f64, y: f64) -> String {
+        json(&self.sim.place_grand(kind, (x as i64, y as i64)))
+    }
+
+    /// Contribution mensuelle de la ville à un grand projet.
+    #[wasm_bindgen(js_name = setGrandPledge)]
+    pub fn set_grand_pledge(&mut self, kind: u8, amount: f64) -> bool {
+        self.sim.set_grand_pledge(kind, amount)
+    }
+
+    /// État des grands projets vus de la ville, en JSON.
+    #[wasm_bindgen(js_name = grandStatus)]
+    pub fn grand_status(&self) -> String {
+        json(&crate::grand::statuses(&self.sim))
+    }
+
     pub fn undo(&mut self) -> String {
         json(&self.sim.undo())
     }

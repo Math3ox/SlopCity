@@ -16,6 +16,7 @@ import {
   loadCivicTextures,
   loadLifeTextures,
   loadUtilityTextures,
+  loadGrandTextures,
 } from './render/BuildingRenderer';
 import { EventBubbles } from './render/EventBubbles';
 import { loadConstructionTextures } from './render/construction';
@@ -26,6 +27,7 @@ import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
 import { DistrictPanel } from './ui/DistrictPanel';
+import { GrandPanel } from './ui/GrandPanel';
 import { DistrictRenderer } from './render/DistrictRenderer';
 import type { District } from './shared/districts';
 import { GameClock } from './ui/GameClock';
@@ -241,6 +243,8 @@ async function boot(): Promise<void> {
       textures: await loadCivicTextures(),
       life: await loadLifeTextures(),
       utility: await loadUtilityTextures(),
+      grand: await loadGrandTextures(),
+      terrain,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
@@ -337,13 +341,33 @@ async function boot(): Promise<void> {
     setTool: (tool) => tools.setTool(tool),
     onOpen(open) {
       districtPanelOpen = open;
-      // Le panneau prend la place des finances.
+      // Le panneau prend la place des finances et des grands projets.
       if (open && !byId('budget').hidden) byId('budget-close').click();
+      if (open && grandPanel.isOpen) void grandPanel.toggle(false);
       updateDistrictView();
     },
     toast: (m) => toast(m),
   });
   byId('district-open').addEventListener('click', () => districtPanel.toggle(true));
+  // Grands projets de la région : même place que les quartiers et les finances.
+  const grandPanel = new GrandPanel(sim, {
+    toast: (m) => toast(m),
+    place: (kind) => tools.placeGrand(kind),
+    focus([x, y, w, h]) {
+      const p = tileToWorld(x + w / 2, y + h / 2);
+      camera.x = p.x;
+      camera.y = p.y;
+      camera.apply();
+    },
+    onStatus(status) {
+      for (const st of status) buildingLayer.setGrandDone(st.kind, st.state === 'termine');
+    },
+    onOpen(open) {
+      if (!open) return;
+      if (!byId('budget').hidden) byId('budget-close').click();
+      if (districtPanel.isOpen) void districtPanel.toggle(false);
+    },
+  });
   const tools = new ToolController(
     sim,
     camera,
@@ -390,9 +414,12 @@ async function boot(): Promise<void> {
         districtLayer.applyChanges(changes);
         if (districtPanel.isOpen) void districtPanel.refresh();
       },
+      inspectGrand: () => void grandPanel.toggle(true),
+      structuresChanged: () => void grandPanel.refresh(),
     },
   );
   tools.setFunds(snapshot.funds);
+  void grandPanel.refresh();
   toolButtons.forEach((b) =>
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
   );
@@ -497,6 +524,7 @@ async function boot(): Promise<void> {
       clock.onTick(s);
       if (s.tick - stockDay >= 30) {
         stockDay = s.tick;
+        void grandPanel.refresh();
         void sim.getStock().then((g) => {
           stock.set(g);
           civicPanel.refresh();
@@ -613,6 +641,7 @@ async function boot(): Promise<void> {
       pedestrians,
       districts: districtLayer,
       districtPanel,
+      grandPanel,
       region: regionScreen,
     },
   });

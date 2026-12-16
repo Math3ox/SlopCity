@@ -7,9 +7,9 @@ import type { NetworkStats } from './utilities';
  * des accords (achat ou vente d'électricité, d'eau, de ramassage des ordures) et par les
  * routes qui franchissent la frontière (travailleurs, commerce).
  *
- * Les grands projets partagés (aéroport régional…) viendront s'ajouter dans
- * `RegionData.projects` : chacun produit des effets (`RegionEffect`) que les villes
- * reçoivent selon leur distance, sans toucher au reste du modèle.
+ * Les grands projets partagés (aéroport, port, université) sont dans `RegionData.projects` :
+ * une ville les accueille, toutes les financent, et la simulation calcule leurs effets
+ * selon la distance (sim-rs/src/grand.rs).
  */
 
 /** Villes par côté de la région (4 × 4 = 16 villes). */
@@ -120,20 +120,21 @@ export interface RegionCity {
   thumb: string | null;
 }
 
-/** Grand projet partagé (aéroport régional…). Format réservé, aucun type n'existe encore. */
+/** Grand projet partagé (aéroport régional…), accueilli par une ville et financé par toutes. */
 export interface GrandProject {
+  /** Une seule construction de chaque genre par région : l'identifiant est le genre. */
   id: string;
-  /** Clé dans PROJECT_TYPES. */
-  type: string;
+  /** Genre : clé de GRAND_PROJECTS. */
+  type: GrandKey;
   /** Ville qui l'accueille. */
   slot: number;
-  /** Avancement du chantier, de 0 à 1. */
+  /** Avancement du chantier, de 0 à 1 (contributions / coût). */
   progress: number;
   /** Ce que chaque ville a versé, en §, par numéro de case. */
   contributions: Record<number, number>;
 }
 
-/** Effet d'un grand projet (ou d'une autre source régionale) sur une ville. */
+/** Effet d'une source régionale sur une ville (réservé ; les grands projets sont calculés par la simulation). */
 export interface RegionEffect {
   label: string;
   /** Ajouté à la demande RCI (de -1 à 1). */
@@ -142,14 +143,83 @@ export interface RegionEffect {
   monthly?: number;
 }
 
-/** Type de grand projet : ce qu'il apporte à une ville située à `distance` cases de région. */
-export interface ProjectType {
+/** Genres de grands projets, dans l'ordre des genres de la simulation (sim-rs/src/grand.rs). */
+export type GrandKey = 'aeroport' | 'port' | 'universite';
+export const GRAND_KEYS: readonly GrandKey[] = ['aeroport', 'port', 'universite'];
+
+/** Fiche d'un grand projet, pour l'affichage (les règles sont dans sim-rs/src/grand.rs). */
+export interface GrandInfo {
   name: string;
-  effects(project: GrandProject, distance: number): RegionEffect[];
+  /** Emprise : w tuiles le long de x, h le long de y. */
+  w: number;
+  h: number;
+  /** Ce qu'il apporte, en une phrase. */
+  pitch: string;
+  /** Condition de pose en plus de la place libre. */
+  rule?: string;
 }
 
-/** Types de grands projets connus. Vide pour l'instant : les grands projets viendront ici. */
-export const PROJECT_TYPES: Record<string, ProjectType> = {};
+export const GRAND_PROJECTS: Record<GrandKey, GrandInfo> = {
+  aeroport: {
+    name: 'Grand aéroport',
+    w: 10,
+    h: 5,
+    pitch: 'Commerce et industrie dans toute la région, redevances pour la ville hôte. Bruyant.',
+  },
+  port: {
+    name: 'Port de commerce',
+    w: 6,
+    h: 4,
+    pitch: 'Forte demande industrielle autour de lui, droits de port pour la ville hôte.',
+    rule: 'Doit border l’eau (rivière ou lac).',
+  },
+  universite: {
+    name: 'Université',
+    w: 5,
+    h: 5,
+    pitch: 'Attire des habitants dans la ville hôte et ses voisines, frais d’inscription.',
+  },
+};
+
+/** Grand projet tel que la simulation de la ville jouée le reçoit. */
+export interface ContextProject {
+  type: GrandKey;
+  slot: number;
+  hostName: string;
+  /** Distance en villes entre la ville jouée et l'hôte. */
+  distance: number;
+  /** Ce que les autres villes que la ville jouée ont versé. */
+  fundedOthers: number;
+}
+
+/** Ce que la simulation dit des grands projets, vus de la ville jouée. */
+export interface GrandStatus {
+  kind: number;
+  type: GrandKey;
+  name: string;
+  state: 'libre' | 'chantier' | 'termine';
+  here: boolean;
+  hostName: string;
+  distance: number;
+  cost: number;
+  funded: number;
+  progress: number;
+  pledge: number;
+  paid: number;
+  at: [number, number, number, number] | null;
+  operating: boolean;
+  note: string;
+  effect: { r: number; c: number; i: number; monthly: number };
+  minPopulation: number;
+  regionPopulation: number;
+  siteCost: number;
+  upkeep: number;
+  w: number;
+  h: number;
+}
+
+/** Contributions mensuelles proposées (§ par mois). */
+export const GRAND_PLEDGES = [0, 250, 500, 1000, 2000, 4000];
 
 export interface RegionData {
   version: number;
@@ -245,8 +315,12 @@ export interface RegionContext {
   neighbors: Partial<Record<Side, NeighborInfo>>;
   /** Accords où la ville est vendeuse ou acheteuse. */
   deals: Deal[];
-  /** Effets des grands projets. */
+  /** Autres effets régionaux (réservé). */
   effects: RegionEffect[];
+  /** Grands projets de la région. */
+  projects: ContextProject[];
+  /** Habitants des autres villes de la région (conditions des grands projets). */
+  regionPopulation: number;
 }
 
 /** Distance entre deux cases de la région (en villes, diagonale comprise). */
@@ -286,11 +360,20 @@ export function regionContext(region: RegionData, slot: number): RegionContext {
       availableJobs,
     };
   }
-  const effects: RegionEffect[] = [];
-  for (const p of region.projects) {
-    const type = PROJECT_TYPES[p.type];
-    if (type) effects.push(...type.effects(p, slotDistance(slot, p.slot)));
-  }
+  const projects: ContextProject[] = region.projects
+    .filter((p) => GRAND_KEYS.includes(p.type))
+    .map((p) => ({
+      type: p.type,
+      slot: p.slot,
+      hostName: region.cities[p.slot]?.name ?? `Ville ${p.slot + 1}`,
+      distance: slotDistance(slot, p.slot),
+      fundedOthers: Object.entries(p.contributions)
+        .filter(([s]) => Number(s) !== slot)
+        .reduce((a, [, v]) => a + v, 0),
+    }));
+  const regionPopulation = region.cities
+    .filter((c) => c.slot !== slot && c.gameId && c.summary)
+    .reduce((a, c) => a + (c.summary?.population ?? 0), 0);
   return {
     regionId: region.id,
     regionName: region.name,
@@ -299,7 +382,9 @@ export function regionContext(region: RegionData, slot: number): RegionContext {
     cityName: region.cities[slot]?.name ?? `Ville ${slot + 1}`,
     neighbors,
     deals: region.deals.filter((d) => d.seller === slot || d.buyer === slot),
-    effects,
+    effects: [],
+    projects,
+    regionPopulation,
   };
 }
 
@@ -334,6 +419,8 @@ export function spareOf(
 export interface RegionReport {
   summary: CitySummary;
   links: Record<Side, BorderLinks>;
+  /** Grands projets accueillis ou financés par la ville. */
+  projects: { type: GrandKey; here: boolean; paid: number }[];
   /** Vignette : une valeur par case (voir THUMB). */
   thumb: Uint8Array;
 }
@@ -382,4 +469,38 @@ export const THUMB = {
   Civic: 9,
   Plant: 10,
   Park: 11,
+  /** Grand projet : le niveau (bits 4-5) donne son genre. */
+  Grand: 12,
 } as const;
+
+/** Coûts des grands projets (copie de sim-rs/src/grand.rs, pour l'écran de la région). */
+export const GRAND_COSTS: Record<GrandKey, number> = {
+  aeroport: 80_000,
+  port: 60_000,
+  universite: 50_000,
+};
+
+/**
+ * Met à jour les grands projets du fichier de région avec le rapport de la ville jouée :
+ * projets qu'elle accueille (ajoutés, ou retirés s'ils ont disparu de sa carte) et ses
+ * contributions. Renvoie les projets qui viennent de se terminer.
+ */
+export function mergeProjects(region: RegionData, slot: number, report: RegionReport): GrandKey[] {
+  const before = new Map(region.projects.map((p) => [p.type, p.progress]));
+  const hosted = new Set(report.projects.filter((p) => p.here).map((p) => p.type));
+  region.projects = region.projects.filter((p) => p.slot !== slot || hosted.has(p.type));
+  for (const type of hosted) {
+    if (!region.projects.some((p) => p.type === type)) {
+      region.projects.push({ id: type, type, slot, progress: 0, contributions: {} });
+    }
+  }
+  for (const p of region.projects) {
+    const mine = report.projects.find((r) => r.type === p.type);
+    if (mine && mine.paid > 0) p.contributions[slot] = mine.paid;
+    const total = Object.values(p.contributions).reduce((a, v) => a + v, 0);
+    p.progress = Math.min(1, total / GRAND_COSTS[p.type]);
+  }
+  return region.projects
+    .filter((p) => p.progress >= 1 && (before.get(p.type) ?? 0) < 1)
+    .map((p) => p.type);
+}

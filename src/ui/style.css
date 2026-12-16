@@ -69,7 +69,8 @@ button {
 #budget,
 #saves,
 #inspector,
-#district-panel {
+#district-panel,
+#grand-panel {
   zoom: var(--hud-zoom);
 }
 
@@ -1064,4 +1065,110 @@ body.paused #date {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- grands projets */
+#grand-panel {
+  position: fixed;
+  right: 8px;
+  top: 48px;
+  width: 460px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 6px 14px 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+}
+#grand-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -10px 6px;
+  padding: 0 4px 0 10px;
+  background: var(--red);
+  color: #faecd2;
+}
+#grand-panel h2 {
+  margin: 0;
+  font: inherit;
+}
+#grand-panel header .flat {
+  height: 28px;
+  color: inherit;
+}
+#grand-panel p {
+  margin: 4px 0;
+}
+.grand-intro {
+  opacity: 0.8;
+}
+.grand {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--px) solid var(--dark);
+}
+.grand-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.grand-head strong {
+  flex: 1;
+  font-weight: normal;
+  color: var(--red);
+}
+.grand-head em {
+  font-style: normal;
+}
+.grand.termine .grand-head em {
+  color: var(--green);
+}
+.grand-effect {
+  color: var(--green);
+}
+.grand-note {
+  opacity: 0.75;
+}
+.grand-bar {
+  height: 12px;
+  margin: 6px 0;
+  background: var(--dark);
+  border: var(--px) solid var(--ink);
+}
+.grand-bar i {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+.grand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.grand-actions select {
+  font: inherit;
+  height: 30px;
+  color: var(--ink);
+  background: var(--light);
+  border: var(--px) solid var(--ink);
+}
+#grand-panel button.wide {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--base);
+  border: var(--px) solid var(--ink);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--light),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--dark);
+}
+#grand-panel button.wide:hover {
+  background: var(--hover);
+}
+#grand-panel button:disabled {
+  cursor: default;
+  opacity: 0.55;
 }

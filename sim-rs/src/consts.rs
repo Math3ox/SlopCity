@@ -142,6 +142,8 @@ pub mod st {
     pub const BOULES: u8 = 10;
     pub const NUCLEAR_PLANT: u8 = 11;
     pub const WIND_TURBINE: u8 = 12;
+    /// Grand projet régional : les 4 bits bas donnent son genre (voir `grand`), pas sa position.
+    pub const GRAND: u8 = 13;
 }
 
 #[derive(Clone, Copy, Debug)]

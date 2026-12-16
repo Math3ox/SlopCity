@@ -656,11 +656,85 @@ I['decree'] = [
 "................",
 "................"]
 
+# Grands projets : avion de ligne vu de dessus.
+I['plane'] = [
+"................",
+".......kk.......",
+"......kwwk......",
+"......kwwk......",
+"......kwwk......",
+"....kkkwwkkk....",
+"..kkwwwwwwwwkk..",
+".kwwwwwwwwwwwwk.",
+".kkkkkwwwwkkkkk.",
+".....kwwwwk.....",
+"......kwwk......",
+"......kwwk......",
+".....kkwwkk.....",
+"....kwwwwwwk....",
+"....kkkkkkkk....",
+"................"]
+# Port de commerce : ancre.
+I['anchor'] = [
+"................",
+".......kk.......",
+"......kbbk......",
+"......kbbk......",
+".......kk.......",
+"....kkkbbkkk....",
+"....kbbbbbbk....",
+"....kkkbbkkk....",
+".......kbk......",
+".kk....kbk....kk",
+".kbk...kbk...kbk",
+"..kbk..kbk..kbk.",
+"...kbbkkbkkbbk..",
+"....kkbbbbbkk...",
+"......kkkkk.....",
+"................"]
+# Université : toque d'étudiant.
+I['univ'] = [
+"................",
+"................",
+".......kk.......",
+".....kkddkk.....",
+"...kkddddddkk...",
+".kkddddddddddkk.",
+"kddddddddddddddk",
+".kkddddddddddkky",
+"...kkddddddkk.ky",
+"....kkkddkkk..ky",
+"....kdkkkkdk..ky",
+"....kddddddk.kyy",
+"....kddddddk.kYk",
+".....kkkkkk...k.",
+"................",
+"................"]
+# Barrage hydroélectrique : voûte de béton et chute d'eau.
+I['dam'] = [
+"................",
+"................",
+"bbbbbbbbbbbbbbbb",
+"BbBbBbBbBbBbBbBb",
+"kkkkkkkkkkkkkkkk",
+"kwwwwwwwwwwwwwwk",
+".kgggggggggggggk",
+".kgggggllggggggk",
+"..kggggllgggggk.",
+"..kggggllgggggk.",
+"...kgggllggggk..",
+"...kgggllggggk..",
+"....kkkllkkkk...",
+"...lllllllllll..",
+"..bbbbbbbbbbbbb.",
+"................"]
+
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
          'plant', 'pipe', 'traffic', 'civic', 'police', 'fire', 'health', 'school',
-         'coverage', 'avenue', 'highway', 'ramp', 'district', 'brush', 'eraser', 'decree']
+         'coverage', 'avenue', 'highway', 'ramp', 'district', 'brush', 'eraser', 'decree',
+         'plane', 'anchor', 'univ', 'dam']
 
 if __name__ == '__main__':
     import sys
