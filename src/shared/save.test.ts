@@ -3,7 +3,8 @@ import { Simulation } from '../sim/simulation';
 import { Net, Service, Structure } from './utilities';
 import { Terrain, tileIndex } from './world';
 import { Zone } from './zones';
-import { decodeSave, encodeSave } from './save';
+import { SAVE_V1, SAVE_V1_EXPECTED } from './fixtures/save-v1';
+import { SAVE_VERSION, decodeSave, encodeSave, migrateSave } from './save';
 
 describe('sauvegarde', () => {
   it('retrouve la même partie après enregistrement et chargement', async () => {
@@ -51,5 +52,55 @@ describe('sauvegarde', () => {
     const data = sim.toSave();
     delete data.layers.zones;
     expect(Simulation.fromSave(data).zones).toEqual(new Uint8Array(16 * 16));
+  });
+
+  it('recharge une vraie sauvegarde de la version 1 (jeu d’avant les versions)', async () => {
+    // Écrite par le jeu tel qu'il était au moment de la PR 25 : ville de 1 543 habitants.
+    const expected = SAVE_V1_EXPECTED;
+    const data = await decodeSave(SAVE_V1);
+    expect(data.version).toBe(SAVE_VERSION);
+    expect(data.gameId).toMatch(/^v1-7-/);
+    const sim = Simulation.fromSave(data);
+    const snap = sim.snapshot();
+    expect(snap.population).toBe(expected.population);
+    expect(snap.jobs).toBe(expected.jobs);
+    expect(snap.funds).toBe(expected.funds);
+    expect(snap.tick).toBe(expected.tick);
+    expect(sim.population.count).toBeGreaterThan(0);
+    expect(sim.districtRules.toSave()[0]?.name).toBe('Centre');
+    // Et elle se réenregistre au nouveau format sans rien perdre.
+    const again = Simulation.fromSave(await decodeSave(await encodeSave(sim.toSave())));
+    expect(again.snapshot().population).toBe(expected.population);
+    expect(again.gameId).toBe(data.gameId);
+  });
+
+  it('convertit une version 1 en version actuelle', () => {
+    const v1 = { version: 1, seed: 4, savedAt: 9, layers: {} };
+    const now = migrateSave(v1);
+    expect(now.version).toBe(SAVE_VERSION);
+    expect(now.gameId).toBe('v1-4-9');
+  });
+
+  it('garde l’identifiant de la partie et écrit le résumé', async () => {
+    const sim = new Simulation(5, 16);
+    const data = await decodeSave(await encodeSave(sim.toSave()));
+    expect(data.gameId).toBe(sim.gameId);
+    expect(data.summary).toEqual({ population: 0 });
+    expect(new Simulation(5, 16).gameId).not.toBe(sim.gameId);
+  });
+
+  it('refuse une sauvegarde d’une version future du jeu, avec un message clair', async () => {
+    const sim = new Simulation(1, 16);
+    const text = await encodeSave({ ...sim.toSave(), version: SAVE_VERSION + 1 });
+    await expect(decodeSave(text)).rejects.toThrow(/plus récente/);
+  });
+
+  it('ignore un calque inconnu et accepte un fichier avec retours à la ligne', async () => {
+    const sim = new Simulation(2, 16);
+    const data = sim.toSave();
+    data.layers.calqueDuFutur = new Uint8Array(16 * 16).fill(3);
+    const text = (await encodeSave(data)).replace(/(.{76})/g, '$1\r\n') + '\n';
+    const back = Simulation.fromSave(await decodeSave(text));
+    expect(back.terrain).toEqual(sim.terrain);
   });
 });

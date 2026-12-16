@@ -1,7 +1,7 @@
 import type { ActionResult, SimSnapshot } from '../shared/api';
 import type { TileReport } from '../shared/population';
 import { isMonthStart } from '../shared/calendar';
-import { SAVE_VERSION, type SaveData } from '../shared/save';
+import { SAVE_VERSION, type SaveData, newGameId } from '../shared/save';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { MAP_SIZE, Terrain, inBounds, tileIndex } from '../shared/world';
 import {
@@ -133,6 +133,8 @@ export class Simulation {
   power: NetworkStats = { capacity: 0, demand: 0 };
   water: NetworkStats = { capacity: 0, demand: 0 };
   funds = START_FUNDS;
+  /** Identifiant de la partie, gardé d'une sauvegarde à l'autre. */
+  gameId = newGameId();
   readonly budget = new Budget();
   /** Les habitants, par foyers (voir population.ts). */
   readonly population: Population;
@@ -332,12 +334,15 @@ export class Simulation {
       layers,
       districts: this.districtRules.toSave(),
       savedAt: Date.now(),
+      gameId: this.gameId,
+      summary: { population: this.stats.population },
     };
   }
 
   /** Recrée une partie depuis une sauvegarde. L'historique d'annulation repart à zéro. */
   static fromSave(data: SaveData): Simulation {
     const sim = new Simulation(data.seed, data.size);
+    sim.gameId = data.gameId;
     sim.tickCount = data.day;
     sim.funds = data.funds;
     for (const [zone, rate] of Object.entries(data.taxRates)) {
