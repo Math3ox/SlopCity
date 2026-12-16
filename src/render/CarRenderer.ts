@@ -60,6 +60,8 @@ export class CarRenderer {
   private target = 0;
   private readonly cars: Car[] = [];
   private seed = 1;
+  /** Altitude des tabliers de pont (m), pour que les voitures montent sur le dos d'âne. */
+  deckAt: ((xm: number, ym: number) => number | undefined) | undefined;
 
   constructor(
     private readonly textures: CarTextures,
@@ -157,7 +159,9 @@ export class CarRenderer {
       const lane = spec?.lane ?? 0.13;
       const x = ax + 0.5 + dx * f - dy * lane;
       const y = ay + 0.5 + dy * f + dx * lane;
-      const z = Math.max(0, this.heights.heightAt(x * TILE_M, y * TILE_M));
+      const xm = x * TILE_M;
+      const ym = y * TILE_M;
+      const z = this.deckAt?.(xm, ym) ?? Math.max(0, this.heights.heightAt(xm, ym));
       const p = tileToWorld(x, y, z);
       car.sprite.position.set(Math.round(p.x), Math.round(p.y));
       const dir = dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3;
