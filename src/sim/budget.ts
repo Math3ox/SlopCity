@@ -107,6 +107,11 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
       structureUpkeep(sim, Structure.Garden) +
       structureUpkeep(sim, Structure.Boules),
   },
+  {
+    id: 'ordonnances',
+    label: 'Ordonnances des quartiers',
+    monthly: (sim) => sim.districtRules.policyCost(sim),
+  },
   // Services publics : bâtiment et modules installés.
   ...CIVIC_STRUCTURES.map((type) => ({
     id: `service-${type}`,
@@ -154,11 +159,20 @@ export class Budget {
 
   /** Budget prévu pour un mois avec l'état actuel de la ville. */
   report(sim: Simulation): BudgetReport {
-    const income: BudgetLine[] = TAXED_ZONES.map((zone) => ({
-      id: `impots-${zone}`,
-      label: `Impôts zone ${ZONE_NAMES[zone]} (${this.taxRates[zone]} %)`,
-      amount: Math.round((this.taxBase(sim, zone) * this.taxRates[zone]) / 100),
-    }));
+    const income: BudgetLine[] = TAXED_ZONES.map((zone) => {
+      // Les quartiers peuvent avoir leurs propres taux : on prend la moyenne pondérée.
+      const avg = sim.districtRules.averageRate(sim, zone);
+      const rate = avg ?? this.taxRates[zone];
+      const shown =
+        avg === null || Math.abs(avg - this.taxRates[zone]) < 0.05
+          ? `${this.taxRates[zone]} %`
+          : `${this.taxRates[zone]} %, quartiers compris ${avg.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`;
+      return {
+        id: `impots-${zone}`,
+        label: `Impôts zone ${ZONE_NAMES[zone]} (${shown})`,
+        amount: Math.round((this.taxBase(sim, zone) * rate) / 100),
+      };
+    });
     const lines = (items: BudgetItem[]): BudgetLine[] =>
       items
         .map((it) => ({ id: it.id, label: it.label, amount: Math.round(it.monthly(sim)) }))

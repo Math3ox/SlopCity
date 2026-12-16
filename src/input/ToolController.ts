@@ -43,7 +43,12 @@ export type ToolName =
   | 'landfill'
   | 'square'
   | 'garden'
-  | 'boules';
+  | 'boules'
+  | 'district'
+  | 'undistrict';
+
+/** Outils des quartiers : pinceau et gomme. */
+export const DISTRICT_TOOLS: readonly ToolName[] = ['district', 'undistrict'];
 
 /** Type de voie posé par chaque outil de route. */
 const ROAD_TOOLS: Partial<Record<ToolName, BuiltRoad>> = {
@@ -99,6 +104,12 @@ interface ToolUi {
   setView?(view: ServiceView): void;
   /** Clic avec l'outil de sélection sur un bâtiment de service (ou ailleurs : undefined). */
   inspect?(tile: Tile | undefined): void;
+  /** Quartier que peint le pinceau (créé au besoin), ou 0 si impossible. */
+  districtBrush?(): Promise<number>;
+  /** Couleur de l'aperçu du pinceau des quartiers. */
+  districtColor?(): number;
+  /** Quartiers peints ou effacés : [index, numéro…]. */
+  districtChanges?(changes: readonly number[]): void;
 }
 
 /**
@@ -184,6 +195,8 @@ export class ToolController {
       else if (key === '9') this.setTool('square');
       else if (key === '0') this.setTool('garden');
       else if (key === 'k') this.setTool('boules');
+      else if (key === 'g') this.setTool('district');
+      else if (key === 'x') this.setTool('undistrict');
       else if (key === 'escape') {
         if (this.start) this.cancel();
         else this.setTool('select');
@@ -278,6 +291,7 @@ export class ToolController {
     if (road !== undefined) {
       return roadPathCost(tiles, this.terrain, this.roads.roads, undefined, road);
     }
+    if (DISTRICT_TOOLS.includes(this.tool)) return 0;
     // Même calcul que la simulation : zones, lignes et tuyaux, bâtiments touchés.
     let zoned = 0;
     let nets = 0;
@@ -307,6 +321,8 @@ export class ToolController {
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined && isPark(structure)) return 0x6ccf5a;
     if (structure !== undefined && isCivic(structure)) return 0x8fb0ff;
+    if (this.tool === 'district') return this.ui.districtColor?.() ?? 0xffffff;
+    if (this.tool === 'undistrict') return 0xd0c8b8;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
@@ -349,6 +365,8 @@ export class ToolController {
     } else {
       label.hidden = true;
     }
+    // Peindre un quartier est gratuit : pas de bulle de prix.
+    if (DISTRICT_TOOLS.includes(this.tool)) label.hidden = true;
     this.preview.setPreview(tiles, color);
   }
 
@@ -372,6 +390,12 @@ export class ToolController {
       else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
       else if (ROAD_TOOLS[this.tool] !== undefined) {
         result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);
+      } else if (this.tool === 'district') {
+        const id = (await this.ui.districtBrush?.()) ?? 0;
+        if (!id) return;
+        result = await this.sim.paintDistrict(start, current, id);
+      } else if (this.tool === 'undistrict') {
+        result = await this.sim.paintDistrict(start, current, 0);
       } else result = await this.sim.bulldoze(start, current);
       this.handle(result);
     } finally {
@@ -391,6 +415,7 @@ export class ToolController {
     this.buildings.applyChanges(result.buildingChanges);
     this.utilities.applyChanges(result.netChanges, result.structureChanges);
     this.buildings.applyCivicChanges(result.structureChanges, result.moduleChanges);
+    if (result.districtChanges.length) this.ui.districtChanges?.(result.districtChanges);
     if (result.coverage && result.landValue) {
       this.utilities.setCoverage(result.coverage, result.landValue);
     }

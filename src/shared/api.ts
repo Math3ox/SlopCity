@@ -7,6 +7,7 @@ import type { TileReport } from './population';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 import type { CityEvent, LifeLayers, LifeStats } from './life';
+import type { DistrictInfo, PolicyId } from './districts';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -81,6 +82,8 @@ export interface ActionResult {
   buildingChanges: number[];
   /** Modules des bâtiments de service modifiés, même format. */
   moduleChanges: number[];
+  /** Quartiers peints ou effacés, même format. */
+  districtChanges: number[];
   /** Nouvelle carte des services (bits Service), présente quand l'action a réussi. */
   services?: Uint8Array;
   /** Nouvelle couverture des services publics (voir computeCoverage), idem. */
@@ -141,6 +144,25 @@ export interface SimApi {
   placeStructure(type: Exclude<Structure, 0>, at: Tile): ActionResult;
   /** Installe le module n° `module` sur le bâtiment de service qui occupe `at`. */
   addModule(at: Tile, module: number): ActionResult;
+  /** Renvoie une copie de la carte des quartiers (0 = hors quartier). */
+  getDistrictMap(): Uint8Array;
+  /** Quartiers, leurs règles et leurs statistiques. */
+  getDistricts(): DistrictInfo;
+  /** Crée un quartier (nom proposé si absent). Renvoie son numéro, ou null s'il y en a trop. */
+  createDistrict(name?: string): number | null;
+  /** Supprime un quartier. Renvoie les tuiles effacées [index, 0…] et la valeur du terrain. */
+  deleteDistrict(id: number): { districtChanges: number[]; landValue: Uint8Array };
+  renameDistrict(id: number, name: string): DistrictInfo;
+  /** Taux propre au quartier (en %), ou null pour suivre la ville. */
+  setDistrictTax(id: number, zone: TaxedZone, rate: number | null): DistrictInfo;
+  /** Prend ou abroge une ordonnance. Renvoie aussi la nouvelle valeur du terrain. */
+  setDistrictPolicy(
+    id: number,
+    policy: PolicyId,
+    on: boolean,
+  ): { info: DistrictInfo; landValue: Uint8Array };
+  /** Peint un quartier (0 = retirer) sur le rectangle entre deux tuiles. Gratuit, annulable. */
+  paintDistrict(from: Tile, to: Tile, id: number): ActionResult;
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

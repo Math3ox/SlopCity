@@ -123,6 +123,34 @@ const api: SimApi = {
   undo() {
     return sim.undo();
   },
+  getDistrictMap() {
+    const copy = sim.districts.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getDistricts() {
+    return sim.districtInfo();
+  },
+  createDistrict(name) {
+    return sim.createDistrict(name);
+  },
+  deleteDistrict(id) {
+    return { districtChanges: sim.deleteDistrict(id), landValue: sim.landValue.slice() };
+  },
+  renameDistrict(id, name) {
+    sim.renameDistrict(id, name);
+    return sim.districtInfo();
+  },
+  setDistrictTax(id, zone, rate) {
+    sim.setDistrictTax(id, zone, rate);
+    return sim.districtInfo();
+  },
+  setDistrictPolicy(id, policy, on) {
+    sim.setDistrictPolicy(id, policy, on);
+    return { info: sim.districtInfo(), landValue: sim.landValue.slice() };
+  },
+  paintDistrict(from, to, id) {
+    return sim.paintDistrict(from, to, id);
+  },
   start(onTick) {
     listener = onTick;
     restartTimer();

@@ -583,11 +583,84 @@ I['ramp'] = [
 "................",
 "................"]
 
+# Quartiers : un pan de carte bordé de pointillés, planté d'un fanion.
+I['district'] = [
+"................",
+"..........kk....",
+".........krrk...",
+"........krrrRk..",
+"........kRRRk...",
+"........kk.k....",
+"..k.k.k.kGGk.k..",
+".kGGGGGGGkGGGGk.",
+"..GGGGGGGkGGGG..",
+".kGGHGGGGkGHGGk.",
+"..GGGGGGkkkGGG..",
+".kGGGGHGGGGGGGk.",
+"..GGGGGGGGHGGG..",
+".kGGGGGGGGGGGGk.",
+"..k.k.k.k.k.k...",
+"................"]
+# Peindre un quartier : pinceau trempé dans la couleur.
+I['brush'] = [
+"................",
+"............kk..",
+"...........kNNk.",
+"..........kNNk..",
+".........kNNk...",
+"........kNNk....",
+".......kNNk.....",
+"......kggk......",
+".....kgwgk......",
+"....kbbgk.......",
+"...kbbbbk.......",
+"..kbBbbk........",
+"..kbBBk.........",
+".kBBkk..........",
+".kkk............",
+"................"]
+# Retirer du quartier : gomme.
+I['eraser'] = [
+"................",
+"................",
+"........kkk.....",
+".......krrrk....",
+"......krrrrrk...",
+".....krrrrrrRk..",
+"....kwkrrrrRk...",
+"...kwwwkrrRk....",
+"..kwwwwwkRk.....",
+"..kswwwwwk......",
+"...kswwwk.......",
+"....kssk........",
+".....kk.........",
+"..........kkkk..",
+"................",
+"................"]
+# Ordonnances : arrêté municipal roulé, cachet de cire rouge.
+I['decree'] = [
+"................",
+"...kkkkkkkkkk...",
+"..kwswwwwwwwsk..",
+"..kskkkkkkkksk..",
+"...kwwwwwwwwk...",
+"...kwkkkkkkwk...",
+"...kwwwwwwwwk...",
+"...kwkkkkkwwk...",
+"...kwwwwwwwwk...",
+"...kwkkkkrrwk...",
+"...kwwwwrrrrk...",
+"..kskkkkrRRrk...",
+"..kwswwwwrrsk...",
+"...kkkkkkkkk....",
+"................",
+"................"]
+
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
          'plant', 'pipe', 'traffic', 'civic', 'police', 'fire', 'health', 'school',
-         'coverage', 'avenue', 'highway', 'ramp']
+         'coverage', 'avenue', 'highway', 'ramp', 'district', 'brush', 'eraser', 'decree']
 
 if __name__ == '__main__':
     import sys

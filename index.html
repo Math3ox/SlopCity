@@ -23,6 +23,7 @@
           <p>E / O / V : vues électricité, eau et trafic · U : vues des services</p>
           <p>4 à 7 : police, pompiers, santé, école</p>
           <p>8 : décharge · 9 / 0 / K : square, jardin, pétanque</p>
+          <p>N : quartiers (impôts et ordonnances) · G / X : peindre, retirer</p>
           <p>Espace : pause · F : finances · Ctrl+S : enregistrer</p>
           <p>F11 : plein écran</p>
         </div>
@@ -100,6 +101,13 @@
         data-help="Propreté et parcs : décharge, square, jardin"
       >
         <i class="ico vie" style="--i: 2"></i>
+      </button>
+      <button
+        class="btn"
+        data-group="districts"
+        data-help="Quartiers : peindre, nommer, impôts et ordonnances locales"
+      >
+        <i class="ico" style="--i: 33"></i>
       </button>
       <button class="btn" data-tool="bulldoze" data-help="Bulldozer : démolir (B)">
         <i class="ico" style="--i: 4"></i>
@@ -237,6 +245,24 @@
           <i class="ico vie" style="--i: 3"></i><span>Pétanque</span><em>250 §</em>
         </button>
       </div>
+      <div class="flyout panel" data-flyout="districts" hidden>
+        <h2>Quartiers</h2>
+        <button
+          data-tool="district"
+          data-help="Peindre le quartier choisi dans le panneau, ou un nouveau. Gratuit (G)"
+        >
+          <i class="ico" style="--i: 34"></i><span>Peindre un quartier</span><em>gratuit</em>
+        </button>
+        <button data-tool="undistrict" data-help="Retirer des cases de leur quartier (X)">
+          <i class="ico" style="--i: 35"></i><span>Retirer du quartier</span>
+        </button>
+        <button
+          id="district-open"
+          data-help="Liste des quartiers, statistiques, impôts locaux et ordonnances (N)"
+        >
+          <i class="ico" style="--i: 36"></i><span>Quartiers et ordonnances</span><em>N</em>
+        </button>
+      </div>
       <div class="flyout panel" data-flyout="views" hidden>
         <h2>Vues</h2>
         <button data-view="police" data-help="Couverture de la police">
@@ -285,6 +311,37 @@
       <h3>Modules</h3>
       <div id="civic-modules"></div>
     </div>
+
+    <!-- Quartiers : liste, statistiques, impôts locaux, ordonnances. -->
+    <div id="district-panel" class="panel" hidden>
+      <header>
+        <h2>Quartiers</h2>
+        <button id="district-close" class="flat" title="Fermer (N)">×</button>
+      </header>
+      <div id="district-list"></div>
+      <button id="district-new" class="wide">+ Nouveau quartier</button>
+      <div id="district-detail" hidden>
+        <div class="district-head">
+          <i id="district-swatch" class="swatch"></i>
+          <input id="district-name" type="text" spellcheck="false" />
+        </div>
+        <div class="district-actions">
+          <button id="district-paint" class="wide">
+            <i class="ico" style="--i: 34"></i>Peindre
+          </button>
+          <button id="district-erase" class="wide">
+            <i class="ico" style="--i: 35"></i>Retirer
+          </button>
+          <button id="district-delete" class="wide">Supprimer</button>
+        </div>
+        <div id="district-stats" class="facts"></div>
+        <h3>Impôts du quartier</h3>
+        <div id="district-taxes"></div>
+        <h3>Ordonnances municipales</h3>
+        <div id="district-policies"></div>
+      </div>
+    </div>
+    <div id="district-labels" hidden></div>
 
     <div id="budget" class="panel" hidden>
       <header>
