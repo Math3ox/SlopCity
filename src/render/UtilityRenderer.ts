@@ -105,6 +105,8 @@ export class UtilityRenderer {
   private readonly chunks: Graphics[] = [];
   private readonly perSide: number;
   private view: ServiceView = 'normal';
+  /** Blocs à redessiner au prochain cull() (1 = à refaire). */
+  private readonly dirty: Uint8Array;
   /** Afficher les tuyaux même hors de la vue eau (outil tuyau actif). */
   private showPipes = false;
   /** Couverture des services publics et valeur du terrain, pour les vues de couverture. */
@@ -123,6 +125,7 @@ export class UtilityRenderer {
     this.coverage = new Uint8Array(CIVIC_COUNT * size * size);
     this.landValue = new Uint8Array(size * size);
     this.perSide = Math.ceil(size / CHUNK_SIZE);
+    this.dirty = new Uint8Array(this.perSide * this.perSide);
     const overlayLayer = this.overlayContainer;
     const mainLayer = this.container;
     for (let i = 0; i < this.perSide * this.perSide; i++) {
@@ -176,7 +179,7 @@ export class UtilityRenderer {
     };
     mark(nets, this.nets);
     mark(structures, this.structures);
-    for (const c of dirty) this.redrawChunk(c % this.perSide, Math.floor(c / this.perSide));
+    for (const c of dirty) this.dirty[c] = 1;
   }
 
   /** Nouvelle carte des services : seule la teinte des vues dépend d'elle. */
@@ -189,13 +192,19 @@ export class UtilityRenderer {
   setCoverage(coverage: Uint8Array, landValue: Uint8Array): void {
     this.coverage = coverage;
     this.landValue = landValue;
-    if (this.isCoverageView()) this.redrawAll();
+    // La délinquance et la pollution ne lisent pas la couverture.
+    if (this.isCoverageView() && this.view !== 'crime' && this.view !== 'pollution') {
+      this.redrawAll();
+    }
   }
 
   /** Nouvelles grilles de la vie de la ville. */
   setLife(life: LifeLayers): void {
     this.life = life;
-    if (this.isCoverageView()) this.redrawAll();
+    // Seules ces vues lisent les grilles de la vie de la ville.
+    if (this.view === 'garbage' || this.view === 'crime' || this.view === 'pollution') {
+      this.redrawAll();
+    }
   }
 
   private isCoverageView(): boolean {
@@ -207,10 +216,13 @@ export class UtilityRenderer {
     if (this.view !== 'normal') this.redrawAll();
   }
 
+  /**
+   * Marque tous les blocs à redessiner. Le dessin se fait dans cull(), une fois par
+   * image et seulement pour les blocs visibles : plusieurs changements dans le même
+   * tick ne coûtent qu'un seul dessin.
+   */
   private redrawAll(): void {
-    for (let i = 0; i < this.chunks.length; i++) {
-      this.redrawChunk(i % this.perSide, Math.floor(i / this.perSide));
-    }
+    this.dirty.fill(1);
   }
 
   private redrawChunk(cx: number, cy: number): void {
@@ -319,6 +331,10 @@ export class UtilityRenderer {
   cull(view: Rectangle, isVisible: (index: number, view: Rectangle) => boolean): void {
     this.chunks.forEach((g, i) => {
       const v = isVisible(i, view);
+      if (v && this.dirty[i]) {
+        this.dirty[i] = 0;
+        this.redrawChunk(i % this.perSide, Math.floor(i / this.perSide));
+      }
       g.visible = v;
       const o = this.overlay[i];
       if (o) o.visible = v;

@@ -75,6 +75,7 @@ export class GroundRenderer {
   private readonly previewSource: BufferImageSource;
   private readonly uniforms: GroundUniforms;
   private previewTiles: readonly Tile[] = [];
+  private previewColor = -1;
 
   readonly roadLayer: DataLayer & { roads: Uint8Array };
   readonly zoneLayer: DataLayer & { zones: Uint8Array };
@@ -182,6 +183,9 @@ export class GroundRenderer {
 
   /** Aperçu des outils : les tuiles visées, dans une des couleurs d'outil. */
   setPreview(tiles: readonly Tile[], color: number): void {
+    // La souris bouge souvent sans changer de case : rien à renvoyer au GPU.
+    if (color === this.previewColor && sameTiles(tiles, this.previewTiles)) return;
+    this.previewColor = color;
     for (const { x, y } of this.previewTiles) {
       if (inBounds(x, y, this.size)) this.previewData[tileIndex(x, y, this.size) * 4] = 0;
     }
@@ -362,4 +366,15 @@ export class GroundRenderer {
     const mesh = new Mesh({ geometry, shader });
     return { mesh, bounds: new Rectangle(minX, minY, maxX - minX, maxY - minY) };
   }
+}
+
+/** Vrai si les deux listes désignent les mêmes cases, dans le même ordre. */
+function sameTiles(a: readonly Tile[], b: readonly Tile[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let k = 0; k < a.length; k++) {
+    const p = a[k];
+    const q = b[k];
+    if (!p || !q || p.x !== q.x || p.y !== q.y) return false;
+  }
+  return true;
 }

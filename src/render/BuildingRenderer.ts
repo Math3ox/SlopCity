@@ -246,6 +246,8 @@ function hash(x: number, y: number): number {
 export class BuildingRenderer {
   readonly container = new Container();
   private readonly chunks: Container[] = [];
+  /** Blocs à reconstruire dès qu'ils sont visibles (voir cull). */
+  private readonly dirty = new Set<number>();
   private readonly perSide: number;
   /** Ruines (jours restants) par tuile. */
   readonly ruins: Uint8Array;
@@ -283,7 +285,7 @@ export class BuildingRenderer {
     for (const i of order) {
       const c = this.chunks[i];
       if (c) this.container.addChild(c);
-      this.rebuild(i);
+      this.dirty.add(i);
     }
     this.container.addChild(this.cranes);
   }
@@ -302,7 +304,7 @@ export class BuildingRenderer {
       this.ruins[i] = changes[k + 1] ?? 0;
       dirty.add(this.chunkOf(i));
     }
-    for (const c of dirty) this.rebuild(c);
+    for (const c of dirty) this.dirty.add(c);
   }
 
   /** Nouvelles grilles de ruines et d'ordures (sacs visibles). */
@@ -316,7 +318,7 @@ export class BuildingRenderer {
     }
     this.ruins.set(ruins);
     this.garbage = garbage;
-    for (const c of dirty) this.rebuild(c);
+    for (const c of dirty) this.dirty.add(c);
   }
 
   /** Tuiles en feu : seuls les blocs dont l'incendie change sont reconstruits. */
@@ -326,7 +328,7 @@ export class BuildingRenderer {
     for (const i of next) if (!this.fires.has(i)) dirty.add(this.chunkOf(i));
     for (const i of this.fires) if (!next.has(i)) dirty.add(this.chunkOf(i));
     this.fires = next;
-    for (const c of dirty) this.rebuild(c);
+    for (const c of dirty) this.dirty.add(c);
   }
 
   /** Fait danser les flammes (temps en secondes). */
@@ -370,7 +372,7 @@ export class BuildingRenderer {
       if (next) steps.push(next);
       if (steps.length) this.sites.set(i, { steps, t: 0, key: '' });
     }
-    for (const c of dirty) this.rebuild(c);
+    for (const c of dirty) this.dirty.add(c);
   }
 
   private stepFor(x: number, y: number, i: number, level: number, reverse: boolean): Step | null {
@@ -424,11 +426,11 @@ export class BuildingRenderer {
         siteState(step.reverse ? 1 - p : p, step.height, step.wall, step.crane),
       );
     }
-    for (const c of done) this.rebuild(c);
+    for (const c of done) this.dirty.add(c);
   }
 
   private endSite(i: number, site: Site): void {
-    site.view?.destroy({ children: true });
+    if (site.view) destroyWithGeometry(site.view);
     site.crane?.destroy({ children: true });
     this.sites.delete(i);
   }
@@ -441,7 +443,7 @@ export class BuildingRenderer {
     const key = `${step.texture.uid}:${st.cut}:${st.site ? 1 : 0}:${st.scaffold}:${st.crane ? 1 : 0}`;
     if (key === site.key) return;
     site.key = key;
-    for (const child of view.removeChildren()) child.destroy();
+    for (const child of view.removeChildren()) destroyWithGeometry(child);
     const sprite = (tex: Texture, dy = 0): Sprite => {
       const sp = new Sprite(tex);
       sp.anchor.set(ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
@@ -519,7 +521,7 @@ export class BuildingRenderer {
         mark(i + d * this.size + n - 1);
       }
     }
-    for (const c of dirty) this.rebuild(c);
+    for (const c of dirty) this.dirty.add(c);
   }
 
   /**
@@ -629,7 +631,7 @@ export class BuildingRenderer {
   private rebuild(index: number): void {
     const chunk = this.chunks[index];
     if (!chunk) return;
-    for (const child of chunk.removeChildren()) child.destroy({ children: true });
+    for (const child of chunk.removeChildren()) destroyWithGeometry(child);
     // Les flammes du bloc sont recréées plus bas.
     for (const i of [...this.flames.keys()]) if (this.chunkOf(i) === index) this.flames.delete(i);
     const life = this.civic?.life;
@@ -686,7 +688,31 @@ export class BuildingRenderer {
     }
   }
 
+  /**
+   * Affiche les blocs visibles et reconstruit ceux qui ont changé depuis l'image
+   * précédente. Les blocs hors de l'écran attendent d'y revenir.
+   */
   cull(view: Rect, isVisible: (index: number, view: Rect) => boolean): void {
-    this.chunks.forEach((c, i) => (c.visible = isVisible(i, view)));
+    this.chunks.forEach((c, i) => {
+      const v = isVisible(i, view);
+      if (v && this.dirty.has(i)) {
+        this.dirty.delete(i);
+        this.rebuild(i);
+      }
+      c.visible = v;
+    });
   }
+}
+
+/**
+ * Détruit un objet et ses enfants. Les maillages des chantiers ont leur propre
+ * géométrie (tampons GPU) que destroy() ne libère pas : on la libère ici.
+ */
+function destroyWithGeometry(obj: Container): void {
+  const walk = (o: Container) => {
+    if (o instanceof MeshSimple) o.geometry.destroy();
+    for (const child of o.children) walk(child);
+  };
+  walk(obj);
+  obj.destroy({ children: true });
 }

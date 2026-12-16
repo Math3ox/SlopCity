@@ -470,7 +470,12 @@ async function boot(): Promise<void> {
         if (paused) {
           speedBeforeRegion = clock.running;
           clock.setSpeed(0);
-        } else if (speedBeforeRegion) clock.setSpeed(1);
+          // L'écran de région cache toute la ville : inutile de la redessiner.
+          app.stop();
+        } else {
+          app.start();
+          if (speedBeforeRegion) clock.setSpeed(1);
+        }
       },
       saveCurrent: () => clock.save('auto'),
       onServices: (s) => utilityLayer.setServices(s),
@@ -530,6 +535,13 @@ async function boot(): Promise<void> {
   let frames = 0;
   let lastFpsUpdate = performance.now();
   let lastCam = '';
+  // Le DOM n'est touché que si le texte change : sinon le navigateur refait le HUD à chaque image.
+  let tileText = '';
+  const setTileText = (text: string) => {
+    if (text === tileText) return;
+    tileText = text;
+    tileEl.textContent = text;
+  };
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
@@ -544,17 +556,18 @@ async function boot(): Promise<void> {
     treeLayer.cull(view, visible);
     utilityLayer.cull(view, visible);
     districtLayer.cull(view, visible);
-    districtLayer.updateLabels((x, y) => camera.worldToScreen(x, y));
     buildingLayer.cull(view, visible);
     // Les piétons s'arrêtent quand le temps est en pause.
     const paused = document.body.classList.contains('paused');
     pedestrians.update(paused ? 0 : ticker.deltaMS / 1000, view, camera.level);
     treeLayer.setZoom(camera.level);
     const cam = `${camera.x},${camera.y},${camera.zoom}`;
-    if (cam !== lastCam) {
+    const camMoved = cam !== lastCam;
+    if (camMoved) {
       lastCam = cam;
       tools.refresh();
     }
+    districtLayer.updateLabels((x, y) => camera.worldToScreen(x, y), camMoved);
     const t = tools.hovered();
     if (t) {
       const i = tileIndex(t.x, t.y);
@@ -565,9 +578,11 @@ async function boot(): Promise<void> {
       const crime = lifeGrids.crime[i] ?? 0;
       const smog = lifeGrids.pollution[i] ?? 0;
       const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}`;
-      tileEl.textContent = `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`;
+      setTileText(
+        `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`,
+      );
     } else {
-      tileEl.textContent = '–';
+      setTileText('–');
     }
     frames += 1;
     const now = performance.now();
