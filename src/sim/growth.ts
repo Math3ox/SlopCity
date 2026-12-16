@@ -1,4 +1,5 @@
 import { servesBuildings } from '../shared/traffic';
+import { DENSE_LAND_VALUE } from '../shared/civic';
 import { Service } from '../shared/utilities';
 import { inBounds, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
@@ -87,7 +88,15 @@ export interface GrowthInput {
   services: Uint8Array;
   buildings: Uint8Array;
   trees: Uint8Array;
+  /**
+   * Valeur du terrain (0 à 100) donnée par les services publics. Absente, elle est ignorée.
+   * Elle accélère la croissance, et le niveau 3 en demande au moins DENSE_LAND_VALUE.
+   */
+  landValue?: Uint8Array;
 }
+
+/** Sous cette valeur, un grand immeuble se vide peu à peu. */
+export const DECLINE_LAND_VALUE = 35;
 
 export interface GrowthResult {
   /** Bâtiments modifiés : [index, niveau…]. */
@@ -121,12 +130,19 @@ export function growthStep(
     const y = Math.floor(i / w.size);
     const road = hasRoadAccess(w.roads, x, y, w.size);
     const d = demandFor(zone, demand);
+    const value = w.landValue?.[i];
+    // Les services rendent un quartier plus attirant : de ×0,7 sans rien à ×1,5 au mieux.
+    const attract = value === undefined ? 1 : 0.5 + value / 100;
+    const dense = value === undefined || value >= DENSE_LAND_VALUE;
     let next = level;
     if (!powered || !road || d < -0.3) {
       // Déclin : lent, pour ne pas vider la ville au moindre souci.
       if (level > 0 && rng() < 0.25) next = level - 1;
+    } else if (level === MAX_LEVEL && value !== undefined && value < DECLINE_LAND_VALUE) {
+      // Un grand immeuble sans services se vide doucement.
+      if (rng() < 0.05) next = level - 1;
     } else if (d > 0 && level < MAX_LEVEL && (level === 0 || watered)) {
-      if (rng() < d * 0.6) next = level + 1;
+      if ((level < MAX_LEVEL - 1 || dense) && rng() < d * 0.6 * attract) next = level + 1;
     }
     if (next === level) continue;
     w.buildings[i] = next;

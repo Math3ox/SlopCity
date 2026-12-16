@@ -64,8 +64,14 @@ export interface ActionResult {
   structureChanges: number[];
   /** Bâtiments des zones rasés ou rendus par l'annulation, même format. */
   buildingChanges: number[];
+  /** Modules des bâtiments de service modifiés, même format. */
+  moduleChanges: number[];
   /** Nouvelle carte des services (bits Service), présente quand l'action a réussi. */
   services?: Uint8Array;
+  /** Nouvelle couverture des services publics (voir computeCoverage), idem. */
+  coverage?: Uint8Array;
+  /** Nouvelle valeur du terrain, idem. */
+  landValue?: Uint8Array;
 }
 
 /** Fonctions exposées par le worker de simulation au fil principal. */
@@ -92,6 +98,12 @@ export interface SimApi {
   getCarPaths(): CarPaths;
   /** Renvoie une copie des niveaux de bâtiments des zones. */
   getBuildings(): Uint8Array;
+  /** Renvoie une copie des modules des bâtiments de service. */
+  getModules(): Uint8Array;
+  /** Renvoie une copie de la couverture des services publics. */
+  getCoverage(): Uint8Array;
+  /** Renvoie une copie de la valeur du terrain. */
+  getLandValue(): Uint8Array;
   getSnapshot(): SimSnapshot;
   /** Fiche d'un bâtiment des zones (habitants, avis, employés), ou null. */
   inspectTile(tile: Tile): TileReport | null;
@@ -104,8 +116,10 @@ export interface SimApi {
   zone(from: Tile, to: Tile, zone: Zone): ActionResult;
   /** Pose une ligne électrique ou un tuyau (bit Net) en ligne droite ou en L. */
   layNet(bit: number, from: Tile, to: Tile): ActionResult;
-  /** Construit une centrale ou une pompe, coin haut en `at`. */
+  /** Construit une centrale, une pompe ou un service public, coin haut en `at`. */
   placeStructure(type: Exclude<Structure, 0>, at: Tile): ActionResult;
+  /** Installe le module n° `module` sur le bâtiment de service qui occupe `at`. */
+  addModule(at: Tile, module: number): ActionResult;
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

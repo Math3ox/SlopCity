@@ -11,3 +11,9 @@ sans filtre ni lissage, par un petit rastériseur isométrique maison.
 pip install numpy pillow
 python3 tools/art/batiments.py src/assets/batiments.png
 ```
+
+- `services.py` : génère la planche des services publics (4 bâtiments × 4 combinaisons de modules).
+
+```sh
+python3 tools/art/services.py src/assets/services.png
+```

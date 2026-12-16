@@ -59,8 +59,13 @@ describe('habitants', () => {
     const before = sim.population.people;
     expect(before).toBeGreaterThan(0);
     expect(sim.population.unemployed).toBeGreaterThan(0);
-    const home = sim.population.residents.findIndex((r) => r > 0);
-    const report = sim.inspectTile(home % N, Math.floor(home / N));
+    // Un logement où vit au moins un actif (les retraités ne cherchent pas d'emploi).
+    const reports = [...sim.population.residents.keys()]
+      .filter((i) => (sim.population.residents[i] ?? 0) > 0)
+      .map((i) => sim.inspectTile(i % N, Math.floor(i / N)));
+    const report = reports.find(
+      (r) => r?.kind === 'home' && r.households.some((h) => h.workers > 0),
+    );
     expect(report?.kind).toBe('home');
     if (report?.kind !== 'home') return;
     expect(report.grievances.map((g) => g.label)).toContain('Pas de travail');
@@ -74,8 +79,9 @@ describe('habitants', () => {
       praise: '',
     });
     run(sim, GRACE_DAYS + 200);
-    expect(sim.population.departures + sim.population.people).toBeGreaterThan(0);
-    expect(sim.population.people).toBeLessThan(before);
+    // Quelques arrivées peuvent encore compenser : on vérifie les départs eux-mêmes.
+    expect(sim.population.departures).toBeGreaterThan(0);
+    expect(sim.population.people).toBeLessThanOrEqual(before);
     expect(sim.population.averageHappiness ?? 100).toBeLessThan(35);
   });
 
