@@ -1175,6 +1175,13 @@ body.paused #date {
   opacity: 0.55;
 }
 
+/* ---------------------------------------------------------------- météo */
+/* Planche src/assets/icones-meteo.png : soleil, nuages, pluie, orage, neige, canicule, lune, crue, catastrophe. */
+.ico.meteo {
+  background-image: url('../assets/icones-meteo.png');
+  background-size: auto 32px;
+}
+
 /* ---------------------------------------------------------------- mairie : conseillers, journal, objectifs */
 #city-toggle {
   position: relative;

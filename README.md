@@ -79,3 +79,8 @@ Le panneau donne les statistiques de chaque quartier (habitants, emplois, bonheu
 pollution, impôts perçus, coût des ordonnances). Le code : `src/shared/districts.ts` (ordonnances et leurs effets),
 `sim-rs/src/districts.rs` (règles locales), `src/render/DistrictRenderer.ts` et `src/ui/DistrictPanel.ts`.
 Pour ajouter une ordonnance, il suffit d'une entrée dans `POLICIES` si ses effets existent déjà dans `PolicyEffects`.
+
+## Météo, saisons et jour/nuit
+
+- Simulation (`sim-rs/src/weather.rs`) : le temps est tiré par épisodes de trois jours selon la saison (pluie, neige, orage, canicule), à partir de la graine et du jour : rien à sauvegarder. La pluie des deux dernières semaines fait déborder la rivière (crue de 1 à 4 cases, bâtiments sous l'eau parfois perdus, chaque barrage abaisse la crue d'une case). Les orages mettent le feu par la foudre, les canicules triplent le risque d'incendie. Pas de catastrophe naturelle les 180 premiers jours. Menu : couper les catastrophes, déclencher une crue ou une tempête.
+- Affichage (`src/render/Atmosphere.ts`) : cycle jour/nuit de 8 minutes réelles (arrêté en pause), lumière selon la météo, herbe et arbres selon la saison, neige au sol, pluie, flocons et éclairs. La lumière change par paliers pour ne repeindre le sol que rarement. La nuit, les fenêtres s'allument (`src/render/nightLights.ts` repère les vitres des planches de bâtiments) et les réverbères éclairent les trottoirs. Les vues d'information restent en plein jour.

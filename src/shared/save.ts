@@ -33,6 +33,8 @@ export interface SaveData {
   region?: { id: string; slot: number; name: string };
   /** Contributions aux grands projets (total versé et contribution mensuelle, par genre). */
   grand?: { paid: number[]; pledge: number[] };
+  /** Météo : catastrophes activées, crue ou tempête déclenchée à la main (jour de départ). */
+  weather?: { disasters: boolean; floodDay?: number; stormDay?: number };
   /** Palier atteint, record de population annoncé et journal (absent dans une ville neuve). */
   progress?: { tier: number; record: number; journal: JournalEntry[] };
 }

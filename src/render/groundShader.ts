@@ -41,12 +41,16 @@ in float vH;
 in float vKind;
 
 uniform sampler2D uTiles;   // R terrain, G route (16 + connexions), B zone, A arbres
-uniform sampler2D uPreview; // R code de couleur de l'aperçu, G niveau de trafic
+uniform sampler2D uPreview; // R code de couleur de l'aperçu, G niveau de trafic, B crue (profondeur × 60)
 uniform float uLevel;       // palier de zoom (1 = taille réelle)
 uniform float uGrid;
 uniform float uTime;
 uniform float uMapTiles;
 uniform float uTraffic;     // 1 = vue trafic
+uniform vec3 uAmbient;      // lumière ambiante (blanc le jour, bleu nuit, orangé au crépuscule)
+uniform float uLights;      // réverbères allumés (0 à 1)
+uniform float uSnow;        // neige au sol (0 à 1)
+uniform vec3 uGrassTint;    // teinte de l'herbe selon la saison
 
 out vec4 finalColor;
 
@@ -166,6 +170,27 @@ int bigMarking(vec2 c, vec2 g, int m, int t) {
   return 0;
 }
 
+const int SNOW[4] = int[4](0xa9b8c8, 0xc6d2de, 0xdfe7ee, 0xf2f5f8);
+const int FLOOD[3] = int[3](0x34566a, 0x416577, 0x557a84);
+
+/** Profondeur de crue (0 à 4) d'une tuile, 0 hors carte. */
+float floodAt(ivec2 t) {
+  if (t.x < 0 || t.y < 0 || t.x >= int(uMapTiles) || t.y >= int(uMapTiles)) return 0.0;
+  return texelFetch(uPreview, t, 0).b * 255.0 / 60.0;
+}
+
+/** Profondeur de crue lissée entre les centres des tuiles, pour un bord de crue irrégulier. */
+float floodField(vec2 g) {
+  vec2 q = g / TILE - 0.5;
+  ivec2 t0 = ivec2(floor(q));
+  vec2 f = q - floor(q);
+  float a = floodAt(t0);
+  float b = floodAt(t0 + ivec2(1, 0));
+  float c = floodAt(t0 + ivec2(0, 1));
+  float d = floodAt(t0 + ivec2(1, 1));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 /** Zone d'une tuile (0 hors carte ou sur une route). */
 int zoneAt(ivec2 t) {
   if (t.x < 0 || t.y < 0 || t.x >= int(uMapTiles) || t.y >= int(uMapTiles)) return 0;
@@ -235,13 +260,24 @@ void main() {
   } else if (h < 0.12 + 0.3 * f) {
     col = C(SAND[rampIndex(5, shade, ip, f)]);
   } else {
-    col = C(GRASS[rampIndex(7, shade, ip, f)]);
+    col = C(GRASS[rampIndex(7, shade, ip, f)]) * uGrassTint;
   }
 
   bool road = roadCode >= 16;
   int mask = roadCode & 15;
   int rtype = roadCode >> 4; // 1 rue, 2 avenue, 3 autoroute, 4 bretelle
   float rhw = roadHalf(rtype);
+
+  // Neige : elle tient d'abord sur l'herbe, par touffes tramées, et laisse les routes dégagées.
+  // Plaques de 4 m (la maille du relief) au bord tramé : la neige gagne plaque par plaque.
+  vec2 sq = g / 8.0;
+  ivec2 s0 = ivec2(floor(sq));
+  vec2 sf = smoothstep(0.0, 1.0, fract(sq));
+  float sn = mix(mix(hash(s0, 13u), hash(s0 + ivec2(1, 0), 13u), sf.x),
+                 mix(hash(s0 + ivec2(0, 1), 13u), hash(s0 + ivec2(1, 1), 13u), sf.x), sf.y);
+  sn = sn * 0.8 + bayer(ip) * 0.2;
+  bool snowy = !water && !road && uSnow > 0.0 && sn < uSnow * 1.2 - 0.1;
+  if (snowy) col = C(SNOW[rampIndex(4, shade + 0.15, ip, f)]);
 
   // Forêts vues de loin : taches de feuillage tramées à la place des arbres.
   if (!water && !road && trees > 0 && uLevel < 0.5) {
@@ -290,6 +326,31 @@ void main() {
       // Autoroute et bretelle : accotement gravillonné.
       col = C(SAND[rampIndex(5, rs, ip, f)]) * 0.8;
     }
+  }
+
+  // Crue : eau boueuse sur les terres basses, bord irrégulier, rides qui avancent avec l'eau.
+  float fl = floodField(g);
+  if (!water && fl > 0.05) {
+    float rim = 0.3 + 0.45 * grain(ip / 3) + 0.3 * max(h, 0.0);
+    if (fl > rim) {
+      int fi = fl - rim < 0.3 ? 2 : 1;
+      int k = imod(ip.x + 2 * ip.y + int(uTime * 2.0), 23);
+      if (k < 2 && imod(ip.y * 5 + int(floor(float(ip.x) / 5.0)), 7) == 0) fi = 2;
+      else if (fl > 2.0 && fi == 1 && bayer(ip) < 0.25) fi = 0;
+      col = C(FLOOD[fi]);
+      if (fl - rim < 0.07) col = C(0x9fb8bc); // écume au bord de l'eau
+    }
+  }
+
+  // Lumière du moment, puis réverbères sur les trottoirs la nuit.
+  col *= uAmbient;
+  if (uLights > 0.0 && road && !water && band(c, mask, rhw + 2.5)) {
+    float L = rtype == 1 ? 5.0 : rtype == 2 ? 7.0 : 0.0;
+    float d = length(c - vec2(L, L));
+    float glow = clamp(1.0 - d / 7.5, 0.0, 1.0);
+    float lv = floor(glow * glow * 3.0 + bayer(ip)) / 3.0;
+    col += vec3(1.0, 0.76, 0.4) * lv * 0.32 * uLights;
+    if (d < 0.7) col = mix(col, vec3(1.0, 0.94, 0.72), uLights);
   }
 
   if (uTraffic > 0.5) {

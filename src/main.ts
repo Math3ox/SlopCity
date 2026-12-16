@@ -20,6 +20,9 @@ import {
   loadLandmarkTextures,
 } from './render/BuildingRenderer';
 import { EventBubbles } from './render/EventBubbles';
+import { Atmosphere } from './render/Atmosphere';
+import { NightLights } from './render/nightLights';
+import { WeatherUi } from './ui/WeatherUi';
 import { loadConstructionTextures } from './render/construction';
 import type { CityEvent, LifeStats } from './shared/life';
 import { BridgeRenderer } from './render/BridgeRenderer';
@@ -189,6 +192,7 @@ async function boot(): Promise<void> {
     stock,
     districtMap,
     districtInfo,
+    flood,
   ] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
@@ -208,6 +212,7 @@ async function boot(): Promise<void> {
     sim.getStock(),
     sim.getDistrictMap(),
     sim.getDistricts(),
+    sim.getFlood(),
   ]);
 
   const app = new Application();
@@ -255,6 +260,9 @@ async function boot(): Promise<void> {
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
   buildingLayer.setLife(life.ruins, life.garbage);
+  // Fenêtres allumées la nuit : planches « lumières » tirées des planches de bâtiments.
+  buildingLayer.lights = new NightLights();
+  ground.setFlood(flood);
   buildingLayer.setFires(snapshot.fires);
   // Bulles au-dessus des bâtiments : délits, arrestations, feux éteints.
   const bubbles = await EventBubbles.create(MAP_SIZE, heights);
@@ -327,6 +335,17 @@ async function boot(): Promise<void> {
     bubbles.container,
     transitLayer.overlay,
   );
+
+  // Jour et nuit, saisons, pluie, neige et éclairs (par-dessus le monde, en coordonnées d'écran).
+  const atmosphere = new Atmosphere(app.screen);
+  app.stage.addChild(atmosphere.overlay);
+  atmosphere.setWeather(snapshot.weather, snapshot.tick);
+  const atmosphereTargets = {
+    ground,
+    buildings: buildingLayer,
+    trees: treeLayer.container,
+    others: [bridges.container, carLayer.container, pedestrians.container, utilityLayer.container],
+  };
 
   const camera = new Camera(world, app.screen.width, app.screen.height, dpr);
   const center = tileToWorld(MAP_SIZE / 2, MAP_SIZE / 2);
@@ -559,14 +578,21 @@ async function boot(): Promise<void> {
   });
   const announce = (events: readonly CityEvent[]) => {
     bubbles.add(events);
-    const big = events.find((e) => e.kind === 'fire' || e.kind === 'burned' || e.kind === 'full');
+    const big = events.find((e) =>
+      ['fire', 'burned', 'full', 'flood', 'flooded', 'storm', 'lightning', 'heat', 'dry'].includes(
+        e.kind,
+      ),
+    );
     if (!big) return;
     alertTile = big.tile;
     const x = big.tile % MAP_SIZE;
     const y = Math.floor(big.tile / MAP_SIZE);
-    toast(`${big.text} (case ${x}, ${y}) · cliquer pour y aller`);
+    const global = big.kind === 'storm' || big.kind === 'heat' || big.kind === 'dry';
+    toast(global ? big.text : `${big.text} (case ${x}, ${y}) · cliquer pour y aller`);
   };
   showLife(snapshot.lifeStats);
+  const weatherUi = new WeatherUi(sim, atmosphere, (m) => toast(m));
+  weatherUi.show(snapshot.weather);
 
   const clock = new GameClock(sim, {
     toast,
@@ -644,6 +670,9 @@ async function boot(): Promise<void> {
       if (s.coverage && s.landValue) utilityLayer.setCoverage(s.coverage, s.landValue);
       announce(s.events);
       showLife(s.lifeStats);
+      atmosphere.setWeather(s.weather, s.tick);
+      weatherUi.show(s.weather);
+      if (s.flood) ground.setFlood(s.flood);
     }),
   );
 
@@ -706,6 +735,13 @@ async function boot(): Promise<void> {
     } else {
       setTileText('–');
     }
+    // Lumière du moment : ne repeint le sol et ne reteint les sprites que par paliers.
+    const plain = ground.trafficView || utilityLayer.currentView !== 'normal';
+    const atmo = atmosphere.update(ticker.deltaMS / 1000, clock.running, plain);
+    if (atmo.changed) {
+      atmosphere.apply(atmo.state, atmosphereTargets);
+      weatherUi.setNight(atmo.state.night);
+    }
     // En dernier : la caméra et l'aperçu des outils sont à jour pour cette image.
     groundCache.update(world, ground.takeChanged());
     frames += 1;
@@ -741,6 +777,7 @@ async function boot(): Promise<void> {
       transitLayer,
       cityPanel,
       region: regionScreen,
+      atmosphere,
     },
   });
 }

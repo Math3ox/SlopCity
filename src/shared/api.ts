@@ -9,6 +9,7 @@ import type { Zone } from './zones';
 import type { CityEvent, LifeLayers, LifeStats } from './life';
 import type { DistrictInfo, PolicyId } from './districts';
 import type { GrandStatus, RegionContext, RegionReport, RegionStatus } from './region';
+import type { DisasterKind, WeatherInfo } from './weather';
 import type { LineQuote, TransitMode, TransitState } from './transit';
 import type { Advice, JournalEntry, ProgressStatus } from './progress';
 
@@ -57,6 +58,10 @@ export interface SimSnapshot {
   coverage?: Uint8Array;
   /** Nouvelle valeur du terrain, quand elle vient de changer. */
   landValue?: Uint8Array;
+  /** Météo du jour, saison, neige au sol et crue en cours. */
+  weather: WeatherInfo;
+  /** Profondeur de la crue par case (0 au sec), présente quand elle vient de changer. */
+  flood?: Uint8Array;
   /** Palier atteint (0 = hameau, 6 = métropole). */
   tier: number;
   /** Articles du journal parus pendant ce tick. */
@@ -146,6 +151,12 @@ export interface SimApi {
   getLife(): LifeLayers;
   /** Remplissage des décharges (0 à 255, sur la tuile d'origine). */
   getStock(): Uint8Array;
+  /** Profondeur de la crue par case (0 = au sec). */
+  getFlood(): Uint8Array;
+  /** Active ou coupe les catastrophes naturelles (crues, foudre). */
+  setDisasters(on: boolean): WeatherInfo;
+  /** Déclenche une catastrophe dès le lendemain. */
+  triggerDisaster(kind: DisasterKind): boolean;
   /** Met le feu à un bâtiment (débogage, depuis la console : slop.sim.ignite(i)). */
   ignite(tile: number): boolean;
   /** Fiche d'un bâtiment des zones (habitants, avis, employés), ou null. */

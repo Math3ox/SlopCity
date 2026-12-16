@@ -283,7 +283,8 @@ impl CityLife {
                 * kind
                 * (1.0 + 0.3 * (level as f64 - 1.0))
                 * (1.0 - 0.8 * c)
-                * rules.fire;
+                * rules.fire
+                * sim.weather.fire_factor();
             if self.rng.next() < risk {
                 self.fire[i] = 1;
                 self.events.push(CityEvent {
