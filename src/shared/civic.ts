@@ -13,16 +13,17 @@ import { MAP_SIZE, inBounds, tileIndex } from './world';
  */
 
 /** Les quatre services, dans l'ordre des calques de couverture. */
-export const Civic = { Police: 0, Fire: 1, Health: 2, School: 3 } as const;
+export const Civic = { Police: 0, Fire: 1, Health: 2, School: 3, Garbage: 4 } as const;
 export type Civic = (typeof Civic)[keyof typeof Civic];
-export const CIVIC_COUNT = 4;
+export const CIVIC_COUNT = 5;
 
 /** Bâtiments de service public parmi les Structure. */
 export type CivicStructure =
   | typeof Structure.PoliceStation
   | typeof Structure.FireStation
   | typeof Structure.Clinic
-  | typeof Structure.School;
+  | typeof Structure.School
+  | typeof Structure.Landfill;
 
 export interface ModuleSpec {
   name: string;
@@ -145,7 +146,35 @@ export const CIVIC: Record<CivicStructure, CivicSpec> = {
       },
     ],
   },
+  // La décharge ramasse les ordures dans son rayon et se remplit (voir sim/life.ts).
+  [Structure.Landfill]: {
+    service: Civic.Garbage,
+    label: 'Ordures',
+    radius: 16,
+    strength: 70,
+    modules: [
+      {
+        name: 'Incinérateur',
+        help: 'Brûle les ordures : la décharge ne se remplit presque plus, mais pollue',
+        cost: 2500,
+        upkeep: 120,
+        radius: 0,
+        strength: 0,
+      },
+      {
+        name: 'Camions-bennes',
+        help: 'Trois bennes de plus : le ramassage va plus loin',
+        cost: 800,
+        upkeep: 50,
+        radius: 8,
+        strength: 20,
+      },
+    ],
+  },
 };
+
+/** Module de la décharge qui brûle les ordures (bit dans `modules`). */
+export const INCINERATOR = 1;
 
 export const CIVIC_STRUCTURES = Object.keys(CIVIC).map(Number) as CivicStructure[];
 
@@ -190,16 +219,29 @@ export function touchesRoad(
   return false;
 }
 
-/** Raison pour laquelle le bâtiment ne fonctionne pas, ou undefined s'il fonctionne. */
+/** Remplissage (0 à 255) à partir duquel une décharge est pleine. */
+export const LANDFILL_FULL = 255;
+
+/**
+ * Raison pour laquelle le bâtiment ne fonctionne pas, ou undefined s'il fonctionne.
+ * `stock` : remplissage des décharges (calque sur la tuile d'origine), s'il est connu.
+ */
 export function civicProblem(
   type: CivicStructure,
   at: Tile,
   services: Uint8Array,
   roads: Uint8Array,
   size = MAP_SIZE,
+  stock?: Uint8Array,
+  modules?: Uint8Array,
 ): string | undefined {
   if (!((services[tileIndex(at.x, at.y, size)] ?? 0) & Service.Power)) return 'Pas de courant';
   if (!touchesRoad(type, at, roads, size)) return 'Aucune route ne le dessert';
+  if (type === Structure.Landfill && stock) {
+    const i = tileIndex(at.x, at.y, size);
+    const burns = ((modules?.[i] ?? 0) & INCINERATOR) !== 0;
+    if (!burns && (stock[i] ?? 0) >= LANDFILL_FULL) return 'Décharge pleine';
+  }
   return undefined;
 }
 
@@ -238,11 +280,12 @@ export function computeCoverage(
   services: Uint8Array,
   roads: Uint8Array,
   size = MAP_SIZE,
+  stock?: Uint8Array,
 ): Uint8Array {
   const n = size * size;
   const out = new Uint8Array(CIVIC_COUNT * n);
   for (const b of civicBuildings(structures, modules, size)) {
-    if (civicProblem(b.type, b.at, services, roads, size)) continue;
+    if (civicProblem(b.type, b.at, services, roads, size, stock, modules)) continue;
     const { radius, strength } = civicStats(b.type, b.modules);
     const half = STRUCTURES[b.type].size / 2;
     const cx = b.at.x + half;
@@ -270,6 +313,8 @@ export const VALUE_WEIGHTS: Record<Civic, number> = {
   [Civic.Fire]: 0.2,
   [Civic.Health]: 0.2,
   [Civic.School]: 0.2,
+  // Le ramassage ne valorise pas le terrain : ce sont les ordures laissées qui le dévalorisent.
+  [Civic.Garbage]: 0,
 };
 /** Valeur d'un terrain sans aucun service. */
 export const BASE_LAND_VALUE = 20;

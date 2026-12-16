@@ -12,7 +12,10 @@ import {
   BuildingRenderer,
   loadBuildingTextures,
   loadCivicTextures,
+  loadLifeTextures,
 } from './render/BuildingRenderer';
+import { EventBubbles } from './render/EventBubbles';
+import type { CityEvent, LifeStats } from './shared/life';
 import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
@@ -84,6 +87,17 @@ async function boot(): Promise<void> {
       : '–';
     commuteEl.classList.toggle('short', t.stranded > 0 || t.jammedTiles > 0);
   };
+  const lifeEl = byId('life');
+  const showLife = (l: LifeStats) => {
+    const parts = [
+      l.fires ? `${l.fires} feu${l.fires > 1 ? 'x' : ''}` : '',
+      `${l.crimes} délit${l.crimes > 1 ? 's' : ''}` + (l.arrests ? ` (${l.arrests} arrêtés)` : ''),
+      l.garbageTiles ? `ordures ${l.garbageTiles}` : '',
+      `pollution ${l.pollution}`,
+    ].filter(Boolean);
+    lifeEl.textContent = parts.join(' · ');
+    lifeEl.classList.toggle('short', l.fires > 0 || l.garbageTiles > 0);
+  };
   const costEl = byId('cost');
   const toastEl = byId('toast');
 
@@ -119,6 +133,8 @@ async function boot(): Promise<void> {
     landValue,
     trafficLevels,
     carPaths,
+    life,
+    stock,
   ] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
@@ -134,6 +150,8 @@ async function boot(): Promise<void> {
     sim.getLandValue(),
     sim.getTrafficLevels(),
     sim.getCarPaths(),
+    sim.getLife(),
+    sim.getStock(),
   ]);
 
   const app = new Application();
@@ -161,14 +179,19 @@ async function boot(): Promise<void> {
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   utilityLayer.setCoverage(coverage, landValue);
+  utilityLayer.setLife(life);
   const buildingLayer = new BuildingRenderer(
     buildings,
     zones,
     MAP_SIZE,
     await loadBuildingTextures(),
     heights,
-    { structures, modules, textures: await loadCivicTextures() },
+    { structures, modules, textures: await loadCivicTextures(), life: await loadLifeTextures() },
   );
+  buildingLayer.setLife(life.ruins, life.garbage);
+  buildingLayer.setFires(snapshot.fires);
+  // Bulles au-dessus des bâtiments : délits, arrestations, feux éteints.
+  const bubbles = await EventBubbles.create(MAP_SIZE, heights);
   // Les voitures passent sous les arbres et les bâtiments qui sont devant elles.
   const carLayer = new CarRenderer(
     await loadCarTextures(),
@@ -200,6 +223,7 @@ async function boot(): Promise<void> {
     pedestrians.container,
     buildingLayer.container,
     utilityLayer.container,
+    bubbles.container,
   );
 
   const camera = new Camera(world, app.screen.width, app.screen.height, dpr);
@@ -231,6 +255,7 @@ async function boot(): Promise<void> {
       roads: ground.roadLayer.roads,
       services: () => utilityLayer.services,
       funds: () => funds,
+      stock,
     },
     (at, m) => tools.addModule(at, m),
   );
@@ -308,12 +333,42 @@ async function boot(): Promise<void> {
     if (e.key === 'Escape' && inspector.isOpen) inspector.close();
   });
 
+  // Un clic sur le message d'un incendie amène la caméra sur place.
+  let alertTile: number | undefined;
+  toastEl.addEventListener('click', () => {
+    if (alertTile === undefined) return;
+    const p = tileToWorld((alertTile % MAP_SIZE) + 0.5, Math.floor(alertTile / MAP_SIZE) + 0.5);
+    camera.x = p.x;
+    camera.y = p.y;
+    camera.apply();
+  });
+  const announce = (events: readonly CityEvent[]) => {
+    bubbles.add(events);
+    const big = events.find((e) => e.kind === 'fire' || e.kind === 'burned' || e.kind === 'full');
+    if (!big) return;
+    alertTile = big.tile;
+    const x = big.tile % MAP_SIZE;
+    const y = Math.floor(big.tile / MAP_SIZE);
+    toast(`${big.text} (case ${x}, ${y}) · cliquer pour y aller`);
+  };
+  showLife(snapshot.lifeStats);
+
   const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
   clock.onTick(snapshot);
   if (loadMessage) toast(loadMessage);
+  let lifeGrids = life;
+  // Le remplissage des décharges change lentement : on le relit chaque mois pour la fiche.
+  let stockDay = 0;
   void sim.start(
     Comlink.proxy((s) => {
       clock.onTick(s);
+      if (s.tick - stockDay >= 30) {
+        stockDay = s.tick;
+        void sim.getStock().then((g) => {
+          stock.set(g);
+          civicPanel.refresh();
+        });
+      }
       showServices(s);
       if (s.funds !== funds) {
         funds = s.funds;
@@ -326,6 +381,16 @@ async function boot(): Promise<void> {
       }
       if (s.carPaths) carLayer.setPaths(s.carPaths, s.traffic.commuters);
       treeLayer.applyChanges(s.treeChanges);
+      buildingLayer.applyRuinChanges(s.ruinChanges);
+      buildingLayer.setFires(s.fires);
+      if (s.life) {
+        buildingLayer.setLife(s.life.ruins, s.life.garbage);
+        utilityLayer.setLife(s.life);
+        lifeGrids = s.life;
+      }
+      if (s.coverage && s.landValue) utilityLayer.setCoverage(s.coverage, s.landValue);
+      announce(s.events);
+      showLife(s.lifeStats);
     }),
   );
 
@@ -336,6 +401,8 @@ async function boot(): Promise<void> {
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
+    buildingLayer.animate(performance.now() / 1000);
+    bubbles.update(ticker.deltaMS / 1000);
     // En vue trafic, la charge des ponts se lit sur la chaussée peinte à plat.
     bridges.container.visible = !ground.trafficView;
     const view = camera.viewRect();
@@ -359,7 +426,10 @@ async function boot(): Promise<void> {
       const z = (zones[i] ?? 0) as Zone;
       const zoneText = z ? `, zone ${ZONE_NAMES[z]}` : '';
       const value = utilityLayer.landValue[i] ?? 0;
-      tileEl.textContent = `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value})`;
+      const crime = lifeGrids.crime[i] ?? 0;
+      const smog = lifeGrids.pollution[i] ?? 0;
+      const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}`;
+      tileEl.textContent = `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`;
     } else {
       tileEl.textContent = '–';
     }

@@ -99,6 +99,14 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
     label: 'Pompes à eau',
     monthly: (sim) => structureUpkeep(sim, Structure.WaterPump),
   },
+  {
+    id: 'parcs',
+    label: 'Parcs et jardins',
+    monthly: (sim) =>
+      structureUpkeep(sim, Structure.Square) +
+      structureUpkeep(sim, Structure.Garden) +
+      structureUpkeep(sim, Structure.Boules),
+  },
   // Services publics : bâtiment et modules installés.
   ...CIVIC_STRUCTURES.map((type) => ({
     id: `service-${type}`,

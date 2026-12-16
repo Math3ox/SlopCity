@@ -93,6 +93,8 @@ export interface GrowthInput {
    * Elle accélère la croissance, et le niveau 3 en demande au moins DENSE_LAND_VALUE.
    */
   landValue?: Uint8Array;
+  /** Tuile où rien ne peut pousser pour l'instant (en feu ou en ruines). */
+  blocked?: (i: number) => boolean;
 }
 
 /** Sous cette valeur, un grand immeuble se vide peu à peu. */
@@ -121,7 +123,7 @@ export function growthStep(
   for (let s = 0; s < samples; s++) {
     const i = Math.floor(rng() * n);
     const zone = w.zones[i] ?? 0;
-    if (!zone) continue;
+    if (!zone || w.blocked?.(i)) continue;
     const level = w.buildings[i] ?? 0;
     const svc = w.services[i] ?? 0;
     const powered = (svc & Service.Power) !== 0;

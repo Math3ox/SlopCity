@@ -88,6 +88,17 @@ const api: SimApi = {
   getSnapshot() {
     return sim.snapshot();
   },
+  getLife() {
+    return sim.life.layers();
+  },
+  ignite(tile) {
+    if (!sim.buildings[tile]) return false;
+    sim.life.fire[tile] = 1;
+    return true;
+  },
+  getStock() {
+    return sim.life.stock.slice();
+  },
   inspectTile(tile) {
     return sim.inspectTile(tile.x, tile.y);
   },

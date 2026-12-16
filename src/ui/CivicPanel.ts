@@ -1,6 +1,13 @@
-import { CIVIC, type CivicStructure, civicProblem, civicStats, isCivic } from '../shared/civic';
+import {
+  CIVIC,
+  type CivicStructure,
+  LANDFILL_FULL,
+  civicProblem,
+  civicStats,
+  isCivic,
+} from '../shared/civic';
 import type { Tile } from '../shared/roads';
-import { STRUCTURES, structureOrigin, structureType } from '../shared/utilities';
+import { STRUCTURES, Structure, structureOrigin, structureType } from '../shared/utilities';
 import { MAP_SIZE, tileIndex } from '../shared/world';
 
 /** Grilles lues par la fiche (copies tenues à jour par l'affichage). */
@@ -10,6 +17,8 @@ export interface CivicPanelData {
   roads: Uint8Array;
   services(): Uint8Array;
   funds(): number;
+  /** Remplissage des décharges (0 à 255 sur la tuile d'origine). */
+  stock?: Uint8Array;
 }
 
 function byId(id: string): HTMLElement {
@@ -69,7 +78,15 @@ export class CivicPanel {
     const spec = CIVIC[t];
     const bits = this.data.modules[tileIndex(at.x, at.y)] ?? 0;
     const s = civicStats(t, bits);
-    const problem = civicProblem(t, at, this.data.services(), this.data.roads, MAP_SIZE);
+    const problem = civicProblem(
+      t,
+      at,
+      this.data.services(),
+      this.data.roads,
+      MAP_SIZE,
+      this.data.stock,
+      this.data.modules,
+    );
     this.name.textContent = STRUCTURES[t].name;
     this.status.textContent = problem ? `À l’arrêt : ${problem.toLowerCase()}` : 'En service';
     this.status.classList.toggle('off', Boolean(problem));
@@ -79,6 +96,14 @@ export class CivicPanel {
         ['Rayon', `${s.radius} cases`],
         ['Force', `${s.strength} / 100`],
         ['Entretien', `${money(s.upkeep)} par mois`],
+        ...(t === Structure.Landfill
+          ? [
+              [
+                'Remplissage',
+                `${Math.round(((this.data.stock?.[tileIndex(at.x, at.y)] ?? 0) / LANDFILL_FULL) * 100)} %`,
+              ],
+            ]
+          : []),
       ].map(([k, v]) => {
         const tr = document.createElement('tr');
         for (const text of [k, v]) {
