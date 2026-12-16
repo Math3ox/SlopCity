@@ -88,8 +88,6 @@ interface ToolUi {
   setActiveTool(tool: ToolName): void;
   /** Mise à jour des boutons de vue. */
   setView?(view: ServiceView): void;
-  /** Action terminée (`error` si refusée), pour le bruitage. */
-  feedback?(action: ToolName | 'undo' | 'module' | 'error'): void;
   /** Clic avec l'outil de sélection sur un bâtiment de service (ou ailleurs : undefined). */
   inspect?(tile: Tile | undefined): void;
 }
@@ -210,7 +208,7 @@ export class ToolController {
   /** Installe un module sur le bâtiment de service qui occupe `at`. */
   async addModule(at: Tile, module: number): Promise<boolean> {
     const result = await this.sim.addModule(at, module);
-    this.handle(result, result.ok ? 'Module installé' : undefined, 'module');
+    this.handle(result, result.ok ? 'Module installé' : undefined);
     return result.ok;
   }
 
@@ -222,7 +220,7 @@ export class ToolController {
   }
 
   async undo(): Promise<void> {
-    this.handle(await this.sim.undo(), 'Action annulée', 'undo');
+    this.handle(await this.sim.undo(), 'Action annulée');
   }
 
   /** Tuile sous le curseur, ou undefined hors de la carte. */
@@ -361,24 +359,18 @@ export class ToolController {
       else if (ROAD_TOOLS[this.tool] !== undefined) {
         result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);
       } else result = await this.sim.bulldoze(start, current);
-      this.handle(result, undefined, this.tool);
+      this.handle(result);
     } finally {
       this.busy = false;
       this.cancel();
     }
   }
 
-  private handle(
-    result: ActionResult,
-    okMessage?: string,
-    action?: ToolName | 'undo' | 'module',
-  ): void {
+  private handle(result: ActionResult, okMessage?: string): void {
     if (!result.ok) {
       this.ui.toast(result.reason ?? 'Action impossible');
-      this.ui.feedback?.('error');
       return;
     }
-    if (action) this.ui.feedback?.(action);
     this.roads.applyChanges(result.roadChanges);
     this.trees.applyChanges(result.treeChanges);
     this.zones.applyChanges(result.zoneChanges);

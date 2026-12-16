@@ -15,14 +15,6 @@
         <button id="load" title="Reprendre la dernière sauvegarde">
           <i class="ico" style="--i: 10"></i>Charger la partie
         </button>
-        <div id="sound-settings">
-          <h3>Son</h3>
-          <!-- Curseurs remplis par src/ui/SoundPanel.ts -->
-          <p id="sound-track">
-            <i class="ico son small" style="--i: 2"></i><span id="track-title">–</span>
-            <button id="track-next" class="flat" title="Morceau suivant">»</button>
-          </p>
-        </div>
         <div class="help">
           <p>Clic gauche + glisser : construire</p>
           <p>Clic droit + glisser, flèches ou ZQSD : déplacer</p>
@@ -31,7 +23,7 @@
           <p>E / O / V : vues électricité, eau et trafic · U : vues des services</p>
           <p>4 à 7 : police, pompiers, santé, école</p>
           <p>Espace : pause · F : finances · Ctrl+S : enregistrer</p>
-          <p>M : couper ou remettre le son · F11 : plein écran</p>
+          <p>F11 : plein écran</p>
         </div>
       </div>
       <span class="sep"></span>
@@ -73,10 +65,6 @@
         <i class="ico" style="--i: 7"></i><span id="water">–</span>
       </span>
       <span class="fill"></span>
-      <button id="sound-toggle" class="flat" title="Couper le son (M)">
-        <i class="ico son" style="--i: 0"></i>
-      </button>
-      <span class="sep"></span>
       <div id="demand" title="Demande résidentielle, commerciale et industrielle">
         <b class="r">R</b><span class="bar"><i id="demand-r"></i></span> <b class="c">C</b
         ><span class="bar"><i id="demand-c"></i></span> <b class="i">I</b

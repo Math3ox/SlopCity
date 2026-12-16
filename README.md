@@ -40,8 +40,7 @@ Pour fabriquer l'exe soi-même sous Windows : installer [Rust](https://rustup.rs
 - `src/render/` : affichage. Le sol (relief, eau, routes, zones, aperçu des outils) est peint au pixel près par un shader (`groundShader.ts`), les arbres sont des sprites en pixel art.
 - `src/sim/` : la simulation, qui tourne dans un Web Worker séparé.
 - `src/shared/` : types communs à l'affichage et à la simulation (calendrier, budget, format de sauvegarde).
-- `src/ui/` : panneaux HTML (temps, finances, sauvegarde, réglages du son).
-- `src/audio/` : le son, entièrement synthétisé (aucun fichier audio). `compose.ts` écrit les morceaux, `sampler.ts` enregistre les instruments au lancement puis rejoue les notes, `sfx.ts` les bruitages, `ambience.ts` la rumeur de la ville. Planche d'écoute : `npm run dev` puis `/tools/son/`.
+- `src/ui/` : panneaux HTML (temps, finances, sauvegarde).
 - `src-tauri/` : l'emballage en application Windows (Tauri).
 
 ## Brancher un coût au budget

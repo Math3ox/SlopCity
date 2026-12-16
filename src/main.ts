@@ -17,10 +17,7 @@ import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
-import { sound } from './audio/Sound';
-import type { SfxName } from './audio/sfx';
 import { CivicPanel } from './ui/CivicPanel';
-import { initSoundPanel } from './ui/SoundPanel';
 import { GameClock, loadPendingSave } from './ui/GameClock';
 import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
@@ -35,29 +32,6 @@ function byId(id: string): HTMLElement {
   if (!el) throw new Error(`Élément #${id} introuvable`);
   return el;
 }
-
-/** Bruitage joué quand une action du joueur aboutit. */
-const ACTION_SFX: Partial<Record<string, SfxName>> = {
-  road: 'road',
-  avenue: 'road',
-  highway: 'road',
-  ramp: 'road',
-  bulldoze: 'bulldoze',
-  zoneR: 'zone',
-  zoneC: 'zone',
-  zoneI: 'zone',
-  powerLine: 'power',
-  waterPipe: 'water',
-  coalPlant: 'build',
-  waterPump: 'build',
-  policeStation: 'build',
-  fireStation: 'build',
-  clinic: 'build',
-  school: 'build',
-  undo: 'undo',
-  module: 'module',
-  error: 'error',
-};
 
 const TERRAIN_NAMES: Record<number, string> = {
   [Terrain.Grass]: 'herbe',
@@ -297,10 +271,6 @@ async function boot(): Promise<void> {
       inspect(tile) {
         civicPanel.show(tile);
       },
-      feedback(action) {
-        const name = ACTION_SFX[action];
-        if (name) sound.sfx(name);
-      },
     },
   );
   tools.setFunds(snapshot.funds);
@@ -338,11 +308,7 @@ async function boot(): Promise<void> {
     if (e.key === 'Escape' && inspector.isOpen) inspector.close();
   });
 
-  const clock = new GameClock(sim, {
-    toast,
-    setFunds: (f) => tools.setFunds(f),
-    sfx: (name) => sound.sfx(name),
-  });
+  const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
   clock.onTick(snapshot);
   if (loadMessage) toast(loadMessage);
   void sim.start(
@@ -353,11 +319,7 @@ async function boot(): Promise<void> {
         funds = s.funds;
         civicPanel.refresh();
       }
-      // Un chantier qui avance quelque part en ville (pas plus d'un coup par tick).
-      if (s.buildingChanges.length && clock.running) sound.sfx('grow');
       buildingLayer.applyChanges(s.buildingChanges);
-      population = s.population;
-      commuters = s.traffic.commuters;
       if (s.trafficLevels) {
         ground.setTrafficLevels(s.trafficLevels);
         carLayer.levels = s.trafficLevels;
@@ -367,25 +329,6 @@ async function boot(): Promise<void> {
     }),
   );
 
-  // Son : réglages du menu, clic des boutons, ambiance qui suit la ville et la caméra.
-  initSoundPanel(sound);
-  document.addEventListener('click', (e) => {
-    const b = (e.target as Element | null)?.closest('button');
-    if (!b || b.id === 'sound-toggle') return;
-    sound.sfx(b.dataset.group ? 'open' : 'click');
-  });
-  let population = snapshot.population;
-  let commuters = snapshot.traffic.commuters;
-  setInterval(
-    () =>
-      sound.updateAmbience({
-        population,
-        commuters,
-        zoom: camera.level,
-        paused: !clock.running,
-      }),
-    500,
-  );
   // Plein écran (F11), dans le navigateur comme dans l'exe.
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'F11') return;
@@ -451,10 +394,11 @@ async function boot(): Promise<void> {
       clock,
       inspector,
       pedestrians,
-      sound,
     },
   });
 }
+
+void boot();
 
 /** Bascule le plein écran : fenêtre native dans l'exe, API du navigateur sinon. */
 async function toggleFullscreen(): Promise<void> {
@@ -465,5 +409,3 @@ async function toggleFullscreen(): Promise<void> {
   } else if (document.fullscreenElement) await document.exitFullscreen();
   else await document.documentElement.requestFullscreen();
 }
-
-void boot();
