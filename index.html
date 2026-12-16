@@ -12,8 +12,8 @@
         <i class="ico" style="--i: 11"></i>
       </button>
       <div id="menu" class="panel" hidden>
-        <button id="load" title="Reprendre la dernière sauvegarde">
-          <i class="ico" style="--i: 10"></i>Charger la partie
+        <button id="saves-open" title="Charger, enregistrer, exporter ou importer une partie">
+          <i class="ico" style="--i: 10"></i>Sauvegardes…
         </button>
         <div class="help">
           <p>Clic gauche + glisser : construire</p>
@@ -311,6 +311,23 @@
       </div>
     </div>
 
+    <!-- Sauvegardes : emplacements, export et import de fichiers. -->
+    <div id="saves" class="panel" hidden>
+      <header>
+        <h2>Sauvegardes</h2>
+        <button id="saves-close" class="flat" title="Fermer (Échap)">×</button>
+      </header>
+      <table>
+        <tbody id="saves-list"></tbody>
+      </table>
+      <div class="saves-actions">
+        <button id="saves-import" class="flat">Importer un fichier…</button>
+        <button id="saves-new" class="flat">Nouvelle partie</button>
+        <input id="saves-file" type="file" accept=".slopcity,.txt" hidden />
+      </div>
+      <p id="saves-where" class="saves-note"></p>
+    </div>
+
     <!-- Fiche d'un bâtiment de service : état, couverture, modules. -->
     <div id="civic-panel" class="panel" hidden>
       <header>
@@ -378,6 +395,23 @@
           </tr>
         </tfoot>
       </table>
+    </div>
+
+    <!-- Sauvegardes : emplacements, export et import de fichiers. -->
+    <div id="saves" class="panel" hidden>
+      <header>
+        <h2>Sauvegardes</h2>
+        <button id="saves-close" class="flat" title="Fermer (Échap)">×</button>
+      </header>
+      <table>
+        <tbody id="saves-list"></tbody>
+      </table>
+      <div class="saves-actions">
+        <button id="saves-import" class="flat">Importer un fichier…</button>
+        <button id="saves-new" class="flat">Nouvelle partie</button>
+        <input id="saves-file" type="file" accept=".slopcity,.txt" hidden />
+      </div>
+      <p id="saves-where" class="saves-note"></p>
     </div>
 
     <!-- Fiche d'un bâtiment, ouverte d'un clic avec l'outil Sélection. -->

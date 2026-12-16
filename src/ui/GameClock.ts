@@ -3,7 +3,7 @@ import type { BudgetInfo, SimApi, SimSnapshot } from '../shared/api';
 import { type BudgetLine, MAX_TAX_RATE, MIN_TAX_RATE, TAXED_ZONES } from '../shared/budget';
 import { type Speed, formatDate, formatMonth, isMonthStart } from '../shared/calendar';
 import { ZONE_NAMES } from '../shared/zones';
-import { hasSave, readLatestSave, requestLoadOnReload, writeSave } from './saves';
+import { type SaveSlot, writeSave } from './saves';
 
 /** Sauvegarde automatique toutes les 2 minutes réelles. */
 const AUTOSAVE_MS = 120_000;
@@ -50,9 +50,6 @@ export class GameClock {
     byId('budget-toggle').addEventListener('click', () => this.toggleBudget());
     byId('budget-close').addEventListener('click', () => this.toggleBudget(false));
     byId('save').addEventListener('click', () => void this.save('manuelle'));
-    const loadBtn = byId('load') as HTMLButtonElement;
-    loadBtn.disabled = !hasSave();
-    loadBtn.addEventListener('click', () => this.load());
     this.buildTaxSliders();
 
     window.addEventListener('keydown', (e) => {
@@ -168,28 +165,18 @@ export class GameClock {
     byId('budget-last').textContent = b.last ? money(b.last.net, true) : '–';
   }
 
-  async save(slot: 'manuelle' | 'auto'): Promise<void> {
+  /** Enregistre la partie dans un emplacement. Renvoie faux (et prévient) en cas d'échec. */
+  async save(slot: SaveSlot): Promise<boolean> {
     try {
       await writeSave(slot, await this.sim.exportSave());
-      (byId('load') as HTMLButtonElement).disabled = false;
-      if (slot === 'manuelle') this.ui.toast('Partie enregistrée');
+      if (slot !== 'auto') this.ui.toast('Partie enregistrée');
+      return true;
     } catch (err) {
       console.error(err);
-      this.ui.toast('Impossible d’enregistrer la partie');
+      this.ui.toast(
+        `Impossible d’enregistrer la partie : ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
     }
   }
-
-  /** Recharge la page sur la dernière sauvegarde (l'affichage repart de zéro). */
-  private load(): void {
-    requestLoadOnReload();
-    location.reload();
-  }
-}
-
-/** Au démarrage : charge la sauvegarde demandée, s'il y en a une. Renvoie vrai si c'est le cas. */
-export async function loadPendingSave(sim: Remote<SimApi>): Promise<boolean> {
-  const data = await readLatestSave();
-  if (!data) return false;
-  await sim.loadGame(data);
-  return true;
 }

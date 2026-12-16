@@ -57,6 +57,12 @@ sim.budget.addExpense({
 
 Le montant est recalculé chaque mois et apparaît tout seul dans le panneau Finances. Pour sauvegarder une nouvelle grille, ajouter son nom à `SAVED_LAYERS` dans `src/sim/simulation.ts`.
 
+## Sauvegardes
+
+- Format (`src/shared/save.ts`) : JSON compressé en gzip puis base64, avec un numéro `version`. Un nouveau calque n'a pas besoin de nouvelle version (absent d'une ancienne partie, il garde sa valeur par défaut). Si on change le sens d'un champ, augmenter `SAVE_VERSION` et ajouter la conversion dans `MIGRATIONS`. Ne jamais en retirer : le test `save.test.ts` recharge une vraie partie de la version 1 (`src/shared/fixtures/save-v1.ts`).
+- Emplacements (`src/ui/saves.ts`) : rapide (Ctrl+S), 3 emplacements, automatique (toutes les 2 min) et « partie d'avant » (l'autosauvegarde d'une autre ville est mise de côté au lieu d'être écrasée). Panneau Menu › Sauvegardes : charger, enregistrer, exporter / importer un fichier `.slopcity`, nouvelle partie.
+- Navigateur : stockage local du navigateur. Exe : un fichier par emplacement dans `%APPDATA%\SlopCity\Sauvegardes` (commandes Rust dans `src-tauri/src/main.rs`), écrit via un fichier temporaire, ancienne version gardée en `.bak`. Ce dossier survit aux mises à jour et à la désinstallation. Au premier lancement, les parties gardées par la vue web des anciennes versions y sont recopiées.
+
 ## Les habitants
 
 La population est simulée par foyers (1 à 5 personnes) dans `src/sim/population.ts` : chaque foyer a un logement, un lieu de travail, un bonheur de 0 à 100 et un avis qu'on lit en cliquant sur un bâtiment avec l'outil Sélection. Les gens arrivent quand il y a des logements libres et que la ville attire, et repartent s'ils restent malheureux.

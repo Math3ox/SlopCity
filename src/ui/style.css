@@ -460,7 +460,62 @@ body.paused #date {
   font-variant-numeric: tabular-nums;
   z-index: 2;
 }
-#budget header {
+#saves {
+  position: fixed;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  width: 980px;
+  max-width: calc(100vw - 16px);
+  padding: 6px 14px 12px;
+  z-index: 3;
+}
+#saves table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+#saves td {
+  padding: 4px 6px;
+  border-bottom: var(--px) solid var(--light);
+  vertical-align: middle;
+}
+#saves td {
+  white-space: nowrap;
+}
+#saves td.info small {
+  display: block;
+  opacity: 0.75;
+}
+#saves td.info {
+  color: var(--dark);
+  font-variant-numeric: tabular-nums;
+}
+#saves td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+#saves td.actions button,
+.saves-actions button {
+  height: 28px;
+  padding: 0 6px;
+}
+#saves tr.empty td.info {
+  opacity: 0.6;
+}
+.saves-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.saves-note {
+  margin: 8px 0 0;
+  font-size: 0.9em;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+#budget header,
+#saves header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -469,11 +524,13 @@ body.paused #date {
   background: var(--red);
   color: #faecd2;
 }
-#budget h2 {
+#budget h2,
+#saves h2 {
   margin: 0;
   font: inherit;
 }
-#budget header .flat {
+#budget header .flat,
+#saves header .flat {
   height: 28px;
   color: inherit;
 }

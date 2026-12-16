@@ -1,8 +1,13 @@
 import type { TaxRates } from './budget';
 import type { District } from './districts';
 
-/** Version du format. À augmenter si on change le sens d'un champ existant. */
-export const SAVE_VERSION = 1;
+/**
+ * Version du format. À augmenter quand on change le sens d'un champ existant,
+ * en ajoutant dans `MIGRATIONS` la fonction qui convertit la version d'avant.
+ * Un nouveau calque n'a pas besoin de nouvelle version : absent d'une ancienne
+ * sauvegarde, il garde sa valeur par défaut au chargement.
+ */
+export const SAVE_VERSION = 2;
 
 /** Contenu d'une sauvegarde, tel que la simulation l'exporte. */
 export interface SaveData {
@@ -19,6 +24,38 @@ export interface SaveData {
   districts?: District[];
   /** Date réelle de l'enregistrement (ms depuis 1970), pour l'afficher. */
   savedAt: number;
+  /** Identifiant de la partie (garde l'autosauvegarde d'une autre partie). Depuis la version 2. */
+  gameId: string;
+  /** Chiffres affichés dans la liste des sauvegardes, sans recharger la partie. Depuis la version 2. */
+  summary?: { population: number };
+}
+
+/** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */
+type RawSave = Record<string, unknown> & { version: number };
+
+/**
+ * Conversions d'une version à la suivante : `MIGRATIONS[n]` passe de n à n + 1.
+ * Ne jamais en retirer une : c'est ce qui permet de relire les très vieilles parties.
+ */
+const MIGRATIONS: Record<number, (raw: RawSave) => RawSave> = {
+  // 1 → 2 : chaque partie reçoit un identifiant.
+  1: (raw) => ({ ...raw, version: 2, gameId: `v1-${String(raw.seed)}-${String(raw.savedAt)}` }),
+};
+
+/** Met une sauvegarde lue au format actuel, version après version. */
+export function migrateSave(raw: RawSave): RawSave {
+  let save = raw;
+  while (save.version < SAVE_VERSION) {
+    const step = MIGRATIONS[save.version];
+    if (!step) throw new Error(`Pas de conversion depuis la version ${save.version}`);
+    save = step(save);
+  }
+  return save;
+}
+
+/** Nouvel identifiant de partie (sans crypto.randomUUID, absent hors HTTPS). */
+export function newGameId(): string {
+  return `${Date.now().toString(36)}-${Math.floor(Math.random() * 2 ** 32).toString(36)}`;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -52,15 +89,22 @@ export async function encodeSave(data: SaveData): Promise<string> {
   return toBase64(packed);
 }
 
-/** Relit un texte produit par `encodeSave`. Lève une erreur si le texte est abîmé. */
+/**
+ * Relit un texte produit par `encodeSave`, quelle que soit la version du jeu qui l'a écrit,
+ * et le convertit au format actuel. Lève une erreur si le texte est abîmé.
+ */
 export async function decodeSave(text: string): Promise<SaveData> {
-  const json = await pipe(fromBase64(text), new DecompressionStream('gzip'));
-  const raw = JSON.parse(new TextDecoder().decode(json)) as Omit<SaveData, 'layers'> & {
+  const json = await pipe(fromBase64(text.replace(/\s+/g, '')), new DecompressionStream('gzip'));
+  const parsed = JSON.parse(new TextDecoder().decode(json)) as RawSave | null;
+  if (!parsed || typeof parsed.version !== 'number' || typeof parsed.layers !== 'object') {
+    throw new Error('Ce fichier n’est pas une sauvegarde SlopCity');
+  }
+  if (parsed.version > SAVE_VERSION) {
+    throw new Error('Sauvegarde d’une version plus récente du jeu : mettez le jeu à jour');
+  }
+  const raw = migrateSave(parsed) as unknown as Omit<SaveData, 'layers'> & {
     layers: Record<string, string>;
   };
-  if (typeof raw.version !== 'number' || raw.version > SAVE_VERSION) {
-    throw new Error('Sauvegarde d’une version plus récente du jeu');
-  }
   const layers: Record<string, Uint8Array> = {};
   for (const [name, b64] of Object.entries(raw.layers)) layers[name] = fromBase64(b64);
   return { ...raw, layers };

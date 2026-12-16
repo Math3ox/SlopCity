@@ -25,11 +25,12 @@ import { CivicPanel } from './ui/CivicPanel';
 import { DistrictPanel } from './ui/DistrictPanel';
 import { DistrictRenderer } from './render/DistrictRenderer';
 import type { District } from './shared/districts';
-import { GameClock, loadPendingSave } from './ui/GameClock';
+import { GameClock } from './ui/GameClock';
+import { SavePanel } from './ui/SavePanel';
 import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
-import { takeLoadRequest } from './ui/saves';
+import { takePendingSave } from './ui/saves';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
@@ -112,14 +113,16 @@ async function boot(): Promise<void> {
   // Après « Charger », la page est rechargée et reprend la dernière sauvegarde.
   let loaded = false;
   let loadMessage = '';
-  if (takeLoadRequest()) {
-    try {
-      loaded = await loadPendingSave(sim);
+  try {
+    const pending = await takePendingSave();
+    if (pending !== 'rien') {
+      if (pending) await sim.loadGame(pending);
+      loaded = pending !== null;
       loadMessage = loaded ? 'Partie chargée' : 'Aucune sauvegarde trouvée';
-    } catch (err) {
-      console.error(err);
-      loadMessage = 'Sauvegarde illisible, nouvelle partie';
     }
+  } catch (err) {
+    console.error(err);
+    loadMessage = `Sauvegarde illisible, nouvelle partie (${err instanceof Error ? err.message : String(err)})`;
   }
   if (!loaded) await sim.newGame(seed);
   const [
@@ -412,6 +415,7 @@ async function boot(): Promise<void> {
   showLife(snapshot.lifeStats);
 
   const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
+  new SavePanel({ toast, save: (slot) => clock.save(slot) });
   clock.onTick(snapshot);
   if (loadMessage) toast(loadMessage);
   let lifeGrids = life;
