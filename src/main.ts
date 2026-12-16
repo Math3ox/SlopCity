@@ -282,7 +282,9 @@ async function boot(): Promise<void> {
     await loadTransitTextures(),
     ground.roadLayer.roads,
     MAP_SIZE,
+    heights,
   );
+  transitLayer.deckAt = (x, y) => bridges.deckAt(x, y);
   ground.onRoadsChanged = () => {
     bridges.rebuild();
     transitLayer.roadsChanged();
@@ -694,6 +696,7 @@ async function boot(): Promise<void> {
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
+    transitLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, carLayer.levels);
     vehicles.daysPerSecond = clock.daysPerSecond;
     vehicles.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, lifeGrids.garbage);
     buildingLayer.animate(performance.now() / 1000);
