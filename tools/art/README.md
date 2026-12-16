@@ -38,3 +38,12 @@ cd tools/art && python3 icones_vie.py ../../src/assets/icones-vie.png
 ```sh
 python3 tools/art/reseaux.py src/assets/reseaux.png
 ```
+
+- `chantier.py` : planche des chantiers pour l'animation de construction (terrain de chantier avec grillage,
+  bungalow et matériaux ; échafaudage d'un étage en deux emprises, parties arrière et avant ; mât et tête de
+  grue à tour dans 4 directions). Le bâtiment lui-même monte sans planche en plus : le jeu découpe sa texture
+  sous un plan qui s'élève étage par étage (`src/render/construction.ts`).
+
+```sh
+python3 tools/art/chantier.py src/assets/chantier.png
+```
