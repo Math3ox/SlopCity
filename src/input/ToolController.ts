@@ -56,7 +56,9 @@ export type ToolName =
   | 'boules'
   | 'district'
   | 'undistrict'
-  | 'grand';
+  | 'grand'
+  /** Tracé d'une ligne de transports en commun : les clics vont au panneau des transports. */
+  | 'transit';
 
 /** Outils des quartiers : pinceau et gomme. */
 export const DISTRICT_TOOLS: readonly ToolName[] = ['district', 'undistrict'];
@@ -186,6 +188,7 @@ export class ToolController {
         this.inspectHovered();
         return;
       }
+      if (this.tool === 'transit') return;
       const t = this.hovered();
       if (!t) return;
       this.start = t;
@@ -419,6 +422,11 @@ export class ToolController {
     if (this.tool === 'district') return this.ui.districtColor?.() ?? 0xffffff;
     if (this.tool === 'undistrict') return 0xd0c8b8;
     if (this.tool === 'grand') return 0xc89cff;
+    if (this.tool === 'transit') {
+      const t = this.hovered();
+      const road = t ? (this.roads.roads[tileIndex(t.x, t.y)] ?? 0) : 0;
+      return road === RoadType.Street || road === RoadType.Avenue ? 0x5cc8ff : 0xe5484d;
+    }
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 

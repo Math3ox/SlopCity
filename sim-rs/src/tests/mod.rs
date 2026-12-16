@@ -13,6 +13,7 @@ mod life;
 mod population;
 mod simulation;
 mod traffic;
+mod transit;
 mod utilities;
 
 /// Index d'une case.

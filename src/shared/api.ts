@@ -9,6 +9,7 @@ import type { Zone } from './zones';
 import type { CityEvent, LifeLayers, LifeStats } from './life';
 import type { DistrictInfo, PolicyId } from './districts';
 import type { GrandStatus, RegionContext, RegionReport, RegionStatus } from './region';
+import type { LineQuote, TransitMode, TransitState } from './transit';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -45,6 +46,10 @@ export interface SimSnapshot {
   events: CityEvent[];
   /** Ruines apparues ou déblayées : [index, jours…]. */
   ruinChanges: number[];
+  /** Actifs qui vont au travail en bus, tram ou métro. */
+  transitRiders: number;
+  /** Change quand les lignes ou leur fréquentation changent. */
+  transitVersion: number;
   /** Délinquance, pollution, ordures et ruines, présentes quand elles viennent de changer. */
   life?: LifeLayers;
   /** Nouvelle couverture des services publics, quand elle vient de changer. */
@@ -176,6 +181,14 @@ export interface SimApi {
   setGrandPledge(kind: number, amount: number): GrandStatus[];
   /** Grands projets vus de la ville jouée. */
   getGrand(): GrandStatus[];
+  /** Prix et tracé d'une ligne de transports en commun avant de la créer. */
+  quoteLine(mode: TransitMode, stops: readonly Tile[]): LineQuote;
+  /** Trace une ligne (arrêts sur des rues ou des avenues). Pas d'annulation : on la supprime. */
+  createLine(mode: TransitMode, stops: readonly Tile[], name?: string): ActionResult;
+  deleteLine(id: number): TransitState;
+  renameLine(id: number, name: string): TransitState;
+  /** Lignes, tracés et fréquentation. */
+  getTransit(): TransitState;
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

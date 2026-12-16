@@ -257,6 +257,34 @@ impl Engine {
         json(&self.sim.place_grand(kind, (x as i64, y as i64)))
     }
 
+    /// Prix et tracé d'une ligne de transports (mode 0 bus, 1 tram, 2 métro ; arrêts x, y à plat).
+    #[wasm_bindgen(js_name = quoteLine)]
+    pub fn quote_line(&self, mode: u8, stops: Vec<i32>) -> String {
+        json(&self.sim.quote_line(mode, &pairs(&stops)))
+    }
+
+    /// Trace une ligne de transports en commun.
+    #[wasm_bindgen(js_name = createLine)]
+    pub fn create_line(&mut self, mode: u8, stops: Vec<i32>, name: Option<String>) -> String {
+        json(&self.sim.create_line(mode, &pairs(&stops), name.as_deref()))
+    }
+
+    #[wasm_bindgen(js_name = deleteLine)]
+    pub fn delete_line(&mut self, id: u32) -> bool {
+        self.sim.delete_line(id)
+    }
+
+    #[wasm_bindgen(js_name = renameLine)]
+    pub fn rename_line(&mut self, id: u32, name: &str) -> bool {
+        self.sim.transit.rename_line(id, name)
+    }
+
+    /// Lignes, tracés et fréquentation, en JSON.
+    #[wasm_bindgen(js_name = transitState)]
+    pub fn transit_state(&self) -> String {
+        json(&self.sim.transit.view())
+    }
+
     /// Contribution mensuelle de la ville à un grand projet.
     #[wasm_bindgen(js_name = setGrandPledge)]
     pub fn set_grand_pledge(&mut self, kind: u8, amount: f64) -> bool {
@@ -358,4 +386,11 @@ pub fn generate_region_map(seed: f64, cx: i32, cy: i32, size: usize) -> Vec<u8> 
 #[wasm_bindgen(js_name = engineTanh)]
 pub fn engine_tanh(x: f64) -> f64 {
     crate::js::tanh(x)
+}
+
+/// [x0, y0, x1, y1…] → [(x0, y0), (x1, y1)…].
+fn pairs(flat: &[i32]) -> Vec<(i64, i64)> {
+    flat.chunks_exact(2)
+        .map(|c| (c[0] as i64, c[1] as i64))
+        .collect()
 }

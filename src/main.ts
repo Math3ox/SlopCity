@@ -28,6 +28,8 @@ import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/Util
 import { CivicPanel } from './ui/CivicPanel';
 import { DistrictPanel } from './ui/DistrictPanel';
 import { GrandPanel } from './ui/GrandPanel';
+import { TransitPanel } from './ui/TransitPanel';
+import { TransitRenderer, loadTransitTextures } from './render/TransitRenderer';
 import { DistrictRenderer } from './render/DistrictRenderer';
 import type { District } from './shared/districts';
 import { GameClock } from './ui/GameClock';
@@ -263,7 +265,17 @@ async function boot(): Promise<void> {
   carLayer.setPaths(carPaths, snapshot.traffic.commuters);
   // Ponts en arc, redessinés à chaque changement de route ; les voitures montent dessus.
   const bridges = new BridgeRenderer(roads, terrain, heights, MAP_SIZE);
-  ground.onRoadsChanged = () => bridges.rebuild();
+  // Transports en commun : arrêts sur les trottoirs, plan des lignes en vue des transports.
+  const transitLayer = new TransitRenderer(
+    await loadTransitTextures(),
+    ground.roadLayer.roads,
+    MAP_SIZE,
+  );
+  ground.onRoadsChanged = () => {
+    bridges.rebuild();
+    transitLayer.roadsChanged();
+    void transitPanel.refresh();
+  };
   carLayer.deckAt = (x, y) => bridges.deckAt(x, y);
   // Piétons décoratifs sur les trottoirs, sous les bâtiments.
   const pedestrians = new PedestrianRenderer(
@@ -284,6 +296,7 @@ async function boot(): Promise<void> {
   world.addChild(
     bridges.container,
     carLayer.container,
+    transitLayer.container,
     treeLayer.container,
     utilityLayer.overlayContainer,
     districtLayer.container,
@@ -291,6 +304,7 @@ async function boot(): Promise<void> {
     buildingLayer.container,
     utilityLayer.container,
     bubbles.container,
+    transitLayer.overlay,
   );
 
   const camera = new Camera(world, app.screen.width, app.screen.height, dpr);
@@ -344,6 +358,7 @@ async function boot(): Promise<void> {
       // Le panneau prend la place des finances et des grands projets.
       if (open && !byId('budget').hidden) byId('budget-close').click();
       if (open && grandPanel.isOpen) void grandPanel.toggle(false);
+      if (open && transitPanel.isOpen) void transitPanel.toggle(false);
       updateDistrictView();
     },
     toast: (m) => toast(m),
@@ -366,6 +381,26 @@ async function boot(): Promise<void> {
       if (!open) return;
       if (!byId('budget').hidden) byId('budget-close').click();
       if (districtPanel.isOpen) void districtPanel.toggle(false);
+      if (transitPanel.isOpen) void transitPanel.toggle(false);
+    },
+  });
+  // Transports en commun : même place que les autres panneaux ; le tracé passe par l'outil 'transit'.
+  const transitPanel = new TransitPanel(sim, transitLayer, app.canvas, {
+    toast: (m) => toast(m),
+    hovered: () => tools.hovered(),
+    beginDrawing: () => tools.setTool('transit'),
+    endDrawing() {
+      if (tools.tool === 'transit') tools.setTool('select');
+    },
+    applied(r) {
+      tools.setFunds(r.funds);
+      if (r.coverage && r.landValue) utilityLayer.setCoverage(r.coverage, r.landValue);
+    },
+    onOpen(open) {
+      if (!open) return;
+      if (!byId('budget').hidden) byId('budget-close').click();
+      if (districtPanel.isOpen) void districtPanel.toggle(false);
+      if (grandPanel.isOpen) void grandPanel.toggle(false);
     },
   });
   const tools = new ToolController(
@@ -394,6 +429,7 @@ async function boot(): Promise<void> {
         ground.gridVisible = tool !== 'select';
         districtPanelOpen = districtPanel.isOpen;
         districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tool));
+        if (tool !== 'transit' && transitPanel.isDrawing) transitPanel.stopDrawing();
       },
       setView(view) {
         // Les vues électricité/eau et la vue trafic s'excluent.
@@ -420,6 +456,8 @@ async function boot(): Promise<void> {
   );
   tools.setFunds(snapshot.funds);
   void grandPanel.refresh();
+  void transitPanel.refresh();
+  let transitVersion = snapshot.transitVersion;
   toolButtons.forEach((b) =>
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
   );
@@ -522,6 +560,10 @@ async function boot(): Promise<void> {
   void sim.start(
     Comlink.proxy((s) => {
       clock.onTick(s);
+      if (s.transitVersion !== transitVersion) {
+        transitVersion = s.transitVersion;
+        void transitPanel.refresh();
+      }
       if (s.tick - stockDay >= 30) {
         stockDay = s.tick;
         void grandPanel.refresh();
@@ -642,6 +684,8 @@ async function boot(): Promise<void> {
       districts: districtLayer,
       districtPanel,
       grandPanel,
+      transit: transitPanel,
+      transitLayer,
       region: regionScreen,
     },
   });
