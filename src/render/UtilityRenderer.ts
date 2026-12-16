@@ -1,7 +1,7 @@
 import { Container, Graphics, type Rectangle } from 'pixi.js';
 import { BASE_LAND_VALUE, CIVIC_COUNT, Civic } from '../shared/civic';
 import { GARBAGE_VISIBLE, type LifeLayers } from '../shared/life';
-import { Net, STRUCTURES, Service, Structure, structureType } from '../shared/utilities';
+import { Net, STRUCTURES, Service, type Structure } from '../shared/utilities';
 import { tileIndex } from '../shared/world';
 import { CHUNK_SIZE } from './GroundRenderer';
 import { LEGACY_SCALE as K, groundToWorld } from './iso';
@@ -70,7 +70,9 @@ export function valueColor(v: number): number {
 }
 
 const WIRE = 0x2a2522;
-const POLE = 0x6b4a2e;
+/** Poteau en béton et traverse sombre, comme le long des routes de campagne. */
+const POLE = 0xa8a59c;
+const ARM = 0x55524c;
 const PIPE = 0x2f8fd8;
 const SERVED_POWER = 0xffd84a;
 const SERVED_WATER = 0x5cc8ff;
@@ -88,45 +90,6 @@ function diamond(g: Graphics, x: number, y: number): Graphics {
   const b = groundToWorld(x + 1, y + 1);
   const l = groundToWorld(x, y + 1);
   return g.poly([t.x, t.y, r.x, r.y, b.x, b.y, l.x, l.y]);
-}
-
-/** Bloc isométrique posé sur l'emprise n×n, haut de h pixels. */
-function isoBox(
-  g: Graphics,
-  x: number,
-  y: number,
-  n: number,
-  h: number,
-  colors: { top: number; left: number; right: number },
-): void {
-  const t = groundToWorld(x, y);
-  const r = groundToWorld(x + n, y);
-  const b = groundToWorld(x + n, y + n);
-  const l = groundToWorld(x, y + n);
-  h *= K;
-  g.poly([l.x, l.y, b.x, b.y, b.x, b.y - h, l.x, l.y - h]).fill(colors.left);
-  g.poly([b.x, b.y, r.x, r.y, r.x, r.y - h, b.x, b.y - h]).fill(colors.right);
-  g.poly([t.x, t.y - h, r.x, r.y - h, b.x, b.y - h, l.x, l.y - h]).fill(colors.top);
-}
-
-/** Dessine un bâtiment de service, coin haut en (x, y). */
-function drawStructure(g: Graphics, type: Structure, x: number, y: number): void {
-  if (type === Structure.CoalPlant) {
-    isoBox(g, x, y, 3, 34, { top: 0x6e6a64, left: 0x8a847a, right: 0x5f5a53 });
-    // Bandeau de briques et deux cheminées.
-    isoBox(g, x + 0.2, y + 0.2, 1.2, 46, { top: 0x7a3a2a, left: 0x9b4a32, right: 0x74331f });
-    for (const [dx, dy] of [
-      [2.1, 0.3],
-      [2.1, 1.3],
-    ] as const) {
-      isoBox(g, x + dx, y + dy, 0.5, 78, { top: 0x2b2b2b, left: 0xb3ada0, right: 0x8f897d });
-    }
-  } else if (type === Structure.WaterPump) {
-    isoBox(g, x, y, 2, 14, { top: 0x7d8a91, left: 0x9aa7ad, right: 0x66737a });
-    const c = center(x + 0.5, y + 0.5);
-    g.ellipse(c.x, c.y - 16 * K, 16 * K, 8 * K).fill(0x3d7fb8);
-    isoBox(g, x + 1.1, y + 1.1, 0.6, 26, { top: 0xb8c4c9, left: 0xd0d8dc, right: 0x9aa7ad });
-  }
 }
 
 /**
@@ -319,7 +282,7 @@ export class UtilityRenderer {
         if (pipes && n & Net.WaterPipe) this.drawLink(g, x, y, Net.WaterPipe, PIPE, 4);
       }
     }
-    // Lignes électriques puis bâtiments, du fond vers l'avant.
+    // Lignes électriques, du fond vers l'avant (centrale et pompe : planche reseaux.png).
     for (let s = x0 + y0; s <= x1 + y1 - 2; s++) {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
         const y = s - x;
@@ -328,10 +291,8 @@ export class UtilityRenderer {
           this.drawLink(g, x, y, Net.PowerLine, WIRE, 1);
           const c = center(x, y);
           g.rect(c.x - 1, c.y - 18 * K, 2, 18 * K).fill(POLE);
-          g.rect(c.x - 5 * K, c.y - 18 * K, 10 * K, 2).fill(POLE);
+          g.rect(c.x - 5 * K, c.y - 18 * K, 10 * K, 2).fill(ARM);
         }
-        const v = this.structures[i] ?? 0;
-        if (v && (v & 15) === 0) drawStructure(g, structureType(v), x, y);
       }
     }
   }

@@ -1,6 +1,7 @@
 import { Assets, Container, Rectangle, Sprite, Texture, type Rectangle as Rect } from 'pixi.js';
 import atlasUrl from '../assets/batiments.png';
 import servicesUrl from '../assets/services.png';
+import reseauxUrl from '../assets/reseaux.png';
 import vieUrl from '../assets/vie.png';
 import { GARBAGE_VISIBLE } from '../shared/life';
 import { type CivicStructure, isCivic } from '../shared/civic';
@@ -130,6 +131,25 @@ export async function loadLifeTextures(): Promise<LifeTextures> {
   };
 }
 
+/**
+ * Planche des réseaux générée par tools/art/reseaux.py (cases de 360 × 320, même origine que les
+ * services) : centrale électrique, puis station de pompage avec château d'eau.
+ */
+export type UtilityTextures = Partial<Record<number, Texture>>;
+
+export async function loadUtilityTextures(): Promise<UtilityTextures> {
+  const atlas = await Assets.load<Texture>(reseauxUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  const cell = (col: number) =>
+    new Texture({ source, frame: new Rectangle(col * CIVIC_W, 0, CIVIC_W, CIVIC_H) });
+  return { [Structure.CoalPlant]: cell(0), [Structure.WaterPump]: cell(1) };
+}
+
 /** Hauteur approximative du toit selon le niveau, pour poser les flammes dessus (pixels). */
 const ROOF_PX = [0, 26, 56, 104];
 
@@ -140,6 +160,8 @@ export interface CivicLayer {
   textures: CivicTextures;
   /** Décharge, parcs, ruines, flammes et sacs (planche vie.png). */
   life?: LifeTextures;
+  /** Centrale et pompe à eau (planche reseaux.png). */
+  utility?: UtilityTextures;
 }
 
 /** Petit hachage stable pour varier les bâtiments d'une tuile à l'autre. */
@@ -292,7 +314,7 @@ export class BuildingRenderer {
     if (!civic) return undefined;
     const v = civic.structures[i] ?? 0;
     const type = structureType(v);
-    const park = civic.life?.parks[type];
+    const park = civic.life?.parks[type] ?? civic.utility?.[type];
     if (!isCivic(type) && !park) return undefined;
     const n = STRUCTURES[type as CivicStructure].size;
     const o = structureOrigin(v, x, y);
