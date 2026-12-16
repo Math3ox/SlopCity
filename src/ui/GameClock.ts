@@ -1,7 +1,13 @@
 import type { Remote } from 'comlink';
 import type { BudgetInfo, SimApi, SimSnapshot } from '../shared/api';
 import { type BudgetLine, MAX_TAX_RATE, MIN_TAX_RATE, TAXED_ZONES } from '../shared/budget';
-import { type Speed, formatDate, formatMonth, isMonthStart } from '../shared/calendar';
+import {
+  SPEED_TICKS_PER_SECOND,
+  type Speed,
+  formatDate,
+  formatMonth,
+  isMonthStart,
+} from '../shared/calendar';
 import { ZONE_NAMES } from '../shared/zones';
 import { type SaveSlot, writeSave } from './saves';
 
@@ -93,6 +99,11 @@ export class GameClock {
   /** Le temps s'écoule-t-il (pas en pause) ? */
   get running(): boolean {
     return this.speed !== 0;
+  }
+
+  /** Jours simulés par seconde à la vitesse choisie (0 en pause). */
+  get daysPerSecond(): number {
+    return SPEED_TICKS_PER_SECOND[this.speed];
   }
 
   setSpeed(speed: Speed): void {
