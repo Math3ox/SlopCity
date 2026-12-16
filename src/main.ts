@@ -394,6 +394,13 @@ async function boot(): Promise<void> {
     }),
   );
 
+  // Plein écran (F11), dans le navigateur comme dans l'exe.
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'F11') return;
+    e.preventDefault();
+    void toggleFullscreen();
+  });
+
   // Boucle d'affichage : caméra, découpage de la vue, outils, compteur d'images/s.
   let frames = 0;
   let lastFpsUpdate = performance.now();
@@ -462,3 +469,13 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+
+/** Bascule le plein écran : fenêtre native dans l'exe, API du navigateur sinon. */
+async function toggleFullscreen(): Promise<void> {
+  if ('__TAURI_INTERNALS__' in window) {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const w = getCurrentWindow();
+    await w.setFullscreen(!(await w.isFullscreen()));
+  } else if (document.fullscreenElement) await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+}
