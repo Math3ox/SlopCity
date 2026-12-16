@@ -2,7 +2,7 @@ import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
 import type { SaveData } from './save';
-import type { CarPaths, TrafficStats } from './traffic';
+import type { BuiltRoad, CarPaths, TrafficStats } from './traffic';
 import type { TileReport } from './population';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
@@ -108,7 +108,8 @@ export interface SimApi {
   /** Fiche d'un bâtiment des zones (habitants, avis, employés), ou null. */
   inspectTile(tile: Tile): TileReport | null;
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
-  buildRoad(from: Tile, to: Tile): ActionResult;
+  /** Construit une voie (rue par défaut) ; poser un autre type sur une voie existante la remplace. */
+  buildRoad(from: Tile, to: Tile, type?: BuiltRoad): ActionResult;
   /** Démolit les routes du rectangle entre deux tuiles. */
   bulldoze(from: Tile, to: Tile): ActionResult;
   /** Trace une zone (ou l'efface avec Zone.None) sur le rectangle entre deux tuiles. */

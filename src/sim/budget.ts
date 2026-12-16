@@ -1,3 +1,4 @@
+import { roadSpec } from '../shared/traffic';
 import {
   type BudgetLine,
   type BudgetReport,
@@ -52,10 +53,11 @@ export function populationTaxBase(sim: Simulation, zone: TaxedZone): number {
   return people * TAX_BASE_PER_PERSON[zone];
 }
 
-function countNonZero(grid: Uint8Array): number {
-  let n = 0;
-  for (let i = 0; i < grid.length; i++) if (grid[i]) n++;
-  return n;
+/** Entretien mensuel des voies : chaque type a son prix par case. */
+function roadUpkeep(roads: Uint8Array): number {
+  let total = 0;
+  for (const t of roads) if (t) total += roadSpec(t)?.upkeep ?? ROAD_UPKEEP;
+  return total;
 }
 
 function countBits(grid: Uint8Array, bit: number): number {
@@ -79,7 +81,7 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
   {
     id: 'entretien-routes',
     label: 'Entretien des routes',
-    monthly: (sim) => countNonZero(sim.roads) * ROAD_UPKEEP,
+    monthly: (sim) => roadUpkeep(sim.roads),
   },
   {
     id: 'entretien-reseaux',

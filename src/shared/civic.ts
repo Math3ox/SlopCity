@@ -1,4 +1,5 @@
 import type { Tile } from './roads';
+import { servesBuildings } from './traffic';
 import { STRUCTURES, Service, Structure, footprint, structureType } from './utilities';
 import { MAP_SIZE, inBounds, tileIndex } from './world';
 
@@ -180,7 +181,10 @@ export function touchesRoad(
   const n = STRUCTURES[type].size;
   for (let y = at.y - 1; y <= at.y + n; y++) {
     for (let x = at.x - 1; x <= at.x + n; x++) {
-      if (inBounds(x, y, size) && roads[tileIndex(x, y, size)]) return true;
+      // Il faut une rue ou une avenue : l'autoroute et les bretelles ne desservent rien.
+      if (inBounds(x, y, size) && servesBuildings(roads[tileIndex(x, y, size)] ?? 0)) {
+        return true;
+      }
     }
   }
   return false;

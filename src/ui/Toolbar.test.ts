@@ -9,8 +9,9 @@ describe('groupes de la colonne d’outils', () => {
     expect(groupOf('waterPump')).toBe('services');
   });
 
-  it('laisse les outils directs hors des volets', () => {
-    expect(groupOf('road')).toBeUndefined();
+  it('range les voies dans leur volet et laisse le bulldozer à part', () => {
+    expect(groupOf('road')).toBe('roads');
+    expect(groupOf('highway')).toBe('roads');
     expect(groupOf('bulldoze')).toBeUndefined();
   });
 });

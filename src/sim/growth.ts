@@ -1,3 +1,4 @@
+import { servesBuildings } from '../shared/traffic';
 import { DENSE_LAND_VALUE } from '../shared/civic';
 import { Service } from '../shared/utilities';
 import { inBounds, tileIndex } from '../shared/world';
@@ -71,7 +72,10 @@ export function hasRoadAccess(roads: Uint8Array, x: number, y: number, size: num
     for (let dx = -ROAD_REACH; dx <= ROAD_REACH; dx++) {
       const nx = x + dx;
       const ny = y + dy;
-      if (inBounds(nx, ny, size) && roads[tileIndex(nx, ny, size)]) return true;
+      // Une autoroute ou une bretelle ne dessert pas les bâtiments.
+      if (inBounds(nx, ny, size) && servesBuildings(roads[tileIndex(nx, ny, size)] ?? 0)) {
+        return true;
+      }
     }
   }
   return false;

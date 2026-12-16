@@ -1,3 +1,4 @@
+import { RoadType } from '../shared/traffic';
 import { describe, expect, it } from 'vitest';
 import { Net, Structure } from '../shared/utilities';
 import { Terrain, tileIndex } from '../shared/world';
@@ -59,6 +60,15 @@ describe('croissance', () => {
     roads[tileIndex(5, 5, N)] = 1;
     expect(hasRoadAccess(roads, 8, 8, N)).toBe(true);
     expect(hasRoadAccess(roads, 9, 5, N)).toBe(false);
+  });
+
+  it('ne compte pas l’autoroute ni les bretelles comme desserte', () => {
+    const roads = new Uint8Array(N * N);
+    roads[tileIndex(5, 5, N)] = RoadType.Highway;
+    roads[tileIndex(6, 5, N)] = RoadType.Ramp;
+    expect(hasRoadAccess(roads, 6, 6, N)).toBe(false);
+    roads[tileIndex(7, 5, N)] = RoadType.Avenue;
+    expect(hasRoadAccess(roads, 6, 6, N)).toBe(true);
   });
 
   it('une zone alimentée et desservie pousse, sans eau elle reste petite', () => {

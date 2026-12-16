@@ -1,3 +1,4 @@
+import { ROAD_SPECS, RoadType } from '../shared/traffic';
 import { describe, expect, it } from 'vitest';
 import { ROAD_COST } from '../shared/roads';
 import { Terrain, tileIndex } from '../shared/world';
@@ -131,6 +132,20 @@ describe('zones', () => {
     sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
     const r = sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
     expect(r.cost).toBe(0);
+  });
+});
+
+describe('types de voies', () => {
+  it('transforme une rue en avenue et fait payer l’avenue', () => {
+    const sim = flatSim();
+    sim.buildRoad({ x: 0, y: 0 }, { x: 4, y: 0 });
+    const funds = sim.funds;
+    const r = sim.buildRoad({ x: 0, y: 0 }, { x: 4, y: 0 }, RoadType.Avenue);
+    expect(r.ok).toBe(true);
+    expect(r.cost).toBe(5 * ROAD_SPECS[RoadType.Avenue].cost);
+    expect(sim.funds).toBe(funds - r.cost);
+    expect(sim.roads[tileIndex(2, 0, 16)]).toBe(RoadType.Avenue);
+    expect(sim.undo().roadChanges).toContain(RoadType.Street);
   });
 });
 

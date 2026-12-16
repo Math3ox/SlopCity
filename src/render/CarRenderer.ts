@@ -1,6 +1,6 @@
 import { Assets, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import atlasUrl from '../assets/voitures.png';
-import type { CarPaths } from '../shared/traffic';
+import { type CarPaths, roadSpec } from '../shared/traffic';
 import type { Heightmap } from './heightmap';
 import { TILE_M, tileToWorld } from './iso';
 
@@ -15,10 +15,8 @@ const COLORS = 6;
 export const MAX_CARS = 300;
 /** Actifs représentés par une voiture affichée (avant le plafond). */
 const PEOPLE_PER_CAR = 12;
-/** Vitesse d'une voiture sur route libre, en cases par seconde réelle. */
+/** Vitesse d'une voiture dans une rue libre (40 km/h), en cases par seconde réelle. */
 const SPEED = 1.6;
-/** Décalage vers la droite de la chaussée (voie de droite), en cases. */
-const LANE = 0.13;
 /** En dessous de ce palier de zoom, les voitures feraient 3 pixels : on les cache. */
 const MIN_LEVEL = 0.5;
 
@@ -67,6 +65,8 @@ export class CarRenderer {
     private readonly textures: CarTextures,
     /** Niveau de trafic par case (0 à 255), pour ralentir dans les bouchons. */
     public levels: Uint8Array,
+    /** Type de voie par case : vitesse et voie de droite en dépendent. */
+    private readonly roads: Uint8Array,
     private readonly size: number,
     private readonly heights: Heightmap,
   ) {}
@@ -141,7 +141,9 @@ export class CarRenderer {
       // Dans les bouchons, on roule au pas : vitesse divisée selon la charge.
       const level = this.levels[a] ?? 0;
       const slow = level < 128 ? 1 : level < 192 ? 0.45 : 0.2;
-      car.t += SPEED * slow * dtc;
+      const spec = roadSpec(this.roads[a] ?? 0);
+      const fast = spec ? spec.speedKmh / 40 : 1;
+      car.t += SPEED * fast * slow * dtc;
       if (car.t >= n - 1) {
         this.respawn(car, false);
         continue;
@@ -152,8 +154,9 @@ export class CarRenderer {
       const dx = (b % this.size) - ax;
       const dy = Math.floor(b / this.size) - ay;
       // Voie de droite : perpendiculaire à droite du sens de marche (y vers le bas).
-      const x = ax + 0.5 + dx * f - dy * LANE;
-      const y = ay + 0.5 + dy * f + dx * LANE;
+      const lane = spec?.lane ?? 0.13;
+      const x = ax + 0.5 + dx * f - dy * lane;
+      const y = ay + 0.5 + dy * f + dx * lane;
       const z = Math.max(0, this.heights.heightAt(x * TILE_M, y * TILE_M));
       const p = tileToWorld(x, y, z);
       car.sprite.position.set(Math.round(p.x), Math.round(p.y));

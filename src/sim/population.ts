@@ -1,3 +1,4 @@
+import { roadsConnect, servesBuildings } from '../shared/traffic';
 import type { Commute, CommuteProvider } from '../shared/commute';
 import {
   HOUSEHOLDS_SHOWN,
@@ -413,7 +414,7 @@ export class Population implements CommuteProvider {
           const ny = y + dy;
           if (!inBounds(nx, ny, n)) continue;
           const j = tileIndex(nx, ny, n);
-          if (sim.roads[j] && comp[j] === -1) {
+          if (comp[j] === -1 && roadsConnect(sim.roads[i] ?? 0, sim.roads[j] ?? 0)) {
             comp[j] = next;
             stack.push(j);
           }
@@ -433,7 +434,9 @@ export class Population implements CommuteProvider {
           const nx = x + dx;
           const ny = y + dy;
           if (!inBounds(nx, ny, n)) continue;
-          const c = comp[tileIndex(nx, ny, n)] ?? -1;
+          const j = tileIndex(nx, ny, n);
+          // Une autoroute ou une bretelle ne dessert pas les bâtiments.
+          const c = servesBuildings(sim.roads[j] ?? 0) ? (comp[j] ?? -1) : -1;
           const d = Math.abs(dx) + Math.abs(dy);
           if (c >= 0 && d < bestD) {
             best = c;

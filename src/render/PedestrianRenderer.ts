@@ -1,3 +1,4 @@
+import { servesBuildings } from '../shared/traffic';
 import { Container, type Rectangle, Sprite, Texture } from 'pixi.js';
 import { Terrain, inBounds, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
@@ -181,7 +182,8 @@ export class PedestrianRenderer {
   private isRoad(x: number, y: number): boolean {
     if (!inBounds(x, y, this.size)) return false;
     const i = tileIndex(x, y, this.size);
-    return !!this.roads[i] && this.terrain[i] !== Terrain.Water;
+    // Pas de trottoir le long des autoroutes et des bretelles.
+    return servesBuildings(this.roads[i] ?? 0) && this.terrain[i] !== Terrain.Water;
   }
 
   /** Niveau habité ou commerçant autour d'une case de route. */

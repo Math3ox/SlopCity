@@ -1,3 +1,4 @@
+import { type BuiltRoad, RoadType } from '../shared/traffic';
 import type { Remote } from 'comlink';
 import type { Camera } from '../render/Camera';
 import { type DataLayer, ZONE_COLORS } from '../render/GroundRenderer';
@@ -23,6 +24,9 @@ import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
 export type ToolName =
   | 'select'
   | 'road'
+  | 'avenue'
+  | 'highway'
+  | 'ramp'
   | 'bulldoze'
   | 'zoneR'
   | 'zoneC'
@@ -35,6 +39,14 @@ export type ToolName =
   | 'fireStation'
   | 'clinic'
   | 'school';
+
+/** Type de voie posé par chaque outil de route. */
+const ROAD_TOOLS: Partial<Record<ToolName, BuiltRoad>> = {
+  road: RoadType.Street,
+  avenue: RoadType.Avenue,
+  highway: RoadType.Highway,
+  ramp: RoadType.Ramp,
+};
 
 /** Réseau posé par les outils de ligne et de tuyau. */
 const NET_TOOLS: Partial<Record<ToolName, number>> = {
@@ -141,6 +153,9 @@ export class ToolController {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'r') this.setTool('road');
+      else if (key === 'a') this.setTool('avenue');
+      else if (key === 'h') this.setTool('highway');
+      else if (key === 'j') this.setTool('ramp');
       else if (key === 'b') this.setTool('bulldoze');
       else if (key === '1') this.setTool('zoneR');
       else if (key === '2') this.setTool('zoneC');
@@ -227,7 +242,7 @@ export class ToolController {
     if (!this.start || !this.current) return [];
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined) return footprint(structure, this.start.x, this.start.y);
-    return this.tool === 'road' || NET_TOOLS[this.tool] !== undefined
+    return ROAD_TOOLS[this.tool] !== undefined || NET_TOOLS[this.tool] !== undefined
       ? planLine(this.start, this.current)
       : planRect(this.start, this.current);
   }
@@ -246,7 +261,10 @@ export class ToolController {
     if (zone !== undefined) {
       return zoneCost(tiles, zone, this.terrain, this.roads.roads, this.zones.zones);
     }
-    if (this.tool === 'road') return roadPathCost(tiles, this.terrain, this.roads.roads);
+    const road = ROAD_TOOLS[this.tool];
+    if (road !== undefined) {
+      return roadPathCost(tiles, this.terrain, this.roads.roads, undefined, road);
+    }
     // Même calcul que la simulation : zones, lignes et tuyaux, bâtiments touchés.
     let zoned = 0;
     let nets = 0;
@@ -338,8 +356,9 @@ export class ToolController {
       if (zone !== undefined) result = await this.sim.zone(start, current, zone);
       else if (net !== undefined) result = await this.sim.layNet(net, start, current);
       else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
-      else if (this.tool === 'road') result = await this.sim.buildRoad(start, current);
-      else result = await this.sim.bulldoze(start, current);
+      else if (ROAD_TOOLS[this.tool] !== undefined) {
+        result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);
+      } else result = await this.sim.bulldoze(start, current);
       this.handle(result);
     } finally {
       this.busy = false;
