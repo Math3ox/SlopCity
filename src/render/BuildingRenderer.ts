@@ -1,4 +1,12 @@
-import { Assets, Container, Rectangle, Sprite, Texture, type Rectangle as Rect } from 'pixi.js';
+import {
+  Assets,
+  Container,
+  MeshSimple,
+  Rectangle,
+  Sprite,
+  Texture,
+  type Rectangle as Rect,
+} from 'pixi.js';
 import atlasUrl from '../assets/batiments.png';
 import servicesUrl from '../assets/services.png';
 import reseauxUrl from '../assets/reseaux.png';
@@ -11,6 +19,22 @@ import { Zone } from '../shared/zones';
 import { CHUNK_SIZE } from './GroundRenderer';
 import type { Heightmap } from './heightmap';
 import { TILE_M, tileToWorld } from './iso';
+import {
+  BUILD_SECONDS,
+  CLIP_INDICES,
+  CRANE_ANCHOR,
+  CRANE_FROM_PX,
+  CRANE_SPACING,
+  type ConstructionTextures,
+  MAX_SITES,
+  type SiteState,
+  UNBUILD_SECONDS,
+  clipUvs,
+  clipVertices,
+  measureHeights,
+  siteState,
+  wallHeight,
+} from './construction';
 
 /**
  * Planche générée par tools/art/batiments.py : 9 colonnes (R, C, I × niveaux 1 à 3)
@@ -29,6 +53,22 @@ const ZONE_COLUMN: Partial<Record<number, number>> = {
 
 /** Textures des bâtiments : [zone][niveau - 1][variante]. */
 export type BuildingTextures = Partial<Record<number, Texture[][]>>;
+
+/** Hauteur de chaque bâtiment au-dessus de l'arête avant de sa case (px) : [zone][niveau - 1][variante]. */
+export type BuildingHeights = Partial<Record<number, number[][]>>;
+
+/** Mesure la hauteur des bâtiments de la planche (pour les faire monter pendant la construction). */
+export async function loadBuildingHeights(): Promise<BuildingHeights> {
+  const atlas = await Assets.load<Texture>(atlasUrl);
+  const image = atlas.source.resource as CanvasImageSource;
+  const cols = measureHeights(image, 9, VARIANTS, CELL_W, CELL_H, ORIGIN_X, ORIGIN_Y);
+  const out: BuildingHeights = {};
+  for (const [zone, col] of Object.entries(ZONE_COLUMN)) {
+    if (col === undefined) continue;
+    out[Number(zone)] = [0, 1, 2].map((level) => cols[col + level] ?? []);
+  }
+  return out;
+}
 
 /** Charge la planche des bâtiments (pixels nets au zoom 1 et plus, lissés en dézoomant). */
 export async function loadBuildingTextures(): Promise<BuildingTextures> {
@@ -169,6 +209,29 @@ export interface CivicLayer {
   utility?: UtilityTextures;
 }
 
+/** Une étape de chantier : construction d'un bâtiment, ou sa déconstruction (`reverse`). */
+interface Step {
+  texture: Texture;
+  /** Hauteur de coupe (px) qui découvre tout le bâtiment. */
+  height: number;
+  /** Hauteur des murs (px), pour l'échafaudage et la grue. */
+  wall: number;
+  large: boolean;
+  crane: boolean;
+  reverse: boolean;
+  seconds: number;
+}
+
+interface Site {
+  steps: Step[];
+  /** Temps écoulé dans l'étape en cours (s). */
+  t: number;
+  /** État dessiné, pour ne reconstruire le conteneur qu'aux changements visibles. */
+  key: string;
+  view?: Container | undefined;
+  crane?: Sprite | undefined;
+}
+
 /** Petit hachage stable pour varier les bâtiments d'une tuile à l'autre. */
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -192,6 +255,10 @@ export class BuildingRenderer {
   private fires = new Set<number>();
   /** Sprites des flammes, animés par `animate`. */
   private readonly flames = new Map<number, Sprite[]>();
+  /** Chantiers en cours, par tuile. */
+  private readonly sites = new Map<number, Site>();
+  /** Têtes de grue, au-dessus de tous les bâtiments. */
+  private readonly cranes = new Container();
 
   constructor(
     readonly buildings: Uint8Array,
@@ -200,6 +267,7 @@ export class BuildingRenderer {
     private readonly textures: BuildingTextures,
     private readonly heights: Heightmap,
     private readonly civic?: CivicLayer,
+    private readonly construction?: { textures: ConstructionTextures; heights: BuildingHeights },
   ) {
     this.perSide = Math.ceil(size / CHUNK_SIZE);
     this.ruins = new Uint8Array(size * size);
@@ -217,6 +285,7 @@ export class BuildingRenderer {
       if (c) this.container.addChild(c);
       this.rebuild(i);
     }
+    this.container.addChild(this.cranes);
   }
 
   private chunkOf(i: number): number {
@@ -273,16 +342,152 @@ export class BuildingRenderer {
     }
   }
 
-  applyChanges(changes: readonly number[]): void {
+  /**
+   * Bâtiments apparus, agrandis, réduits ou disparus : [index, niveau…]. Avec `animate`, un nouveau
+   * bâtiment sort d'un chantier et un bâtiment qui change de niveau se déconstruit d'abord ; les
+   * démolitions et ce que fait le joueur (bulldozer, annuler) restent immédiats.
+   */
+  applyChanges(changes: readonly number[], animate = false): void {
     const dirty = new Set<number>();
     for (let k = 0; k < changes.length; k += 2) {
       const i = changes[k] ?? 0;
-      this.buildings[i] = changes[k + 1] ?? 0;
+      const before = this.buildings[i] ?? 0;
+      const after = changes[k + 1] ?? 0;
+      this.buildings[i] = after;
+      dirty.add(this.chunkOf(i));
+      const running = this.sites.get(i);
+      if (running) this.endSite(i, running);
+      if (!animate || !after || !this.construction || this.sites.size >= MAX_SITES) continue;
       const x = i % this.size;
       const y = Math.floor(i / this.size);
-      dirty.add(Math.floor(y / CHUNK_SIZE) * this.perSide + Math.floor(x / CHUNK_SIZE));
+      const steps: Step[] = [];
+      // Un chantier interrompu ne se déconstruit pas : on repart du terrain.
+      if (before && !running) {
+        const old = this.stepFor(x, y, i, before, true);
+        if (old) steps.push(old);
+      }
+      const next = this.stepFor(x, y, i, after, false);
+      if (next) steps.push(next);
+      if (steps.length) this.sites.set(i, { steps, t: 0, key: '' });
     }
     for (const c of dirty) this.rebuild(c);
+  }
+
+  private stepFor(x: number, y: number, i: number, level: number, reverse: boolean): Step | null {
+    const zone = this.zones[i] ?? 0;
+    const variants = this.textures[zone]?.[level - 1];
+    if (!variants?.length) return null;
+    const v = hash(x, y) % variants.length;
+    const texture = variants[v];
+    if (!texture) return null;
+    const height = this.construction?.heights[zone]?.[level - 1]?.[v] ?? 40;
+    const large = !(zone === Zone.Residential && level === 1);
+    const wall = wallHeight(height, large);
+    const crane = wall >= CRANE_FROM_PX && !this.craneNear(x, y);
+    const seconds = reverse ? UNBUILD_SECONDS : BUILD_SECONDS;
+    return { texture, height, wall, large, crane, reverse, seconds };
+  }
+
+  /** Une grue tourne-t-elle déjà tout près ? (une forêt de grues brouille la ville) */
+  private craneNear(x: number, y: number): boolean {
+    for (const [j, site] of this.sites) {
+      if (!site.steps.some((s) => s.crane)) continue;
+      const dx = Math.abs((j % this.size) - x);
+      const dy = Math.abs(Math.floor(j / this.size) - y);
+      if (dx < CRANE_SPACING && dy < CRANE_SPACING) return true;
+    }
+    return false;
+  }
+
+  /** Fait avancer les chantiers (dt en secondes, 0 en pause). */
+  updateSites(dt: number): void {
+    if (this.sites.size === 0) return;
+    const done = new Set<number>();
+    for (const [i, site] of this.sites) {
+      site.t += dt;
+      let step = site.steps[0];
+      while (step && site.t >= step.seconds) {
+        site.t -= step.seconds;
+        site.steps.shift();
+        step = site.steps[0];
+      }
+      if (!step) {
+        this.endSite(i, site);
+        done.add(this.chunkOf(i));
+        continue;
+      }
+      const p = Math.min(1, site.t / step.seconds);
+      this.drawSite(
+        i,
+        site,
+        step,
+        siteState(step.reverse ? 1 - p : p, step.height, step.wall, step.crane),
+      );
+    }
+    for (const c of done) this.rebuild(c);
+  }
+
+  private endSite(i: number, site: Site): void {
+    site.view?.destroy({ children: true });
+    site.crane?.destroy({ children: true });
+    this.sites.delete(i);
+  }
+
+  /** Redessine le chantier si son état visible a changé (étage, échafaudage, grue). */
+  private drawSite(i: number, site: Site, step: Step, st: SiteState): void {
+    const view = site.view;
+    const kit = this.construction?.textures;
+    if (!view || !kit) return;
+    const key = `${step.texture.uid}:${st.cut}:${st.site ? 1 : 0}:${st.scaffold}:${st.crane ? 1 : 0}`;
+    if (key === site.key) return;
+    site.key = key;
+    for (const child of view.removeChildren()) child.destroy();
+    const sprite = (tex: Texture, dy = 0): Sprite => {
+      const sp = new Sprite(tex);
+      sp.anchor.set(ORIGIN_X / CELL_W, ORIGIN_Y / CELL_H);
+      sp.y = dy;
+      return sp;
+    };
+    const [back, front] = kit.scaffold[step.large ? 1 : 0] ?? [];
+    const levels = Array.from({ length: st.scaffold }, (_, k) => -k * 10);
+    // Grue : mât derrière le bâtiment, tête par-dessus tout.
+    const mastTop = -(step.wall + 30);
+    const segments = Math.ceil(-mastTop / 10);
+    if (st.crane) {
+      view.addChild(sprite(kit.mastBase));
+      for (let k = 1; k < segments; k++) view.addChild(sprite(kit.mast, -k * 10));
+    }
+    if (st.site) view.addChild(sprite(kit.siteBack));
+    if (back) for (const dy of levels) view.addChild(sprite(back, dy));
+    if (st.cut === Infinity) view.addChild(sprite(step.texture));
+    else if (st.cut > 0) {
+      const vertices = new Float32Array(10);
+      clipVertices(vertices, st.cut, ORIGIN_X, ORIGIN_Y);
+      const mesh = new MeshSimple({
+        texture: step.texture,
+        vertices,
+        uvs: clipUvs(vertices, ORIGIN_X, ORIGIN_Y),
+        indices: CLIP_INDICES,
+      });
+      mesh.autoUpdate = false;
+      view.addChild(mesh);
+    }
+    if (front) for (const dy of levels) view.addChild(sprite(front, dy));
+    if (st.site) view.addChild(sprite(kit.siteFront));
+    // Tête de grue
+    if (st.crane && !site.crane) {
+      const top = kit.craneTops[hash(i, 7) % kit.craneTops.length];
+      if (top) {
+        const sp = new Sprite(top);
+        sp.anchor.set(CRANE_ANCHOR.x, CRANE_ANCHOR.y);
+        sp.position.set(view.x, view.y + 6 - segments * 10);
+        site.crane = sp;
+        this.cranes.addChild(sp);
+      }
+    } else if (!st.crane && site.crane) {
+      site.crane.destroy();
+      site.crane = undefined;
+    }
   }
 
   /**
@@ -379,7 +584,7 @@ export class BuildingRenderer {
   private rebuild(index: number): void {
     const chunk = this.chunks[index];
     if (!chunk) return;
-    for (const child of chunk.removeChildren()) child.destroy();
+    for (const child of chunk.removeChildren()) child.destroy({ children: true });
     // Les flammes du bloc sont recréées plus bas.
     for (const i of [...this.flames.keys()]) if (this.chunkOf(i) === index) this.flames.delete(i);
     const life = this.civic?.life;
@@ -396,6 +601,18 @@ export class BuildingRenderer {
         const i = tileIndex(x, y, this.size);
         const civic = this.civicSprite(x, y, i);
         if (civic) chunk.addChild(civic);
+        const site = this.sites.get(i);
+        if (site) {
+          // Chantier : dessiné par updateSites dans son propre conteneur, à la place du bâtiment.
+          const z = Math.max(0, this.heights.heightAt((x + 0.5) * TILE_M, (y + 0.5) * TILE_M));
+          const p = tileToWorld(x, y, z);
+          const view = new Container();
+          view.position.set(Math.round(p.x), Math.round(p.y));
+          site.view = view;
+          site.key = '';
+          chunk.addChild(view);
+          continue;
+        }
         const tex = this.textureAt(x, y, i);
         if (!tex) {
           // Terrain vide : ruines d'un bâtiment brûlé.

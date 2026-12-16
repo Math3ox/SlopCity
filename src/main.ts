@@ -10,12 +10,14 @@ import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
 import {
   BuildingRenderer,
+  loadBuildingHeights,
   loadBuildingTextures,
   loadCivicTextures,
   loadLifeTextures,
   loadUtilityTextures,
 } from './render/BuildingRenderer';
 import { EventBubbles } from './render/EventBubbles';
+import { loadConstructionTextures } from './render/construction';
 import type { CityEvent, LifeStats } from './shared/life';
 import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
@@ -201,6 +203,7 @@ async function boot(): Promise<void> {
       life: await loadLifeTextures(),
       utility: await loadUtilityTextures(),
     },
+    { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
   buildingLayer.setLife(life.ruins, life.garbage);
   buildingLayer.setFires(snapshot.fires);
@@ -432,7 +435,7 @@ async function boot(): Promise<void> {
         funds = s.funds;
         civicPanel.refresh();
       }
-      buildingLayer.applyChanges(s.buildingChanges);
+      buildingLayer.applyChanges(s.buildingChanges, true);
       if (s.trafficLevels) {
         ground.setTrafficLevels(s.trafficLevels);
         carLayer.levels = s.trafficLevels;
@@ -467,6 +470,7 @@ async function boot(): Promise<void> {
     controls.update(ticker.deltaMS / 1000);
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     buildingLayer.animate(performance.now() / 1000);
+    buildingLayer.updateSites(clock.running ? ticker.deltaMS / 1000 : 0);
     bubbles.update(ticker.deltaMS / 1000);
     // En vue trafic, la charge des ponts se lit sur la chaussée peinte à plat.
     bridges.container.visible = !ground.trafficView;
