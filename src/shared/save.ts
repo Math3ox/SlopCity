@@ -1,5 +1,6 @@
 import type { TaxRates } from './budget';
 import type { District } from './districts';
+import type { JournalEntry } from './progress';
 
 /**
  * Version du format. À augmenter quand on change le sens d'un champ existant,
@@ -34,6 +35,8 @@ export interface SaveData {
   grand?: { paid: number[]; pledge: number[] };
   /** Météo : catastrophes activées, crue ou tempête déclenchée à la main (jour de départ). */
   weather?: { disasters: boolean; floodDay?: number; stormDay?: number };
+  /** Palier atteint, record de population annoncé et journal (absent dans une ville neuve). */
+  progress?: { tier: number; record: number; journal: JournalEntry[] };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */

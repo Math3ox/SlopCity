@@ -11,6 +11,7 @@ mod grand;
 mod growth;
 mod life;
 mod population;
+mod progress;
 mod simulation;
 mod traffic;
 mod utilities;

@@ -57,3 +57,11 @@ python3 tools/art/chantier.py src/assets/chantier.png
 python3 tools/art/grands_projets.py src/assets/grands-projets.png
 cd tools/art && python3 icones.py ../../src/assets/icones.png
 ```
+
+- `monuments.py` : planche des monuments débloqués par les paliers de la ville (hôtel de ville 3 × 3, fontaine 2 × 2,
+  cathédrale 4 × 4, opéra 3 × 3, arche 2 × 2, tour panoramique 2 × 2). Les cases et origines imprimées sont recopiées
+  dans `LANDMARK_CELLS` (`src/render/BuildingRenderer.ts`). Icônes journal, conseiller, coupe et mairie dans `icones.py`.
+
+```sh
+python3 tools/art/monuments.py src/assets/monuments.png
+```

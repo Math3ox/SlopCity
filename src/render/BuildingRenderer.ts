@@ -12,6 +12,8 @@ import servicesUrl from '../assets/services.png';
 import reseauxUrl from '../assets/reseaux.png';
 import vieUrl from '../assets/vie.png';
 import grandUrl from '../assets/grands-projets.png';
+import monumentsUrl from '../assets/monuments.png';
+import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { grandKey, grandKindOf, grandOrigin } from '../shared/grand';
 import { GRAND_PROJECTS } from '../shared/region';
 import { Terrain } from '../shared/world';
@@ -233,6 +235,33 @@ export async function loadGrandTextures(): Promise<GrandTextures> {
   );
 }
 
+/**
+ * Planche des monuments générée par tools/art/monuments.py : une ligne par genre (hôtel de ville,
+ * fontaine, cathédrale, opéra, arche, tour), une case, coin nord de l'emprise en (ox, oy).
+ */
+const LANDMARK_CELLS = [
+  { y: 0, w: 352, h: 366, ox: 176, oy: 190 },
+  { y: 366, w: 240, h: 210, ox: 120, oy: 90 },
+  { y: 576, w: 464, h: 482, ox: 232, oy: 250 },
+  { y: 1058, w: 352, h: 346, ox: 176, oy: 170 },
+  { y: 1404, w: 240, h: 250, ox: 120, oy: 130 },
+  { y: 1654, w: 240, h: 420, ox: 120, oy: 300 },
+] as const;
+
+/** Images des monuments, par genre. */
+export type LandmarkTextures = Texture[];
+
+export async function loadLandmarkTextures(): Promise<LandmarkTextures> {
+  const atlas = await Assets.load<Texture>(monumentsUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  return LANDMARK_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
+}
+
 /** Hauteur approximative du toit selon le niveau, pour poser les flammes dessus (pixels). */
 const ROOF_PX = [0, 26, 56, 104];
 
@@ -247,6 +276,8 @@ export interface CivicLayer {
   utility?: UtilityTextures;
   /** Grands projets (planche grands-projets.png). */
   grand?: GrandTextures;
+  /** Monuments débloqués par les paliers (planche monuments.png). */
+  landmarks?: LandmarkTextures;
   /** Terrain, pour tourner le quai du port vers l'eau. */
   terrain?: Uint8Array;
 }
@@ -553,7 +584,10 @@ export class BuildingRenderer {
   applyCivicChanges(structures: readonly number[], modules: readonly number[]): void {
     const civic = this.civic;
     if (!civic) return;
-    if (structures.length) this.grandAt.clear();
+    if (structures.length) {
+      this.grandAt.clear();
+      this.landmarkAt.clear();
+    }
     const mark = (i: number) => {
       const x = i % this.size;
       const y = Math.floor(i / this.size);
@@ -742,6 +776,43 @@ export class BuildingRenderer {
     });
   }
 
+  /** Coin de chaque monument posé (recalculé quand la carte change). */
+  private readonly landmarkAt = new Map<number, { x: number; y: number } | null>();
+
+  /** Tranches du monument à dessiner avec la tuile (x, y), si elle est sur son bord avant. */
+  private landmarkSprites(x: number, y: number, i: number): Sprite[] {
+    const civic = this.civic;
+    if (!civic?.landmarks) return [];
+    const kind = landmarkKindOf(civic.structures[i] ?? 0);
+    const info = LANDMARKS[kind];
+    const cell = LANDMARK_CELLS[kind];
+    if (kind < 0 || !info || !cell) return [];
+    const { w, h } = info;
+    let at = this.landmarkAt.get(kind);
+    if (at === undefined) {
+      at = landmarkOrigin(civic.structures, kind, this.size);
+      this.landmarkAt.set(kind, at);
+    }
+    if (!at) return [];
+    const dx = x - at.x;
+    const dy = y - at.y;
+    const cols: number[] = [];
+    if (dy === h - 1) cols.push(dx);
+    if (dx === w - 1) cols.push(w + h - 1 - dy);
+    if (cols.length === 0) return [];
+    const tex = civic.landmarks[kind];
+    if (!tex) return [];
+    const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));
+    const p = tileToWorld(at.x, at.y, z);
+    const strips = this.rectStrips(tex, w, h, cell.ox);
+    return cols.map((c) => {
+      const strip = strips[c] as { texture: Texture; left: number };
+      const sprite = this.take(strip.texture, 0, 0);
+      sprite.position.set(Math.round(p.x) + strip.left - cell.ox, Math.round(p.y) - cell.oy);
+      return sprite;
+    });
+  }
+
   /** Comme civicStrips, pour une emprise de w × h tuiles (coin nord à `ox` dans la case). */
   private rectStrips(
     tex: Texture,
@@ -902,6 +973,10 @@ export class BuildingRenderer {
           this.addLight(chunk, strip);
         }
         for (const strip of this.grandSprites(x, y, i)) {
+          chunk.addChild(strip);
+          this.addLight(chunk, strip);
+        }
+        for (const strip of this.landmarkSprites(x, y, i)) {
           chunk.addChild(strip);
           this.addLight(chunk, strip);
         }

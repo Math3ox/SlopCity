@@ -729,12 +729,85 @@ I['dam'] = [
 "..bbbbbbbbbbbbb.",
 "................"]
 
+# Journal local : quotidien plié, gros titre et colonnes.
+I['news'] = [
+"................",
+"..kkkkkkkkkkkk..",
+"..kwwwwwwwwwwkk.",
+"..kwkkkkkkkkwkgk",
+"..kwwwwwwwwwwkgk",
+"..kwkkkkwddwwkgk",
+"..kwwwwwwddwwkgk",
+"..kwkkkkwwwwwkgk",
+"..kwwwwwwkkkwkgk",
+"..kwkkkkwwwwwkgk",
+"..kwwwwwwkkkwkgk",
+"..kwkkkkwwwwwkgk",
+"..kwwwwwwwwwwkgk",
+"..kkkkkkkkkkkkgk",
+"...kgggggggggggk",
+"....kkkkkkkkkkk."]
+# Conseiller : buste en costume, cravate rouge.
+I['advisor'] = [
+"................",
+"......kkkk......",
+".....knnnnk.....",
+"....knNNNNnk....",
+"....ksssssk.....",
+"....ksksksk.....",
+"....kssssssk....",
+".....kssssk.....",
+"......kssk......",
+"....kkkwwkkk....",
+"...kBBkwrwkBBk..",
+"..kBBBBkrkBBBBk.",
+"..kBBBBkrkBBBBk.",
+"..kBBBBBrBBBBBk.",
+"..kBBBBBBBBBBBk.",
+"..kkkkkkkkkkkkk."]
+# Objectifs : coupe à deux anses sur un socle.
+I['trophy'] = [
+"................",
+"...kkkkkkkkkk...",
+".kkkyyyyyyyykkk.",
+"kyykyyywyyyykyyk",
+"ky.kyyywyyyyk.yk",
+"kyykyyywyyyykyyk",
+".kkkyyyyyyyykkk.",
+"...kYyyyyyyYk...",
+"....kYyyyyYk....",
+".....kYyyYk.....",
+"......kYYk......",
+"......kyyk......",
+".....kYYYYk.....",
+"....knnnnnnk....",
+"....kNNNNNNk....",
+"....kkkkkkkk...."]
+# Monuments : hôtel de ville à fronton et campanile, drapeau.
+I['hall'] = [
+"........k.......",
+"........kbwr....",
+"........k.......",
+".......kkk......",
+"......kgggk.....",
+"......kgkgk.....",
+"....kkkkkkkkk...",
+"...kssssssssskk.",
+"..kkkkkkkkkkkkkk",
+"..kswkswkswkswk.",
+"..kswkswkswkswk.",
+"..ksskssksskssk.",
+"..kswkswkswkswk.",
+"..ksskssnnsskssk",
+".kkkkkkknnkkkkkk",
+"kggggggggggggggk"]
+
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
          'plant', 'pipe', 'traffic', 'civic', 'police', 'fire', 'health', 'school',
          'coverage', 'avenue', 'highway', 'ramp', 'district', 'brush', 'eraser', 'decree',
-         'plane', 'anchor', 'univ', 'dam']
+         'plane', 'anchor', 'univ', 'dam', 'news', 'advisor', 'trophy', 'hall']
 
 if __name__ == '__main__':
     import sys

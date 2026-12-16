@@ -93,6 +93,13 @@ pub struct Snapshot {
     #[serde(rename = "ruinChanges")]
     pub ruin_changes: Vec<i32>,
     pub weather: WeatherInfo,
+    /// Palier atteint (0 = hameau).
+    pub tier: usize,
+    /// Articles du journal parus pendant ce jour.
+    pub journal: Vec<crate::progress::JournalEntry>,
+    /// Avis des conseillers, quand ils viennent de changer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advice: Option<Vec<crate::progress::Advice>>,
 }
 
 /// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
@@ -153,6 +160,9 @@ pub struct SaveMeta {
     /// Météo : catastrophes activées, catastrophes déclenchées à la main.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weather: Option<WeatherSave>,
+    /// Paliers atteints et journal (absent avant le premier palier ou le premier article).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::ProgressSave>,
 }
 
 pub struct Simulation {
@@ -192,6 +202,7 @@ pub struct Simulation {
     pub grand: crate::grand::GrandProjects,
     pub weather: Weather,
     sent_weather_version: u32,
+    pub progress: crate::progress::Progress,
 }
 
 /// Règles des quartiers et blocages lus pendant la croissance.
@@ -303,6 +314,7 @@ impl Simulation {
             grand: Default::default(),
             weather: Weather::new(size, seed),
             sent_weather_version: 0,
+            progress: Default::default(),
         };
         sim.coverage = compute_coverage(
             &sim.structures,
@@ -354,8 +366,9 @@ impl Simulation {
         );
         let fx = self.region.effect_demand();
         let gx = crate::grand::active_effects(self);
-        self.demand.r = (self.demand.r + fx.0 + gx.r).clamp(-1.0, 1.0);
-        self.demand.c = (self.demand.c + fx.1 + gx.c).clamp(-1.0, 1.0);
+        let lx = crate::progress::landmark_effects(self);
+        self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r).clamp(-1.0, 1.0);
+        self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c).clamp(-1.0, 1.0);
         self.demand.i = (self.demand.i + fx.2 + gx.i).clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
@@ -488,7 +501,12 @@ impl Simulation {
         if is_month_start(self.tick_count) {
             self.close_month();
         }
+        crate::progress::day(self);
         let mut snap = self.snapshot();
+        snap.journal = std::mem::take(&mut self.progress.fresh);
+        if self.progress.advice_changed {
+            snap.advice = Some(self.progress.advice.clone());
+        }
         snap.building_changes = growth.building_changes;
         snap.building_changes.extend(life_out.building_changes);
         snap.building_changes.extend(lost);
@@ -527,6 +545,7 @@ impl Simulation {
         }
         self.funds += report.net;
         self.budget.last_report = Some(report);
+        crate::progress::month(self);
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -549,6 +568,9 @@ impl Simulation {
             events: Vec::new(),
             ruin_changes: Vec::new(),
             weather: self.weather.info(self.tick_count),
+            tier: self.progress.tier,
+            journal: Vec::new(),
+            advice: None,
         }
     }
 
@@ -634,6 +656,7 @@ impl Simulation {
             ),
             grand: self.grand.save(),
             weather: Some(self.weather.save.clone()),
+            progress: self.progress.save(),
         }
     }
 
@@ -643,6 +666,7 @@ impl Simulation {
         sim.tick_count = meta.day;
         sim.funds = meta.funds;
         sim.grand = crate::grand::GrandProjects::load(meta.grand.as_ref());
+        sim.progress = crate::progress::Progress::load(meta.progress.as_ref());
         for (k, r) in meta.tax_rates.0.iter().enumerate() {
             if let Some(r) = r {
                 sim.budget.set_tax_rate(k as u8 + 1, *r);
@@ -772,6 +796,22 @@ impl Simulation {
                     .map(|s| s.site_cost / 10.0)
                     .unwrap_or(0.0);
                 buildings.push((oi, crate::grand::grand_footprint(kind, o.0, o.1)));
+                continue;
+            }
+            if t == st::LANDMARK {
+                let kind = v & 15;
+                let Some(o) = crate::progress::landmark_origin(&self.structures, self.size, kind)
+                else {
+                    continue;
+                };
+                let oi = self.idx(o.0, o.1);
+                if buildings.iter().any(|b| b.0 == oi) {
+                    continue;
+                }
+                grand_cost += crate::progress::landmark_spec(kind)
+                    .map(|s| s.cost / 10.0)
+                    .unwrap_or(0.0);
+                buildings.push((oi, crate::progress::landmark_footprint(kind, o.0, o.1)));
                 continue;
             }
             let o = structure_origin(v, x, y);
@@ -985,6 +1025,49 @@ impl Simulation {
             self.set(&mut e, Layer::Nets, i, 0);
         }
         self.commit(e, cost, false)
+    }
+
+    /// Construit le monument de ce genre (débloqué par un palier), coin haut en `at`.
+    pub fn place_landmark(&mut self, kind: u8, at: (i64, i64)) -> ActionResult {
+        let Some(spec) = crate::progress::landmark_spec(kind) else {
+            return self.refuse("Monument inconnu", 0.0);
+        };
+        if let Some(p) = crate::progress::placement_problem(self, kind, at.0, at.1) {
+            return self.refuse(&p, 0.0);
+        }
+        if spec.cost > self.funds {
+            return self.refuse("Pas assez d’argent", spec.cost);
+        }
+        let mut e = Self::edits();
+        for y in at.1 - 1..=at.1 + spec.h {
+            for x in at.0 - 1..=at.0 + spec.w {
+                if in_bounds(x, y, self.size) {
+                    let i = self.idx(x, y);
+                    self.set(&mut e, Layer::Trees, i, 0);
+                }
+            }
+        }
+        let v = crate::progress::encode_landmark(kind);
+        for (x, y) in crate::progress::landmark_footprint(kind, at.0, at.1) {
+            let i = self.idx(x, y);
+            self.set(&mut e, Layer::Structures, i, v);
+            self.set(&mut e, Layer::Zones, i, 0);
+            self.set(&mut e, Layer::Nets, i, 0);
+        }
+        let r = self.commit(e, spec.cost, false);
+        if r.ok {
+            let day = self.tick_count;
+            self.progress.write(
+                day,
+                "monument",
+                format!("{} : premières pierres", spec.name),
+                format!(
+                    "Les travaux ont coûté {} §. Les habitants du quartier saluent un bel ouvrage.",
+                    spec.cost
+                ),
+            );
+        }
+        r
     }
 
     /// Contribution mensuelle de la ville à un grand projet (§ par mois).

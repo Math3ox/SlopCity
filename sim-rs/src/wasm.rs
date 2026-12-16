@@ -281,6 +281,28 @@ impl Engine {
         json(&self.sim.place_grand(kind, (x as i64, y as i64)))
     }
 
+    /// Construit un monument débloqué par un palier (genre 0 hôtel de ville… 5 tour).
+    #[wasm_bindgen(js_name = placeLandmark)]
+    pub fn place_landmark(&mut self, kind: u8, x: f64, y: f64) -> String {
+        json(&self.sim.place_landmark(kind, (x as i64, y as i64)))
+    }
+
+    /// Paliers, objectifs et monuments, en JSON.
+    #[wasm_bindgen(js_name = progressStatus)]
+    pub fn progress_status(&self) -> String {
+        json(&crate::progress::Progress::status(&self.sim))
+    }
+
+    /// Tout le journal de la ville (articles du plus ancien au plus récent), en JSON.
+    pub fn journal(&self) -> String {
+        json(&self.sim.progress.journal)
+    }
+
+    /// Avis actuels des conseillers, en JSON.
+    pub fn advice(&self) -> String {
+        json(&crate::progress::advice(&self.sim))
+    }
+
     /// Contribution mensuelle de la ville à un grand projet.
     #[wasm_bindgen(js_name = setGrandPledge)]
     pub fn set_grand_pledge(&mut self, kind: u8, amount: f64) -> bool {

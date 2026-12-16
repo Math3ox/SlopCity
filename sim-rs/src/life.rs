@@ -598,16 +598,41 @@ impl CityLife {
         self.parks.fill(0);
         for o in 0..self.n {
             let v = sim.structures[o];
-            if v == 0 || (v & 15) != 0 {
+            if v == 0 {
                 continue;
             }
             let t = structure_type(v);
-            let Some(spec) = park_spec(t) else { continue };
             let ox = (o % size) as f64;
             let oy = (o / size) as f64;
-            let half = structure_spec(t).unwrap().size as f64 / 2.0;
-            let cx = ox + half;
-            let cy = oy + half;
+            let (spec, hw, hh) = if t == st::LANDMARK {
+                // Monument : agrément comme un parc, compté depuis son coin (première tuile).
+                let x = o % size;
+                if (x > 0 && sim.structures[o - 1] == v)
+                    || (o >= size && sim.structures[o - size] == v)
+                {
+                    continue;
+                }
+                let Some(s) = crate::progress::landmark_spec(v & 15) else {
+                    continue;
+                };
+                (
+                    ParkSpec {
+                        radius: s.radius,
+                        strength: s.strength,
+                    },
+                    s.w as f64 / 2.0,
+                    s.h as f64 / 2.0,
+                )
+            } else {
+                if (v & 15) != 0 {
+                    continue;
+                }
+                let Some(spec) = park_spec(t) else { continue };
+                let half = structure_spec(t).unwrap().size as f64 / 2.0;
+                (spec, half, half)
+            };
+            let cx = ox + hw;
+            let cy = oy + hh;
             let r = spec.radius;
             let sz = size as f64;
             let y_start = (cy - r).floor().max(0.0) as i64;

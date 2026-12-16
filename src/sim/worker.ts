@@ -8,6 +8,7 @@ import { newGameId } from '../shared/save';
 import type { CarPaths } from '../shared/traffic';
 import type { TileReport } from '../shared/population';
 import type { WeatherInfo } from '../shared/weather';
+import type { Advice, JournalEntry, ProgressStatus } from '../shared/progress';
 import init, { Engine } from './engine/engine';
 import { engineFromSave, saveOf } from './engineSave';
 
@@ -209,6 +210,18 @@ const api: SimApi = {
   },
   getGrand() {
     return JSON.parse(sim().grandStatus()) as GrandStatus[];
+  },
+  placeLandmark(kind, at) {
+    return action(sim().placeLandmark(kind, at.x, at.y));
+  },
+  getProgress() {
+    return JSON.parse(sim().progressStatus()) as ProgressStatus;
+  },
+  getJournal() {
+    return JSON.parse(sim().journal()) as JournalEntry[];
+  },
+  getAdvice() {
+    return JSON.parse(sim().advice()) as Advice[];
   },
   getDistrictMap: () => sendGrid('districts'),
   getDistricts: districtInfo,
