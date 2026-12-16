@@ -2,6 +2,7 @@ import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
 import type { SaveData } from './save';
+import type { CarPaths, TrafficStats } from './traffic';
 import type { TileReport } from './population';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
@@ -20,6 +21,11 @@ export interface SimSnapshot {
   jobs: number;
   /** Demande RCI entre -1 et 1. */
   demand: { r: number; c: number; i: number };
+  traffic: TrafficStats;
+  /** Niveau de trafic par case (0 à 255), présent quand un nouveau calcul vient d'aboutir. */
+  trafficLevels?: Uint8Array;
+  /** Itinéraires tirés au sort pour animer les voitures, envoyés avec trafficLevels. */
+  carPaths?: CarPaths;
   /** Bonheur moyen des habitants (0 à 100), ou null dans une ville vide. */
   happiness: number | null;
   /** Actifs sans emploi. */
@@ -80,6 +86,10 @@ export interface SimApi {
   getStructures(): Uint8Array;
   /** Renvoie une copie des services reçus par tuile (bits Service). */
   getServices(): Uint8Array;
+  /** Renvoie une copie du niveau de trafic par case (0 à 255). */
+  getTrafficLevels(): Uint8Array;
+  /** Renvoie les itinéraires des voitures du dernier calcul. */
+  getCarPaths(): CarPaths;
   /** Renvoie une copie des niveaux de bâtiments des zones. */
   getBuildings(): Uint8Array;
   getSnapshot(): SimSnapshot;

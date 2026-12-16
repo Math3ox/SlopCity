@@ -9,6 +9,7 @@ import { setGroundHeight, tileToWorld } from './render/iso';
 import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
 import { BuildingRenderer, loadBuildingTextures } from './render/BuildingRenderer';
+import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { UtilityRenderer } from './render/UtilityRenderer';
 import { GameClock, loadPendingSave } from './ui/GameClock';
@@ -43,6 +44,7 @@ async function boot(): Promise<void> {
   const demandC = byId('demand-c');
   const demandI = byId('demand-i');
   const waterEl = byId('water');
+  const commuteEl = byId('commute');
   const happinessEl = byId('happiness');
   const moodEl = byId('mood-icon');
   const showServices = (s: SimSnapshot) => {
@@ -70,6 +72,11 @@ async function boot(): Promise<void> {
       el.style.transform = v >= 0 ? 'none' : 'translateX(-100%)';
     }
     waterEl.classList.toggle('short', s.water.demand > s.water.capacity);
+    const t = s.traffic;
+    commuteEl.textContent = t.commuters
+      ? `${Math.round(t.averageMinutes)} min` + (t.stranded ? ` (${t.stranded} sans)` : '')
+      : '–';
+    commuteEl.classList.toggle('short', t.stranded > 0 || t.jammedTiles > 0);
   };
   const costEl = byId('cost');
   const toastEl = byId('toast');
@@ -91,18 +98,31 @@ async function boot(): Promise<void> {
     }
   }
   if (!loaded) await sim.newGame(seed);
-  const [terrain, roads, trees, zones, nets, structures, services, buildings, snapshot] =
-    await Promise.all([
-      sim.getTerrain(),
-      sim.getRoads(),
-      sim.getTrees(),
-      sim.getZones(),
-      sim.getNets(),
-      sim.getStructures(),
-      sim.getServices(),
-      sim.getBuildings(),
-      sim.getSnapshot(),
-    ]);
+  const [
+    terrain,
+    roads,
+    trees,
+    zones,
+    nets,
+    structures,
+    services,
+    buildings,
+    snapshot,
+    trafficLevels,
+    carPaths,
+  ] = await Promise.all([
+    sim.getTerrain(),
+    sim.getRoads(),
+    sim.getTrees(),
+    sim.getZones(),
+    sim.getNets(),
+    sim.getStructures(),
+    sim.getServices(),
+    sim.getBuildings(),
+    sim.getSnapshot(),
+    sim.getTrafficLevels(),
+    sim.getCarPaths(),
+  ]);
 
   const app = new Application();
   const dpr = window.devicePixelRatio || 1;
@@ -125,6 +145,7 @@ async function boot(): Promise<void> {
   const heights = new Heightmap(terrain, MAP_SIZE, seed);
   setGroundHeight((x, y) => heights.heightAt(x, y));
   const ground = new GroundRenderer(terrain, roads, zones, trees.slice(), heights, MAP_SIZE);
+  ground.setTrafficLevels(trafficLevels);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   const buildingLayer = new BuildingRenderer(
@@ -134,6 +155,9 @@ async function boot(): Promise<void> {
     await loadBuildingTextures(),
     heights,
   );
+  // Les voitures passent sous les arbres et les bâtiments qui sont devant elles.
+  const carLayer = new CarRenderer(await loadCarTextures(), trafficLevels, MAP_SIZE, heights);
+  carLayer.setPaths(carPaths, snapshot.traffic.commuters);
   // Piétons décoratifs sur les trottoirs, sous les bâtiments.
   const pedestrians = new PedestrianRenderer(
     ground.roadLayer.roads,
@@ -145,6 +169,7 @@ async function boot(): Promise<void> {
   );
   world.addChild(
     ground.container,
+    carLayer.container,
     treeLayer.container,
     pedestrians.container,
     buildingLayer.container,
@@ -194,6 +219,8 @@ async function boot(): Promise<void> {
         ground.gridVisible = tool !== 'select';
       },
       setView(view) {
+        // Les vues électricité/eau et la vue trafic s'excluent.
+        if (view !== 'normal') ground.trafficView = false;
         viewButtons.forEach((b) => b.classList.toggle('active', b.dataset.view === view));
       },
     },
@@ -203,11 +230,22 @@ async function boot(): Promise<void> {
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
   );
   byId('undo').addEventListener('click', () => void tools.undo());
+  const toggleTraffic = () => {
+    const on = !ground.trafficView;
+    if (on && utilityLayer.currentView !== 'normal') tools.toggleView(utilityLayer.currentView);
+    ground.trafficView = on;
+    viewButtons.forEach((b) => b.classList.toggle('active', on && b.dataset.view === 'traffic'));
+  };
   viewButtons.forEach((b) =>
-    b.addEventListener('click', () =>
-      tools.toggleView(b.dataset.view === 'water' ? 'water' : 'power'),
-    ),
+    b.addEventListener('click', () => {
+      if (b.dataset.view === 'traffic') toggleTraffic();
+      else tools.toggleView(b.dataset.view === 'water' ? 'water' : 'power');
+    }),
   );
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'v') toggleTraffic();
+  });
   showServices(snapshot);
 
   // Outil Sélection : un clic sur un bâtiment ouvre sa fiche (habitants, avis, employés).
@@ -230,6 +268,11 @@ async function boot(): Promise<void> {
       clock.onTick(s);
       showServices(s);
       buildingLayer.applyChanges(s.buildingChanges);
+      if (s.trafficLevels) {
+        ground.setTrafficLevels(s.trafficLevels);
+        carLayer.levels = s.trafficLevels;
+      }
+      if (s.carPaths) carLayer.setPaths(s.carPaths, s.traffic.commuters);
       treeLayer.applyChanges(s.treeChanges);
     }),
   );
@@ -240,6 +283,7 @@ async function boot(): Promise<void> {
   let lastCam = '';
   app.ticker.add((ticker) => {
     controls.update(ticker.deltaMS / 1000);
+    carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     const view = camera.viewRect();
     ground.update(view, camera.level, performance.now() / 1000);
     const visible = (i: number, v: typeof view) => ground.isChunkVisible(i, v);
@@ -279,6 +323,7 @@ async function boot(): Promise<void> {
       app,
       camera,
       ground,
+      cars: carLayer,
       trees: treeLayer,
       buildings: buildingLayer,
       tools,

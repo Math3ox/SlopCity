@@ -22,6 +22,8 @@ import { DEZONE_COST, type Zone, zoneCost, zoneTargets } from '../shared/zones';
 import { Budget } from './budget';
 import { type CityStats, type Demand, cityStats, computeDemand, growthStep } from './growth';
 import { createRng, generateTerrain, generateTrees } from './mapgen';
+import type { CommuteProvider } from '../shared/commute';
+import { FallbackCommutes, Traffic, commuteDemandPenalty } from './traffic';
 import { Population } from './population';
 
 /** Argent au début d'une partie, en §. */
@@ -90,6 +92,10 @@ export class Simulation {
   /** Les habitants, par foyers (voir population.ts). */
   readonly population: Population;
   private readonly history: HistoryEntry[] = [];
+  /** Circulation domicile-travail, recalculée par morceaux à chaque tick. */
+  readonly traffic: Traffic;
+  /** Dernière version du trafic envoyée à l'affichage. */
+  private sentTrafficVersion = 0;
 
   constructor(seed = 1, size = MAP_SIZE) {
     this.seed = seed;
@@ -104,6 +110,16 @@ export class Simulation {
     this.buildings = new Uint8Array(size * size);
     this.rng = createRng(seed * 7919 + 17);
     this.population = new Population(size, seed);
+    this.traffic = new Traffic(this, this.population);
+  }
+
+  /** Source des trajets domicile-travail (par défaut : les foyers de la population). */
+  get commuteProvider(): CommuteProvider {
+    return this.traffic.provider;
+  }
+
+  set commuteProvider(p: CommuteProvider) {
+    this.traffic.provider = p;
   }
 
   /**
@@ -127,6 +143,8 @@ export class Simulation {
     this.services = r.service;
     this.power = r.power;
     this.water = r.water;
+    // Appelé après chaque action du joueur : le réseau routier a pu changer.
+    this.traffic?.roadsChanged();
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
@@ -148,8 +166,20 @@ export class Simulation {
     );
     this.population.step(this, this.tickCount);
     this.updateStats();
+    this.traffic.tick();
+    // Trajets impossibles ou trop longs : moins de monde veut s'installer. Avec la vraie
+    // population, c'est la satisfaction des habitants qui s'en charge (pas de double peine).
+    if (this.traffic.provider instanceof FallbackCommutes) {
+      this.demand.r = Math.max(-1, this.demand.r - commuteDemandPenalty(this.traffic.stats));
+    }
     if (isMonthStart(this.tickCount)) this.closeMonth();
-    return { ...this.snapshot(), ...growth };
+    const snap: SimSnapshot = { ...this.snapshot(), ...growth };
+    if (this.traffic.version !== this.sentTrafficVersion) {
+      this.sentTrafficVersion = this.traffic.version;
+      snap.trafficLevels = this.traffic.levels.slice();
+      snap.carPaths = this.traffic.carPaths;
+    }
+    return snap;
   }
 
   /** Fin du mois : on encaisse les impôts et on paie l'entretien. */
@@ -169,6 +199,7 @@ export class Simulation {
       population: this.stats.population,
       jobs: this.stats.commercialJobs + this.stats.industrialJobs,
       demand: this.demand,
+      traffic: this.traffic.stats,
       happiness: this.population.averageHappiness,
       unemployed: this.population.unemployed,
       buildingChanges: [],
@@ -215,6 +246,7 @@ export class Simulation {
     const households = data.layers.households;
     if (households) sim.population.loadBytes(households);
     sim.updateStats();
+    sim.traffic.computeNow();
     return sim;
   }
 

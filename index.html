@@ -19,7 +19,7 @@
           <p>Clic gauche + glisser : construire</p>
           <p>Clic droit + glisser, flèches ou ZQSD : déplacer</p>
           <p>Molette : zoom · Ctrl+Z : annuler</p>
-          <p>E / O : vues électricité et eau</p>
+          <p>E / O / V : vues électricité, eau et trafic</p>
           <p>Espace : pause · F : finances · Ctrl+S : enregistrer</p>
         </div>
       </div>
@@ -95,6 +95,9 @@
       </button>
       <button class="btn" data-view="water" data-help="Vue eau (O)">
         <i class="ico" style="--i: 7"></i>
+      </button>
+      <button class="btn" data-view="traffic" data-help="Vue trafic : charge des routes (V)">
+        <i class="ico" style="--i: 23"></i>
       </button>
       <span class="hsep"></span>
       <button class="btn" id="budget-toggle" data-help="Finances : impôts et dépenses (F)">
@@ -179,6 +182,11 @@
     <div id="status" class="panel">
       <span id="status-tile">Case <span id="tile">–</span></span>
       <span id="status-help" hidden></span>
+      <span
+        id="status-commute"
+        title="Trajet domicile-travail moyen (actifs sans trajet ni emploi entre parenthèses)"
+        >Trajet <span id="commute">–</span></span
+      >
       <span class="fps"><span id="fps">0</span> img/s</span>
     </div>
     <div id="cost" class="panel" hidden></div>

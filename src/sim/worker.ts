@@ -23,7 +23,10 @@ function restartTimer(): void {
   timer = undefined;
   if (ticksPerSecond <= 0 || listener === undefined) return;
   const notify = listener;
-  timer = setInterval(() => notify(sim.step()), 1000 / ticksPerSecond);
+  timer = setInterval(() => {
+    const snap = sim.step();
+    notify(snap.trafficLevels ? Comlink.transfer(snap, [snap.trafficLevels.buffer]) : snap);
+  }, 1000 / ticksPerSecond);
 }
 
 const api: SimApi = {
@@ -62,6 +65,13 @@ const api: SimApi = {
   getBuildings() {
     const copy = sim.buildings.slice();
     return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getTrafficLevels() {
+    const copy = sim.traffic.levels.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getCarPaths() {
+    return sim.traffic.carPaths;
   },
   getSnapshot() {
     return sim.snapshot();

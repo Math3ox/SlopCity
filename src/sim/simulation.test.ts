@@ -3,6 +3,7 @@ import { ROAD_COST } from '../shared/roads';
 import { Terrain, tileIndex } from '../shared/world';
 import { DEZONE_COST, ZONE_COST, Zone } from '../shared/zones';
 import { START_FUNDS, Simulation } from './simulation';
+import { FallbackCommutes } from './traffic';
 
 /** Simulation sur une petite carte toute en herbe, pour des tests prévisibles. */
 function flatSim(size = 16): Simulation {
@@ -130,5 +131,29 @@ describe('zones', () => {
     sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
     const r = sim.zone({ x: 0, y: 0 }, { x: 1, y: 1 }, Zone.Residential);
     expect(r.cost).toBe(0);
+  });
+});
+
+describe('trafic', () => {
+  it('prend les trajets des foyers de la population', () => {
+    const sim = flatSim();
+    expect(sim.commuteProvider).toBe(sim.population);
+  });
+
+  it('envoie les niveaux de trafic quand un calcul se termine', () => {
+    const sim = flatSim();
+    // Trajets de repli : pas besoin d'attendre que des foyers emménagent.
+    sim.commuteProvider = new FallbackCommutes(sim.zones, sim.buildings);
+    sim.buildRoad({ x: 0, y: 5 }, { x: 15, y: 5 });
+    sim.zones[tileIndex(1, 4, 16)] = Zone.Residential;
+    sim.buildings[tileIndex(1, 4, 16)] = 2;
+    sim.zones[tileIndex(14, 6, 16)] = Zone.Industrial;
+    sim.buildings[tileIndex(14, 6, 16)] = 2;
+    const first = sim.step();
+    expect(first.trafficLevels).toBeInstanceOf(Uint8Array);
+    expect(first.traffic.commuters).toBeGreaterThan(0);
+    expect(first.trafficLevels?.[tileIndex(8, 5, 16)]).toBeGreaterThan(0);
+    // Le tick suivant n'a rien de neuf à envoyer.
+    expect(sim.step().trafficLevels).toBeUndefined();
   });
 });
