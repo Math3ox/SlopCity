@@ -44,6 +44,7 @@ export type ToolName =
   | 'coalPlant'
   | 'nuclearPlant'
   | 'windTurbine'
+  | 'dam'
   | 'waterPump'
   | 'policeStation'
   | 'fireStation'
@@ -79,6 +80,7 @@ const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   coalPlant: Structure.CoalPlant,
   nuclearPlant: Structure.NuclearPlant,
   windTurbine: Structure.WindTurbine,
+  dam: Structure.Dam,
   waterPump: Structure.WaterPump,
   policeStation: Structure.PoliceStation,
   fireStation: Structure.FireStation,
@@ -96,6 +98,7 @@ const TOOL_VIEWS: Partial<Record<ToolName, 'power' | 'water'>> = {
   coalPlant: 'power',
   nuclearPlant: 'power',
   windTurbine: 'power',
+  dam: 'power',
   waterPipe: 'water',
   waterPump: 'water',
 };
@@ -405,7 +408,8 @@ export class ToolController {
       this.tool === 'powerLine' ||
       this.tool === 'coalPlant' ||
       this.tool === 'nuclearPlant' ||
-      this.tool === 'windTurbine'
+      this.tool === 'windTurbine' ||
+      this.tool === 'dam'
     )
       return 0xffd84a;
     if (this.tool === 'waterPipe' || this.tool === 'waterPump') return 0x5cc8ff;

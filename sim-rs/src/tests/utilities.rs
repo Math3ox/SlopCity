@@ -150,3 +150,25 @@ fn les_tuyaux_passent_sous_l_eau_mais_pas_les_lignes() {
     assert_eq!(sim.lay_net(net::POWER_LINE, (3, 3), (3, 3)).cost, 0.0);
     assert!(sim.lay_net(net::WATER_PIPE, (3, 3), (3, 3)).cost > 0.0);
 }
+
+#[test]
+fn le_barrage_se_pose_en_travers_de_la_riviere_et_produit_de_l_electricite() {
+    let mut sim = flat_sim(16);
+    sim.funds = 100_000.0;
+    // Sur la terre ferme : refusé.
+    assert!(!sim.place_structure(st::DAM, (2, 2)).ok);
+    for y in 0..16 {
+        for x in 6..9 {
+            sim.terrain[at(x, y, 16)] = terrain::WATER;
+        }
+    }
+    // Rivière de 3 cases : le barrage de 4 × 4 en couvre 12 et s'appuie sur une berge.
+    let r = sim.place_structure(st::DAM, (5, 4));
+    assert!(r.ok, "{:?}", r.reason);
+    assert_eq!(sim.power.capacity, 2000.0);
+    // Tout dans l'eau : refusé (pas de berge).
+    let mut deep = flat_sim(16);
+    deep.funds = 100_000.0;
+    deep.terrain.fill(terrain::WATER);
+    assert!(!deep.place_structure(st::DAM, (2, 2)).ok);
+}

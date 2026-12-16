@@ -114,7 +114,8 @@ impl Budget {
         let nets = (count(net::POWER_LINE) + count(net::WATER_PIPE)) * NET_UPKEEP;
         let plants = structure_upkeep(sim, st::COAL_PLANT)
             + structure_upkeep(sim, st::NUCLEAR_PLANT)
-            + structure_upkeep(sim, st::WIND_TURBINE);
+            + structure_upkeep(sim, st::WIND_TURBINE)
+            + structure_upkeep(sim, st::DAM);
         let parks = structure_upkeep(sim, st::SQUARE)
             + structure_upkeep(sim, st::GARDEN)
             + structure_upkeep(sim, st::BOULES);

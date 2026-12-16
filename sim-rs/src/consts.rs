@@ -144,6 +144,7 @@ pub mod st {
     pub const WIND_TURBINE: u8 = 12;
     /// Grand projet régional : les 4 bits bas donnent son genre (voir `grand`), pas sa position.
     pub const GRAND: u8 = 13;
+    pub const DAM: u8 = 14;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -176,6 +177,8 @@ pub fn structure_spec(t: u8) -> Option<StructureSpec> {
         st::BOULES => Some(s(1, 250.0, 8.0, 0, 0.0)),
         st::NUCLEAR_PLANT => Some(s(3, 15000.0, 700.0, service::POWER, 4000.0)),
         st::WIND_TURBINE => Some(s(1, 900.0, 15.0, service::POWER, 60.0)),
+        // Barrage au fil de l'eau : en travers d'une rivière, propre, production moyenne.
+        st::DAM => Some(s(4, 10000.0, 350.0, service::POWER, 2000.0)),
         _ => None,
     }
 }
