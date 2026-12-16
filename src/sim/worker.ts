@@ -66,6 +66,18 @@ const api: SimApi = {
     const copy = sim.buildings.slice();
     return Comlink.transfer(copy, [copy.buffer]);
   },
+  getModules() {
+    const copy = sim.modules.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getCoverage() {
+    const copy = sim.coverage.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
+  getLandValue() {
+    const copy = sim.landValue.slice();
+    return Comlink.transfer(copy, [copy.buffer]);
+  },
   getTrafficLevels() {
     const copy = sim.traffic.levels.slice();
     return Comlink.transfer(copy, [copy.buffer]);
@@ -93,6 +105,9 @@ const api: SimApi = {
   },
   placeStructure(type, at) {
     return sim.placeStructure(type, at);
+  },
+  addModule(at, module) {
+    return sim.addModule(at, module);
   },
   undo() {
     return sim.undo();

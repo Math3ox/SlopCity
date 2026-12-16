@@ -1,5 +1,8 @@
 import { Assets, Container, Rectangle, Sprite, Texture, type Rectangle as Rect } from 'pixi.js';
 import atlasUrl from '../assets/batiments.png';
+import servicesUrl from '../assets/services.png';
+import { type CivicStructure, isCivic } from '../shared/civic';
+import { STRUCTURES, structureOrigin, structureType } from '../shared/utilities';
 import { tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import { CHUNK_SIZE } from './GroundRenderer';
@@ -50,6 +53,45 @@ export async function loadBuildingTextures(): Promise<BuildingTextures> {
   return out;
 }
 
+/**
+ * Planche des services publics générée par tools/art/services.py : une colonne par bâtiment
+ * (Structure 3 à 6) et une ligne par combinaison de modules (bits 0 à 3).
+ */
+const CIVIC_W = 360;
+const CIVIC_H = 320;
+const CIVIC_OX = 180;
+const CIVIC_OY = 110;
+const FIRST_CIVIC = 3;
+
+/** Textures des services publics : [type - 3][modules]. */
+export type CivicTextures = Texture[][];
+
+export async function loadCivicTextures(): Promise<CivicTextures> {
+  const atlas = await Assets.load<Texture>(servicesUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  return [0, 1, 2, 3].map((col) =>
+    [0, 1, 2, 3].map(
+      (row) =>
+        new Texture({
+          source,
+          frame: new Rectangle(col * CIVIC_W, row * CIVIC_H, CIVIC_W, CIVIC_H),
+        }),
+    ),
+  );
+}
+
+/** Bâtiments de service à dessiner avec les bâtiments des zones. */
+export interface CivicLayer {
+  structures: Uint8Array;
+  modules: Uint8Array;
+  textures: CivicTextures;
+}
+
 /** Petit hachage stable pour varier les bâtiments d'une tuile à l'autre. */
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -72,6 +114,7 @@ export class BuildingRenderer {
     private readonly size: number,
     private readonly textures: BuildingTextures,
     private readonly heights: Heightmap,
+    private readonly civic?: CivicLayer,
   ) {
     this.perSide = Math.ceil(size / CHUNK_SIZE);
     const order: number[] = [];
@@ -101,6 +144,55 @@ export class BuildingRenderer {
     for (const c of dirty) this.rebuild(c);
   }
 
+  /**
+   * Bâtiments de service posés, démolis ou améliorés : [index, valeur…] pour chaque calque.
+   * Un bâtiment est dessiné dans le bloc de sa tuile avant, qu'on marque à redessiner.
+   */
+  applyCivicChanges(structures: readonly number[], modules: readonly number[]): void {
+    const civic = this.civic;
+    if (!civic) return;
+    const dirty = new Set<number>();
+    const mark = (i: number) => {
+      const x = i % this.size;
+      const y = Math.floor(i / this.size);
+      dirty.add(Math.floor(y / CHUNK_SIZE) * this.perSide + Math.floor(x / CHUNK_SIZE));
+    };
+    for (let k = 0; k < structures.length; k += 2) {
+      const i = structures[k] ?? 0;
+      civic.structures[i] = structures[k + 1] ?? 0;
+      mark(i);
+    }
+    for (let k = 0; k < modules.length; k += 2) {
+      const i = modules[k] ?? 0;
+      civic.modules[i] = modules[k + 1] ?? 0;
+      const type = structureType(civic.structures[i] ?? 0);
+      const n = isCivic(type) ? STRUCTURES[type].size : 1;
+      mark(i + (n - 1) * (this.size + 1));
+    }
+    for (const c of dirty) this.rebuild(c);
+  }
+
+  /** Sprite du bâtiment de service dont (x, y) est la tuile avant, s'il y en a un. */
+  private civicSprite(x: number, y: number, i: number): Sprite | undefined {
+    const civic = this.civic;
+    if (!civic) return undefined;
+    const v = civic.structures[i] ?? 0;
+    const type = structureType(v);
+    if (!isCivic(type)) return undefined;
+    const n = STRUCTURES[type as CivicStructure].size;
+    const o = structureOrigin(v, x, y);
+    if (x - o.x !== n - 1 || y - o.y !== n - 1) return undefined;
+    const mods = (civic.modules[tileIndex(o.x, o.y, this.size)] ?? 0) & 3;
+    const tex = civic.textures[type - FIRST_CIVIC]?.[mods];
+    if (!tex) return undefined;
+    const z = Math.max(0, this.heights.heightAt((o.x + n / 2) * TILE_M, (o.y + n / 2) * TILE_M));
+    const p = tileToWorld(o.x, o.y, z);
+    const sprite = new Sprite(tex);
+    sprite.anchor.set(CIVIC_OX / CIVIC_W, CIVIC_OY / CIVIC_H);
+    sprite.position.set(Math.round(p.x), Math.round(p.y));
+    return sprite;
+  }
+
   /** Texture du bâtiment de la tuile, ou rien si elle est vide. */
   private textureAt(x: number, y: number, i: number): Texture | undefined {
     const level = this.buildings[i] ?? 0;
@@ -123,6 +215,8 @@ export class BuildingRenderer {
     for (let s = x0 + y0; s <= x1 + y1 - 2; s++) {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
         const y = s - x;
+        const civic = this.civicSprite(x, y, tileIndex(x, y, this.size));
+        if (civic) chunk.addChild(civic);
         const tex = this.textureAt(x, y, tileIndex(x, y, this.size));
         if (!tex) continue;
         // Le lot est posé à plat à l'altitude du centre de la tuile.
