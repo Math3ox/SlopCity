@@ -1,22 +1,107 @@
 import * as Comlink from 'comlink';
-import type { BudgetInfo, SimApi, SimSnapshot } from '../shared/api';
+import type { ActionResult, BudgetInfo, SimApi, SimSnapshot } from '../shared/api';
 import { SPEED_TICKS_PER_SECOND } from '../shared/calendar';
-import { Simulation } from './simulation';
+import type { DistrictInfo } from '../shared/districts';
+import type { LifeLayers } from '../shared/life';
+import type { RegionReport, RegionStatus } from '../shared/region';
+import { newGameId } from '../shared/save';
+import type { CarPaths } from '../shared/traffic';
+import type { TileReport } from '../shared/population';
+import init, { Engine } from './engine/engine';
+import { engineFromSave, saveOf } from './engineSave';
+
+/**
+ * Fil de la simulation. Tout le calcul est fait par le moteur Rust (sim-rs, compilé en
+ * WebAssembly) ; ce fichier ne fait que traduire ses réponses pour le fil principal.
+ */
 
 const DEFAULT_TICKS_PER_SECOND = SPEED_TICKS_PER_SECOND[1];
+const ready = init();
 
-function budgetInfo(): BudgetInfo {
-  return {
-    forecast: sim.budget.report(sim),
-    last: sim.budget.lastReport ?? null,
-    taxRates: { ...sim.budget.taxRates },
-  };
-}
-
-let sim = new Simulation();
+let engine: Engine | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let ticksPerSecond = DEFAULT_TICKS_PER_SECOND;
 let listener: ((snapshot: SimSnapshot) => void) | undefined;
+
+function sim(): Engine {
+  if (!engine) throw new Error('Simulation pas encore créée (newGame ou loadGame d’abord)');
+  return engine;
+}
+
+function grid(name: string): Uint8Array {
+  return sim().layer(name) ?? new Uint8Array(0);
+}
+
+/** Copie d'une grille, transférée sans recopie vers le fil principal. */
+function sendGrid(name: string): Uint8Array {
+  const g = grid(name);
+  return Comlink.transfer(g, [g.buffer]);
+}
+
+function carPaths(): CarPaths {
+  return { tiles: sim().carPathTiles(), people: sim().carPathPeople() };
+}
+
+function lifeLayers(): LifeLayers {
+  return {
+    crime: grid('crime'),
+    pollution: grid('pollution'),
+    garbage: grid('garbage'),
+    ruins: grid('ruins'),
+  };
+}
+
+function buf(v: ArrayBufferView): ArrayBuffer {
+  return v.buffer as ArrayBuffer;
+}
+
+function buffersOf(o: Record<string, unknown>): ArrayBuffer[] {
+  return Object.values(o)
+    .filter((v): v is ArrayBufferView => ArrayBuffer.isView(v))
+    .map(buf);
+}
+
+function budgetInfo(): BudgetInfo {
+  return JSON.parse(sim().budget()) as BudgetInfo;
+}
+
+function districtInfo(): DistrictInfo {
+  return JSON.parse(sim().districtInfo()) as DistrictInfo;
+}
+
+/** Résultat d'une action : on y joint les grilles recalculées quand elle a réussi. */
+function action(json: string): ActionResult {
+  const r = JSON.parse(json) as ActionResult;
+  if (!r.ok) return r;
+  r.services = grid('services');
+  r.coverage = grid('coverage');
+  r.landValue = grid('landValue');
+  return Comlink.transfer(r, [r.services.buffer, r.coverage.buffer, r.landValue.buffer]);
+}
+
+interface StepJson extends SimSnapshot {
+  extras: { coverage: boolean; life: boolean; traffic: boolean };
+}
+
+function step(): SimSnapshot {
+  const { extras, ...snap }: StepJson = JSON.parse(sim().step()) as StepJson;
+  const transfers: ArrayBuffer[] = [];
+  if (extras.coverage) {
+    snap.coverage = grid('coverage');
+    snap.landValue = grid('landValue');
+    transfers.push(buf(snap.coverage), buf(snap.landValue));
+  }
+  if (extras.life) {
+    snap.life = lifeLayers();
+    transfers.push(...buffersOf({ ...snap.life }));
+  }
+  if (extras.traffic) {
+    snap.trafficLevels = grid('trafficLevels');
+    snap.carPaths = carPaths();
+    transfers.push(buf(snap.trafficLevels), buf(snap.carPaths.tiles), buf(snap.carPaths.people));
+  }
+  return Comlink.transfer(snap, transfers);
+}
 
 function restartTimer(): void {
   if (timer !== undefined) clearInterval(timer);
@@ -24,143 +109,107 @@ function restartTimer(): void {
   if (ticksPerSecond <= 0 || listener === undefined) return;
   const notify = listener;
   timer = setInterval(() => {
-    const snap = sim.step();
-    notify(snap.trafficLevels ? Comlink.transfer(snap, [snap.trafficLevels.buffer]) : snap);
+    if (engine) notify(step());
   }, 1000 / ticksPerSecond);
 }
 
 const api: SimApi = {
-  newGame(seed, region) {
-    sim = region ? Simulation.forRegion(region, seed) : new Simulation(seed);
+  async newGame(seed, region) {
+    await ready;
+    engine?.free();
+    engine = region
+      ? Engine.forRegion(JSON.stringify(region), seed, newGameId())
+      : new Engine(seed, newGameId());
   },
   setRegion(region) {
-    sim.setRegion(region);
-    return { services: sim.services.slice(), snapshot: sim.snapshot() };
+    sim().setRegion(region ? JSON.stringify(region) : '');
+    return {
+      services: sendGrid('services'),
+      snapshot: JSON.parse(sim().snapshot()) as SimSnapshot,
+    };
   },
   getRegionStatus() {
-    return sim.regionStatus();
+    return JSON.parse(sim().regionStatus()) as RegionStatus;
   },
   getRegionReport() {
-    const r = sim.regionReport();
+    const r = JSON.parse(sim().regionReport()) as RegionReport;
+    r.thumb = sim().regionThumb();
     return Comlink.transfer(r, [r.thumb.buffer]);
   },
-  getTerrain() {
-    const copy = sim.terrain.slice();
-    // Transfert sans copie supplémentaire vers le fil principal.
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getRoads() {
-    const copy = sim.roads.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getTrees() {
-    const copy = sim.trees.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getZones() {
-    const copy = sim.zones.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getNets() {
-    const copy = sim.nets.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getStructures() {
-    const copy = sim.structures.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getServices() {
-    const copy = sim.services.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getBuildings() {
-    const copy = sim.buildings.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getModules() {
-    const copy = sim.modules.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getCoverage() {
-    const copy = sim.coverage.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getLandValue() {
-    const copy = sim.landValue.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getTrafficLevels() {
-    const copy = sim.traffic.levels.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
+  getTerrain: () => sendGrid('terrain'),
+  getRoads: () => sendGrid('roads'),
+  getTrees: () => sendGrid('trees'),
+  getZones: () => sendGrid('zones'),
+  getNets: () => sendGrid('nets'),
+  getStructures: () => sendGrid('structures'),
+  getServices: () => sendGrid('services'),
+  getBuildings: () => sendGrid('buildings'),
+  getModules: () => sendGrid('modules'),
+  getCoverage: () => sendGrid('coverage'),
+  getLandValue: () => sendGrid('landValue'),
+  getTrafficLevels: () => sendGrid('trafficLevels'),
   getCarPaths() {
-    return sim.traffic.carPaths;
+    const p = carPaths();
+    return Comlink.transfer(p, [p.tiles.buffer, p.people.buffer]);
   },
   getSnapshot() {
-    return sim.snapshot();
+    return JSON.parse(sim().snapshot()) as SimSnapshot;
   },
   getLife() {
-    return sim.life.layers();
+    const l = lifeLayers();
+    return Comlink.transfer(l, buffersOf({ ...l }));
   },
   ignite(tile) {
-    if (!sim.buildings[tile]) return false;
-    sim.life.fire[tile] = 1;
-    return true;
+    return sim().ignite(tile);
   },
-  getStock() {
-    return sim.life.stock.slice();
-  },
+  getStock: () => sendGrid('stock'),
   inspectTile(tile) {
-    return sim.inspectTile(tile.x, tile.y);
+    return JSON.parse(sim().inspect(tile.x, tile.y)) as TileReport | null;
   },
-  buildRoad(from, to, type) {
-    return sim.buildRoad(from, to, type);
+  buildRoad(from, to, type = 1) {
+    return action(sim().buildRoad(from.x, from.y, to.x, to.y, type));
   },
   bulldoze(from, to) {
-    return sim.bulldoze(from, to);
+    return action(sim().bulldoze(from.x, from.y, to.x, to.y));
   },
   zone(from, to, zone) {
-    return sim.zone(from, to, zone);
+    return action(sim().zone(from.x, from.y, to.x, to.y, zone));
   },
   layNet(bit, from, to) {
-    return sim.layNet(bit, from, to);
+    return action(sim().layNet(bit, from.x, from.y, to.x, to.y));
   },
   placeStructure(type, at) {
-    return sim.placeStructure(type, at);
+    return action(sim().placeStructure(type, at.x, at.y));
   },
   addModule(at, module) {
-    return sim.addModule(at, module);
+    return action(sim().addModule(at.x, at.y, module));
   },
   undo() {
-    return sim.undo();
+    return action(sim().undo());
   },
-  getDistrictMap() {
-    const copy = sim.districts.slice();
-    return Comlink.transfer(copy, [copy.buffer]);
-  },
-  getDistricts() {
-    return sim.districtInfo();
-  },
+  getDistrictMap: () => sendGrid('districts'),
+  getDistricts: districtInfo,
   createDistrict(name) {
-    return sim.createDistrict(name);
+    return sim().createDistrict(name) ?? null;
   },
   deleteDistrict(id) {
-    return { districtChanges: sim.deleteDistrict(id), landValue: sim.landValue.slice() };
+    const changes = Array.from(sim().deleteDistrict(id));
+    return { districtChanges: changes, landValue: sendGrid('landValue') };
   },
   renameDistrict(id, name) {
-    sim.renameDistrict(id, name);
-    return sim.districtInfo();
+    sim().renameDistrict(id, name);
+    return districtInfo();
   },
   setDistrictTax(id, zone, rate) {
-    sim.setDistrictTax(id, zone, rate);
-    return sim.districtInfo();
+    sim().setDistrictTax(id, zone, rate ?? undefined);
+    return districtInfo();
   },
   setDistrictPolicy(id, policy, on) {
-    sim.setDistrictPolicy(id, policy, on);
-    return { info: sim.districtInfo(), landValue: sim.landValue.slice() };
+    sim().setDistrictPolicy(id, policy, on);
+    return { info: districtInfo(), landValue: sendGrid('landValue') };
   },
   paintDistrict(from, to, id) {
-    return sim.paintDistrict(from, to, id);
+    return action(sim().paintDistrict(from.x, from.y, to.x, to.y, id));
   },
   start(onTick) {
     listener = onTick;
@@ -174,22 +223,20 @@ const api: SimApi = {
     ticksPerSecond = SPEED_TICKS_PER_SECOND[speed] ?? 0;
     restartTimer();
   },
-  getBudget() {
-    return budgetInfo();
-  },
+  getBudget: budgetInfo,
   setTaxRate(zone, rate) {
-    sim.budget.setTaxRate(zone, rate);
+    sim().setTaxRate(zone, rate);
     return budgetInfo();
   },
   exportSave() {
-    const data = sim.toSave();
-    return Comlink.transfer(
-      data,
-      Object.values(data.layers).map((g) => g.buffer),
-    );
+    const data = saveOf(sim());
+    return Comlink.transfer(data, buffersOf(data.layers));
   },
-  loadGame(data) {
-    sim = Simulation.fromSave(data);
+  async loadGame(data) {
+    await ready;
+    const next = engineFromSave(data);
+    engine?.free();
+    engine = next;
   },
 };
 

@@ -3,3 +3,6 @@ dist/
 coverage/
 *.log
 .DS_Store
+# Moteur Rust compilé (npm run build:sim)
+sim-rs/target/
+src/sim/engine/
