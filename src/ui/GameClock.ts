@@ -23,6 +23,8 @@ function money(n: number, sign = false): string {
 interface ClockUi {
   toast(message: string): void;
   setFunds(funds: number): void;
+  /** Après chaque sauvegarde réussie (ville de région : mise à jour de la région). */
+  onSaved?(): Promise<void>;
 }
 
 /**
@@ -169,6 +171,7 @@ export class GameClock {
   async save(slot: SaveSlot): Promise<boolean> {
     try {
       await writeSave(slot, await this.sim.exportSave());
+      await this.ui.onSaved?.();
       if (slot !== 'auto') this.ui.toast('Partie enregistrée');
       return true;
     } catch (err) {

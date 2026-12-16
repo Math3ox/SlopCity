@@ -28,6 +28,8 @@ export interface SaveData {
   gameId: string;
   /** Chiffres affichés dans la liste des sauvegardes, sans recharger la partie. Depuis la version 2. */
   summary?: { population: number };
+  /** Ville d'une région : identifiant de la région, case et nom. Absent pour une partie isolée. */
+  region?: { id: string; slot: number; name: string };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */
@@ -58,7 +60,7 @@ export function newGameId(): string {
   return `${Date.now().toString(36)}-${Math.floor(Math.random() * 2 ** 32).toString(36)}`;
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {
     s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -66,7 +68,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-function fromBase64(text: string): Uint8Array {
+export function fromBase64(text: string): Uint8Array {
   const s = atob(text);
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
@@ -108,4 +110,19 @@ export async function decodeSave(text: string): Promise<SaveData> {
   const layers: Record<string, Uint8Array> = {};
   for (const [name, b64] of Object.entries(raw.layers)) layers[name] = fromBase64(b64);
   return { ...raw, layers };
+}
+
+/** Objet quelconque → texte compact (JSON en gzip, puis base64), comme les sauvegardes. */
+export async function packJson(value: unknown): Promise<string> {
+  const packed = await pipe(
+    new TextEncoder().encode(JSON.stringify(value)),
+    new CompressionStream('gzip'),
+  );
+  return toBase64(packed);
+}
+
+/** Relit un texte produit par `packJson`. */
+export async function unpackJson<T>(text: string): Promise<T> {
+  const json = await pipe(fromBase64(text.replace(/\s+/g, '')), new DecompressionStream('gzip'));
+  return JSON.parse(new TextDecoder().decode(json)) as T;
 }

@@ -32,13 +32,16 @@ import { createRng, generateTerrain, generateTrees } from './mapgen';
 import { CIVIC_FACTORS } from './civicFactors';
 import type { CommuteProvider } from '../shared/commute';
 import { FallbackCommutes, Traffic, commuteDemandPenalty } from './traffic';
-import { type BuiltRoad, RoadType } from '../shared/traffic';
+import { type BuiltRoad, RoadType, servesBuildings } from '../shared/traffic';
 import { Population } from './population';
 import { CityLife } from './life';
 import { LIFE_FACTORS } from './lifeFactors';
 import { DistrictRules } from './districts';
 import type { DistrictInfo, PolicyId } from '../shared/districts';
 import type { TaxedZone } from '../shared/budget';
+import { RegionLink } from './region';
+import { type RegionContext, type RegionReport, type RegionStatus, slotXY } from '../shared/region';
+import { generateRegionTerrain } from './mapgen';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -147,11 +150,14 @@ export class Simulation {
   readonly life: CityLife;
   /** Dernière version de la vie de la ville envoyée à l'affichage. */
   private sentLifeVersion = 0;
+  /** Lien avec la région : voisins, accords, routes vers l'extérieur (voir region.ts). */
+  readonly region: RegionLink;
 
-  constructor(seed = 1, size = MAP_SIZE) {
+  /** `terrain` : terrain imposé (ville de région), sinon tiré de la graine. */
+  constructor(seed = 1, size = MAP_SIZE, terrain?: Uint8Array) {
     this.seed = seed;
     this.size = size;
-    this.terrain = generateTerrain(seed, size);
+    this.terrain = terrain ?? generateTerrain(seed, size);
     this.roads = new Uint8Array(size * size);
     this.trees = generateTrees(seed, this.terrain, size);
     this.zones = new Uint8Array(size * size);
@@ -162,6 +168,10 @@ export class Simulation {
     this.modules = new Uint8Array(size * size);
     this.districts = new Uint8Array(size * size);
     this.life = new CityLife(size, seed);
+    this.region = new RegionLink(size);
+    this.region.netAt = (i) =>
+      (this.nets[i] ?? 0) |
+      (servesBuildings(this.roads[i] ?? 0) ? Net.PowerLine | Net.WaterPipe : 0);
     this.coverage = computeCoverage(this.structures, this.modules, this.services, this.roads, size);
     this.landValue = computeLandValue(this.coverage, size);
     this.rng = createRng(seed * 7919 + 17);
@@ -169,6 +179,32 @@ export class Simulation {
     for (const f of CIVIC_FACTORS) this.population.addFactor(f);
     for (const f of LIFE_FACTORS) this.population.addFactor(f);
     this.traffic = new Traffic(this, this.population);
+    // Les routes qui passent la frontière mènent aux emplois des villes voisines.
+    this.traffic.gates = this.region.gateJobs;
+  }
+
+  /** Nouvelle ville dans une case de région : le terrain se raccorde à celui des voisines. */
+  static forRegion(ctx: RegionContext, seed: number, size = MAP_SIZE): Simulation {
+    const { x, y } = slotXY(ctx.slot);
+    const sim = new Simulation(seed, size, generateRegionTerrain(ctx.regionSeed, x, y, size));
+    sim.setRegion(ctx);
+    return sim;
+  }
+
+  /** Branche (ou débranche) la ville sur sa région et recalcule ce qui en dépend. */
+  setRegion(ctx: RegionContext | null): void {
+    this.region.ctx = ctx;
+    this.updateServices();
+    this.population.markRoadsDirty();
+    this.updateStats();
+  }
+
+  regionStatus(): RegionStatus {
+    return this.region.status(this);
+  }
+
+  regionReport(): RegionReport {
+    return this.region.report(this, this.tickCount);
   }
 
   /** Source des trajets domicile-travail (par défaut : les foyers de la population). */
@@ -187,7 +223,11 @@ export class Simulation {
    */
   private updateStats(): void {
     const built = cityStats(this.zones, this.buildings);
-    this.demand = computeDemand(built);
+    this.demand = computeDemand(built, this.region.regionalDemand(this));
+    const fx = this.region.effectDemand();
+    this.demand.r = Math.max(-1, Math.min(1, this.demand.r + fx.r));
+    this.demand.c = Math.max(-1, Math.min(1, this.demand.c + fx.c));
+    this.demand.i = Math.max(-1, Math.min(1, this.demand.i + fx.i));
     const mood = this.population.averageHappiness;
     if (mood !== null && this.demand.r > 0) {
       this.demand.r *= Math.min(1, Math.max(0.2, mood / 60));
@@ -197,7 +237,16 @@ export class Simulation {
 
   /** Recalcule l'électricité et l'eau de toute la carte. */
   private updateServices(): void {
-    const r = computeServices(this.nets, this.zones, this.structures, this.size, this.roads);
+    // Les frontières d'abord : les achats d'électricité et d'eau y entrent.
+    this.region.scanBorders(this);
+    const r = computeServices(
+      this.nets,
+      this.zones,
+      this.structures,
+      this.size,
+      this.roads,
+      this.region.extraSupply(),
+    );
     this.services = r.service;
     this.power = r.power;
     this.water = r.water;
@@ -336,6 +385,15 @@ export class Simulation {
       savedAt: Date.now(),
       gameId: this.gameId,
       summary: { population: this.stats.population },
+      ...(this.region.ctx
+        ? {
+            region: {
+              id: this.region.ctx.regionId,
+              slot: this.region.ctx.slot,
+              name: this.region.ctx.cityName,
+            },
+          }
+        : {}),
     };
   }
 

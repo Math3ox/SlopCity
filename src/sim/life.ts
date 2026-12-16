@@ -325,6 +325,8 @@ export class CityLife {
         r: civicStats(b.type, b.modules).radius,
       };
     });
+    // Accord avec un voisin : ses bennes passent la frontière prendre une partie des sacs.
+    const exporter = sim.region.garbageExporter(sim);
     for (let i = 0; i < this.n; i++) {
       let g = this.garbage[i] ?? 0;
       const level = sim.buildings[i] ?? 0;
@@ -360,8 +362,17 @@ export class CityLife {
           const added = take * (best.burns ? INCINERATED_SHARE : 1);
           this.fill.set(best.origin, (this.fill.get(best.origin) ?? 0) + added);
         }
+      } else if (g > 0 && exporter?.(i)) {
+        g -= Math.min(g, 3);
       }
       this.garbage[i] = g;
+    }
+    // Ordures des voisins dont on a accepté le ramassage.
+    const imported = sim.region.garbageImports(sim);
+    const dump = imported && centers.find((d) => d.origin === imported.origin);
+    if (imported && dump) {
+      const units = imported.units * (dump.burns ? INCINERATED_SHARE : 1);
+      this.fill.set(dump.origin, (this.fill.get(dump.origin) ?? 0) + units);
     }
     let filled = false;
     for (const d of centers) {

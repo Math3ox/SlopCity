@@ -8,6 +8,7 @@ import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
 import type { CityEvent, LifeLayers, LifeStats } from './life';
 import type { DistrictInfo, PolicyId } from './districts';
+import type { RegionContext, RegionReport, RegionStatus } from './region';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -94,8 +95,14 @@ export interface ActionResult {
 
 /** Fonctions exposées par le worker de simulation au fil principal. */
 export interface SimApi {
-  /** Crée une nouvelle carte à partir d'une graine. */
-  newGame(seed: number): void;
+  /** Crée une nouvelle carte à partir d'une graine (dans une case de région si `region` est donné). */
+  newGame(seed: number, region?: RegionContext): void;
+  /** Branche la ville sur sa région (voisins, accords). Renvoie les services recalculés. */
+  setRegion(region: RegionContext | null): { services: Uint8Array; snapshot: SimSnapshot };
+  /** Frontières, accords et demande régionale de la ville jouée. */
+  getRegionStatus(): RegionStatus;
+  /** Résumé et vignette de la ville, à écrire dans le fichier de région. */
+  getRegionReport(): RegionReport;
   /** Renvoie une copie de la grille de terrain (un octet par tuile). */
   getTerrain(): Uint8Array;
   /** Renvoie une copie de la grille des routes (0 = rien). */

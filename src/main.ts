@@ -32,7 +32,9 @@ import { SavePanel } from './ui/SavePanel';
 import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
-import { takePendingSave } from './ui/saves';
+import { readRegion, readRegionCity, takePendingRegionCity, takePendingSave } from './ui/saves';
+import { type PlayedCity, RegionScreen } from './ui/RegionScreen';
+import { citySeed, regionContext } from './shared/region';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
@@ -111,16 +113,49 @@ async function boot(): Promise<void> {
   // La simulation tourne dans son propre fil pour ne jamais bloquer l'affichage.
   const worker = new Worker(new URL('./sim/worker.ts', import.meta.url), { type: 'module' });
   const sim = Comlink.wrap<SimApi>(worker);
-  const seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
+  let seed = Number(new URLSearchParams(location.search).get('graine') ?? 1) || 1;
   // Après « Charger », la page est rechargée et reprend la dernière sauvegarde.
   let loaded = false;
   let loadMessage = '';
+  // Ville de région en cours (null : partie isolée) ; `founded` si on vient de la fonder.
+  let played: PlayedCity | null = null;
+  let founded = false;
   try {
-    const pending = await takePendingSave();
-    if (pending !== 'rien') {
-      if (pending) await sim.loadGame(pending);
-      loaded = pending !== null;
-      loadMessage = loaded ? 'Partie chargée' : 'Aucune sauvegarde trouvée';
+    const regionCity = takePendingRegionCity();
+    if (regionCity) {
+      // Ouvrir (ou fonder) une ville de région, choisie sur l'écran de la région.
+      const region = await readRegion(regionCity.regionId);
+      if (!region) throw new Error('région introuvable');
+      const ctx = regionContext(region, regionCity.slot);
+      const save = await readRegionCity(region.id, regionCity.slot);
+      seed = citySeed(region.seed, regionCity.slot);
+      if (save) {
+        await sim.loadGame(save);
+        await sim.setRegion(ctx);
+        loadMessage = `Bienvenue à ${ctx.cityName}`;
+      } else {
+        await sim.newGame(seed, ctx);
+        founded = true;
+        loadMessage = `${ctx.cityName} est fondée : tracez une route depuis le bord de la carte`;
+      }
+      played = { region, slot: regionCity.slot };
+      loaded = true;
+    } else {
+      const pending = await takePendingSave();
+      if (pending !== 'rien') {
+        if (pending) {
+          await sim.loadGame(pending);
+          // Sauvegarde d'une ville de région : on la rebranche sur sa région.
+          const r = pending.region && (await readRegion(pending.region.id).catch(() => null));
+          if (r && pending.region) {
+            await sim.setRegion(regionContext(r, pending.region.slot));
+            played = { region: r, slot: pending.region.slot };
+            seed = citySeed(r.seed, pending.region.slot);
+          }
+        }
+        loaded = pending !== null;
+        loadMessage = loaded ? 'Partie chargée' : 'Aucune sauvegarde trouvée';
+      }
     }
   } catch (err) {
     console.error(err);
@@ -417,8 +452,33 @@ async function boot(): Promise<void> {
   };
   showLife(snapshot.lifeStats);
 
-  const clock = new GameClock(sim, { toast, setFunds: (f) => tools.setFunds(f) });
+  const clock = new GameClock(sim, {
+    toast,
+    setFunds: (f) => tools.setFunds(f),
+    // Ville de région : chaque sauvegarde met aussi sa fiche à jour dans la région.
+    onSaved: async () => {
+      await regionScreen.sync();
+    },
+  });
   new SavePanel({ toast, save: (slot) => clock.save(slot) });
+  let speedBeforeRegion = clock.running;
+  const regionScreen = new RegionScreen(
+    sim,
+    {
+      toast,
+      pause(paused) {
+        if (paused) {
+          speedBeforeRegion = clock.running;
+          clock.setSpeed(0);
+        } else if (speedBeforeRegion) clock.setSpeed(1);
+      },
+      saveCurrent: () => clock.save('auto'),
+      onServices: (s) => utilityLayer.setServices(s),
+    },
+    played,
+  );
+  // Une ville tout juste fondée prend sa place dans la région tout de suite.
+  if (founded) void regionScreen.sync();
   clock.onTick(snapshot);
   if (loadMessage) toast(loadMessage);
   let lifeGrids = life;
@@ -535,6 +595,7 @@ async function boot(): Promise<void> {
       pedestrians,
       districts: districtLayer,
       districtPanel,
+      region: regionScreen,
     },
   });
 }

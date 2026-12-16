@@ -243,6 +243,20 @@ export function netCost(
 export interface NetworkStats {
   capacity: number;
   demand: number;
+  /** Achats aux voisins, compris dans capacity (en ville de région). */
+  imported?: number;
+  /** Ventes aux voisins, comprises dans demand (en ville de région). */
+  exported?: number;
+}
+
+/** Électricité ou eau échangée avec les villes voisines (voir sim/region.ts). */
+export interface ExtraSupply {
+  /** Cases de la frontière par où arrive ce qu'on achète. */
+  sources: number[];
+  /** Cases achetées aux voisins. */
+  imported: number;
+  /** Cases vendues aux voisins : prises sur la production avant de servir la ville. */
+  exported: number;
 }
 
 export interface ServiceResult {
@@ -265,9 +279,10 @@ export function computeServices(
   structures: Uint8Array,
   size = MAP_SIZE,
   roads?: Uint8Array,
+  extra?: Partial<Record<'power' | 'water', ExtraSupply>>,
 ): ServiceResult {
   const service = new Uint8Array(size * size);
-  const one = (svc: number, lineBit: number): NetworkStats => {
+  const one = (svc: number, lineBit: number, ext: ExtraSupply | undefined): NetworkStats => {
     const sources: number[] = [];
     let capacity = 0;
     for (let i = 0; i < structures.length; i++) {
@@ -280,7 +295,9 @@ export function computeServices(
       capacity += spec.capacity;
       sources.push(i);
     }
-    let demand = 0;
+    // On ne vend pas plus que ce qu'on produit soi-même.
+    const exported = Math.min(ext?.exported ?? 0, capacity);
+    let demand = exported;
     for (let i = 0; i < zones.length; i++) if (zones[i]) demand++;
 
     const conducts = (i: number) =>
@@ -303,7 +320,17 @@ export function computeServices(
         }
       }
     }
-    let budget = capacity;
+    // Ce qui arrive des voisins entre par les cases de la frontière.
+    if (ext && ext.imported > 0) {
+      capacity += ext.imported;
+      for (const i of ext.sources) {
+        if (!seen[i]) {
+          seen[i] = 1;
+          queue.push(i);
+        }
+      }
+    }
+    let budget = capacity - exported;
     for (let head = 0; head < queue.length; head++) {
       const i = queue[head] ?? 0;
       if (zones[i]) {
@@ -326,9 +353,9 @@ export function computeServices(
         queue.push(j);
       }
     }
-    return { capacity, demand };
+    return ext ? { capacity, demand, imported: ext.imported, exported } : { capacity, demand };
   };
-  const power = one(Service.Power, Net.PowerLine);
-  const water = one(Service.Water, Net.WaterPipe);
+  const power = one(Service.Power, Net.PowerLine, extra?.power);
+  const water = one(Service.Water, Net.WaterPipe, extra?.water);
   return { service, power, water };
 }

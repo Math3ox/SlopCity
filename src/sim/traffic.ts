@@ -119,6 +119,8 @@ export class Traffic {
   version = 0;
   /** Itinéraires échantillonnés au dernier calcul, pour les voitures. */
   carPaths: CarPaths = { tiles: new Int32Array(0), people: new Float32Array(0) };
+  /** Cases-portes vers les villes voisines (non nulles) : des destinations même sur autoroute. */
+  gates: Uint16Array | undefined;
   private seed = 12345;
   private components: Int32Array | undefined;
   private cycle: Cycle | undefined;
@@ -189,7 +191,7 @@ export class Traffic {
   /** Case de route qui dessert la tuile, la plus proche, ou -1. */
   accessOf(tile: number): number {
     const { size, roads } = this.w;
-    if (SERVES[roads[tile] ?? 0]) return tile;
+    if (SERVES[roads[tile] ?? 0] || this.gates?.[tile]) return tile;
     const x = tile % size;
     const y = Math.floor(tile / size);
     // Voisines rangées de la plus proche à la plus lointaine : on s'arrête à la première route.

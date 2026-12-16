@@ -111,6 +111,11 @@ export const DEFAULT_EXPENSES: readonly BudgetItem[] = [
       structureUpkeep(sim, Structure.Boules),
   },
   {
+    id: 'achats-region',
+    label: 'Achats aux villes voisines',
+    monthly: (sim) => sim.region.monthly(sim).purchases,
+  },
+  {
     id: 'ordonnances',
     label: 'Ordonnances des quartiers',
     monthly: (sim) => sim.districtRules.policyCost(sim),
@@ -136,7 +141,18 @@ export class Budget {
   taxRates: TaxRates = defaultTaxRates();
   /** Assiette fiscale mensuelle d'un type de zone, avant application du taux. */
   taxBase: (sim: Simulation, zone: TaxedZone) => number = populationTaxBase;
-  private readonly incomes: BudgetItem[] = [];
+  private readonly incomes: BudgetItem[] = [
+    {
+      id: 'ventes-region',
+      label: 'Ventes aux villes voisines',
+      monthly: (sim) => sim.region.monthly(sim).sales,
+    },
+    {
+      id: 'grands-projets',
+      label: 'Grands projets de la région',
+      monthly: (sim) => sim.region.effectMonthly(),
+    },
+  ];
   private readonly expenses: BudgetItem[] = [...DEFAULT_EXPENSES];
   /** Bilan du dernier mois écoulé, pour l'afficher. */
   lastReport: BudgetReport | undefined;
