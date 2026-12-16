@@ -95,6 +95,12 @@ export interface GrowthInput {
   landValue?: Uint8Array;
   /** Tuile où rien ne peut pousser pour l'instant (en feu ou en ruines). */
   blocked?: (i: number) => boolean;
+  /** Règles locales des quartiers : écart de demande (impôts, ordonnances). */
+  demandBias?: (i: number, zone: number) => number;
+  /** Niveau maximal autorisé sur la tuile (secteur sauvegardé). */
+  maxLevel?: (i: number) => number;
+  /** Valeur du terrain exigée pour un grand immeuble sur la tuile (logement social). */
+  denseValue?: (i: number) => number;
 }
 
 /** Sous cette valeur, un grand immeuble se vide peu à peu. */
@@ -131,19 +137,25 @@ export function growthStep(
     const x = i % w.size;
     const y = Math.floor(i / w.size);
     const road = hasRoadAccess(w.roads, x, y, w.size);
-    const d = demandFor(zone, demand);
+    const d = demandFor(zone, demand) + (w.demandBias?.(i, zone) ?? 0);
     const value = w.landValue?.[i];
     // Les services rendent un quartier plus attirant : de ×0,7 sans rien à ×1,5 au mieux.
     const attract = value === undefined ? 1 : 0.5 + value / 100;
-    const dense = value === undefined || value >= DENSE_LAND_VALUE;
+    const denseValue = w.denseValue?.(i) ?? DENSE_LAND_VALUE;
+    const dense = value === undefined || value >= denseValue;
+    const declineValue = Math.min(DECLINE_LAND_VALUE, denseValue);
+    const top = w.maxLevel?.(i) ?? MAX_LEVEL;
     let next = level;
     if (!powered || !road || d < -0.3) {
       // Déclin : lent, pour ne pas vider la ville au moindre souci.
       if (level > 0 && rng() < 0.25) next = level - 1;
-    } else if (level === MAX_LEVEL && value !== undefined && value < DECLINE_LAND_VALUE) {
+    } else if (level > top) {
+      // Secteur sauvegardé : les tours redescendent peu à peu au niveau permis.
+      if (rng() < 0.05) next = level - 1;
+    } else if (level === MAX_LEVEL && value !== undefined && value < declineValue) {
       // Un grand immeuble sans services se vide doucement.
       if (rng() < 0.05) next = level - 1;
-    } else if (d > 0 && level < MAX_LEVEL && (level === 0 || watered)) {
+    } else if (d > 0 && level < top && (level === 0 || watered)) {
       if ((level < MAX_LEVEL - 1 || dense) && rng() < d * 0.6 * attract) next = level + 1;
     }
     if (next === level) continue;

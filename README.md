@@ -76,3 +76,20 @@ sim.population.addFactor({
 ```
 
 `sim.population.happinessAt(tuile)` et `sim.population.averageHappiness` donnent le bonheur, et `sim.population.commutes()` les trajets domicile-travail regroupés (format `Commute` de `src/shared/commute.ts`).
+
+## Les quartiers
+
+Outil **Quartiers** de la colonne (pinceau `G`, gomme `X`) et panneau **M** : on peint des quartiers sur la carte
+(gratuit, annulable avec Ctrl+Z), on les nomme, puis chaque quartier peut avoir :
+
+- ses propres taux d'impôts habitants / commerces / industrie (bouton « ville » pour revenir au taux de la ville).
+  Des impôts plus bas que 9 % attirent commerces et usines, plus hauts les font fuir ; côté habitants, c'est leur
+  bonheur qui suit le taux de leur quartier ;
+- des ordonnances municipales, payées chaque mois au nombre de bâtiments : police municipale, tri sélectif,
+  détecteurs de fumée, zone 30, ville fleurie, normes antipollution, logement social, zone franche urbaine,
+  secteur sauvegardé (pas de tours).
+
+Le panneau donne les statistiques de chaque quartier (habitants, emplois, bonheur, valeur du terrain, délinquance,
+pollution, impôts perçus, coût des ordonnances). Le code : `src/shared/districts.ts` (ordonnances et leurs effets),
+`src/sim/districts.ts` (règles locales), `src/render/DistrictRenderer.ts` et `src/ui/DistrictPanel.ts`.
+Pour ajouter une ordonnance, il suffit d'une entrée dans `POLICIES` si ses effets existent déjà dans `PolicyEffects`.

@@ -1,4 +1,5 @@
 import type { TaxRates } from './budget';
+import type { District } from './districts';
 
 /** Version du format. À augmenter si on change le sens d'un champ existant. */
 export const SAVE_VERSION = 1;
@@ -14,6 +15,8 @@ export interface SaveData {
   taxRates: TaxRates;
   /** Grilles de la carte par nom (terrain, routes…). Un calque absent garde sa valeur par défaut. */
   layers: Record<string, Uint8Array>;
+  /** Quartiers (noms, impôts, ordonnances) ; absent dans les sauvegardes d'avant les quartiers. */
+  districts?: District[];
   /** Date réelle de l'enregistrement (ms depuis 1970), pour l'afficher. */
   savedAt: number;
 }

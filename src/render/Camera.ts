@@ -71,6 +71,14 @@ export class Camera {
     };
   }
 
+  /** Point de l'écran (pixels CSS) où s'affiche le point du monde (wx, wy). */
+  worldToScreen(wx: number, wy: number): { x: number; y: number } {
+    return {
+      x: (wx - this.x) * this.zoom + this.screenW / 2,
+      y: (wy - this.y) * this.zoom + this.screenH / 2,
+    };
+  }
+
   /** Rectangle du monde actuellement visible. */
   viewRect(): Rectangle {
     const w = this.screenW / this.zoom;

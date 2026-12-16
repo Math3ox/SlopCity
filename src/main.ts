@@ -1,7 +1,7 @@
 import * as Comlink from 'comlink';
 import { Application, Container } from 'pixi.js';
 import { CameraControls } from './input/CameraControls';
-import { ToolController, type ToolName } from './input/ToolController';
+import { DISTRICT_TOOLS, ToolController, type ToolName } from './input/ToolController';
 import { Camera } from './render/Camera';
 import { GroundRenderer } from './render/GroundRenderer';
 import { Heightmap } from './render/heightmap';
@@ -22,6 +22,9 @@ import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
+import { DistrictPanel } from './ui/DistrictPanel';
+import { DistrictRenderer } from './render/DistrictRenderer';
+import type { District } from './shared/districts';
 import { GameClock, loadPendingSave } from './ui/GameClock';
 import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
@@ -136,6 +139,8 @@ async function boot(): Promise<void> {
     carPaths,
     life,
     stock,
+    districtMap,
+    districtInfo,
   ] = await Promise.all([
     sim.getTerrain(),
     sim.getRoads(),
@@ -153,6 +158,8 @@ async function boot(): Promise<void> {
     sim.getCarPaths(),
     sim.getLife(),
     sim.getStock(),
+    sim.getDistrictMap(),
+    sim.getDistricts(),
   ]);
 
   const app = new Application();
@@ -221,12 +228,17 @@ async function boot(): Promise<void> {
     heights,
     MAP_SIZE,
   );
+  // Quartiers : teinte, liseré et noms, visibles quand on les peint ou que le panneau est ouvert.
+  const districtLayer = new DistrictRenderer(districtMap, MAP_SIZE, byId('district-labels'));
+  districtLayer.setDistricts(districtInfo.districts);
+  let districtList: District[] = districtInfo.districts;
   world.addChild(
     ground.container,
     bridges.container,
     carLayer.container,
     treeLayer.container,
     utilityLayer.overlayContainer,
+    districtLayer.container,
     pedestrians.container,
     buildingLayer.container,
     utilityLayer.container,
@@ -266,6 +278,28 @@ async function boot(): Promise<void> {
     },
     (at, m) => tools.addModule(at, m),
   );
+  // Panneau des quartiers ; la vue des quartiers s'affiche avec lui ou avec leurs outils.
+  let districtPanelOpen = false;
+  const updateDistrictView = () =>
+    districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tools.tool));
+  const districtPanel = new DistrictPanel(sim, {
+    onInfo(info) {
+      districtList = info.districts;
+      districtLayer.setDistricts(info.districts);
+    },
+    onDistrictChanges: (c) => districtLayer.applyChanges(c),
+    onLandValue: (lv) => utilityLayer.setCoverage(utilityLayer.coverage, lv),
+    onSelect: (id) => districtLayer.setHighlight(id),
+    setTool: (tool) => tools.setTool(tool),
+    onOpen(open) {
+      districtPanelOpen = open;
+      // Le panneau prend la place des finances.
+      if (open && !byId('budget').hidden) byId('budget-close').click();
+      updateDistrictView();
+    },
+    toast: (m) => toast(m),
+  });
+  byId('district-open').addEventListener('click', () => districtPanel.toggle(true));
   const tools = new ToolController(
     sim,
     camera,
@@ -290,6 +324,8 @@ async function boot(): Promise<void> {
         toolbar.setActiveTool(tool);
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         ground.gridVisible = tool !== 'select';
+        districtPanelOpen = districtPanel.isOpen;
+        districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tool));
       },
       setView(view) {
         // Les vues électricité/eau et la vue trafic s'excluent.
@@ -302,6 +338,13 @@ async function boot(): Promise<void> {
       },
       inspect(tile) {
         civicPanel.show(tile);
+      },
+      districtBrush: () => districtPanel.brush(),
+      districtColor: () =>
+        districtList.find((d) => d.id === districtPanel.selected)?.color ?? 0xf0f0f0,
+      districtChanges(changes) {
+        districtLayer.applyChanges(changes);
+        if (districtPanel.isOpen) void districtPanel.refresh();
       },
     },
   );
@@ -333,6 +376,14 @@ async function boot(): Promise<void> {
   app.canvas.addEventListener('click', () => {
     if (tools.tool !== 'select') return;
     const t = tools.hovered();
+    // Panneau des quartiers ouvert : un clic sur un quartier le choisit.
+    if (t && districtPanel.isOpen) {
+      const id = districtLayer.idAt(tileIndex(t.x, t.y));
+      if (id) {
+        districtPanel.select(id);
+        return;
+      }
+    }
     if (t) void inspector.open(t);
     else inspector.close();
   });
@@ -424,6 +475,8 @@ async function boot(): Promise<void> {
     const visible = (i: number, v: typeof view) => ground.isChunkVisible(i, v);
     treeLayer.cull(view, visible);
     utilityLayer.cull(view, visible);
+    districtLayer.cull(view, visible);
+    districtLayer.updateLabels((x, y) => camera.worldToScreen(x, y));
     buildingLayer.cull(view, visible);
     // Les piétons s'arrêtent quand le temps est en pause.
     const paused = document.body.classList.contains('paused');
@@ -439,11 +492,12 @@ async function boot(): Promise<void> {
       const i = tileIndex(t.x, t.y);
       const z = (zones[i] ?? 0) as Zone;
       const zoneText = z ? `, zone ${ZONE_NAMES[z]}` : '';
+      const quarter = districtLayer.nameOf(districtLayer.idAt(i));
       const value = utilityLayer.landValue[i] ?? 0;
       const crime = lifeGrids.crime[i] ?? 0;
       const smog = lifeGrids.pollution[i] ?? 0;
       const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}`;
-      tileEl.textContent = `${t.x}, ${t.y} (${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`;
+      tileEl.textContent = `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`;
     } else {
       tileEl.textContent = '–';
     }
@@ -471,6 +525,8 @@ async function boot(): Promise<void> {
       clock,
       inspector,
       pedestrians,
+      districts: districtLayer,
+      districtPanel,
     },
   });
 }

@@ -10,6 +10,7 @@ export const TOOL_GROUPS: Record<string, readonly string[]> = {
   services: ['powerLine', 'coalPlant', 'nuclearPlant', 'windTurbine', 'waterPipe', 'waterPump'],
   civic: ['policeStation', 'fireStation', 'clinic', 'school'],
   life: ['landfill', 'square', 'garden', 'boules'],
+  districts: ['district', 'undistrict'],
 };
 
 /** Catégorie de la colonne qui contient l'outil, s'il est rangé dans un volet. */

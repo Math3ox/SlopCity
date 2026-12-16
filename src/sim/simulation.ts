@@ -3,7 +3,7 @@ import type { TileReport } from '../shared/population';
 import { isMonthStart } from '../shared/calendar';
 import { SAVE_VERSION, type SaveData } from '../shared/save';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
-import { MAP_SIZE, inBounds, tileIndex } from '../shared/world';
+import { MAP_SIZE, Terrain, inBounds, tileIndex } from '../shared/world';
 import {
   type NetworkStats,
   Net,
@@ -36,6 +36,9 @@ import { type BuiltRoad, RoadType } from '../shared/traffic';
 import { Population } from './population';
 import { CityLife } from './life';
 import { LIFE_FACTORS } from './lifeFactors';
+import { DistrictRules } from './districts';
+import type { DistrictInfo, PolicyId } from '../shared/districts';
+import type { TaxedZone } from '../shared/budget';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -45,7 +48,8 @@ const HISTORY_LIMIT = 50;
 const BULLDOZE_NET_COST = 1;
 
 /** Calques modifiables par le joueur. */
-type Layer = 'roads' | 'trees' | 'zones' | 'nets' | 'structures' | 'buildings' | 'modules';
+type Layer =
+  'roads' | 'trees' | 'zones' | 'nets' | 'structures' | 'buildings' | 'modules' | 'districts';
 const LAYERS: readonly Layer[] = [
   'roads',
   'trees',
@@ -54,6 +58,7 @@ const LAYERS: readonly Layer[] = [
   'structures',
   'buildings',
   'modules',
+  'districts',
 ];
 
 /** Grilles écrites dans les sauvegardes. Ajouter ici chaque nouveau calque. */
@@ -66,6 +71,7 @@ const SAVED_LAYERS = [
   'structures',
   'buildings',
   'modules',
+  'districts',
 ] as const;
 
 /** Modifications par calque, à plat : [index, valeur, index, valeur…]. */
@@ -80,6 +86,7 @@ function emptyChanges(): Changes {
     structures: [],
     buildings: [],
     modules: [],
+    districts: [],
   };
 }
 
@@ -112,6 +119,10 @@ export class Simulation {
   readonly buildings: Uint8Array;
   /** Modules installés sur les bâtiments de service (bits, sur la tuile d'origine). */
   readonly modules: Uint8Array;
+  /** Carte des quartiers : 0 = hors quartier, sinon numéro du quartier. */
+  readonly districts: Uint8Array;
+  /** Noms, impôts et ordonnances des quartiers. */
+  readonly districtRules = new DistrictRules();
   /** Couverture police, pompiers, santé, écoles (voir computeCoverage). */
   coverage: Uint8Array;
   /** Valeur du terrain de chaque tuile, de 0 à 100. */
@@ -147,6 +158,7 @@ export class Simulation {
     this.services = new Uint8Array(size * size);
     this.buildings = new Uint8Array(size * size);
     this.modules = new Uint8Array(size * size);
+    this.districts = new Uint8Array(size * size);
     this.life = new CityLife(size, seed);
     this.coverage = computeCoverage(this.structures, this.modules, this.services, this.roads, size);
     this.landValue = computeLandValue(this.coverage, size);
@@ -210,6 +222,7 @@ export class Simulation {
   private updateLandValue(): void {
     this.landValue = computeLandValue(this.coverage, this.size);
     this.life.adjustLandValue(this.landValue);
+    this.districtRules.adjustLandValue(this.districts, this.landValue);
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
@@ -226,6 +239,9 @@ export class Simulation {
         trees: this.trees,
         landValue: this.landValue,
         blocked: (i) => this.life.blocks(i),
+        demandBias: (i, zone) => this.districtRules.demandBias(this, i, zone),
+        maxLevel: (i) => this.districtRules.at(this.districts, i).maxLevel,
+        denseValue: (i) => this.districtRules.at(this.districts, i).denseValue,
       },
       this.demand,
       this.rng,
@@ -314,6 +330,7 @@ export class Simulation {
       funds: this.funds,
       taxRates: { ...this.budget.taxRates },
       layers,
+      districts: this.districtRules.toSave(),
       savedAt: Date.now(),
     };
   }
@@ -331,6 +348,8 @@ export class Simulation {
       if (grid && grid.length === sim[name].length) sim[name].set(grid);
     }
     sim.life.load(data.layers);
+    sim.districtRules.load(data.districts);
+    sim.cleanDistrictMap();
     // Les services se déduisent des réseaux : inutile de les sauvegarder.
     sim.updateServices();
     const households = data.layers.households;
@@ -483,6 +502,67 @@ export class Simulation {
     return this.commit(edits, spec.cost);
   }
 
+  // ---------------------------------------------------------------- quartiers
+
+  /** Peint le quartier `id` (0 = retirer du quartier) sur le rectangle, hors de l'eau. Gratuit. */
+  paintDistrict(from: Tile, to: Tile, id: number): ActionResult {
+    if (id !== 0 && !this.districtRules.get(id)) return this.refuse('Quartier inconnu', 0);
+    const edits = this.edits();
+    for (const { x, y } of planRect(from, to)) {
+      if (!inBounds(x, y, this.size)) continue;
+      const i = tileIndex(x, y, this.size);
+      if (id !== 0 && this.terrain[i] === Terrain.Water) continue;
+      edits.set('districts', i, id);
+    }
+    return this.commit(edits, 0, true);
+  }
+
+  /** Crée un quartier vide. */
+  createDistrict(name?: string): number | null {
+    return this.districtRules.create(name)?.id ?? null;
+  }
+
+  /** Supprime un quartier et efface ses tuiles. Renvoie les tuiles effacées [index, 0…]. */
+  deleteDistrict(id: number): number[] {
+    if (!this.districtRules.remove(id)) return [];
+    const changes: number[] = [];
+    for (let i = 0; i < this.districts.length; i++) {
+      if (this.districts[i] === id) {
+        this.districts[i] = 0;
+        changes.push(i, 0);
+      }
+    }
+    this.updateLandValue();
+    return changes;
+  }
+
+  renameDistrict(id: number, name: string): boolean {
+    return this.districtRules.rename(id, name);
+  }
+
+  setDistrictTax(id: number, zone: TaxedZone, rate: number | null): boolean {
+    return this.districtRules.setTaxRate(id, zone, rate);
+  }
+
+  /** Prend ou abroge une ordonnance ; la valeur du terrain est recalculée. */
+  setDistrictPolicy(id: number, policy: PolicyId, on: boolean): boolean {
+    const ok = this.districtRules.setPolicy(id, policy, on);
+    if (ok) this.updateLandValue();
+    return ok;
+  }
+
+  districtInfo(): DistrictInfo {
+    return this.districtRules.info(this);
+  }
+
+  /** Efface de la carte les numéros qui ne correspondent à aucun quartier. */
+  private cleanDistrictMap(): void {
+    for (let i = 0; i < this.districts.length; i++) {
+      const id = this.districts[i] ?? 0;
+      if (id && !this.districtRules.get(id)) this.districts[i] = 0;
+    }
+  }
+
   /** Coût pour effacer les zones présentes dans la zone. */
   private dezoneCost(area: readonly Tile[]): number {
     let n = 0;
@@ -505,6 +585,14 @@ export class Simulation {
       }
     }
     this.funds += entry.cost;
+    // Un quartier supprimé depuis ne revient pas avec l'annulation.
+    for (let k = 0; k < changes.districts.length; k += 2) {
+      const i = changes.districts[k] ?? 0;
+      if (!this.districtRules.get(this.districts[i] ?? 0)) {
+        this.districts[i] = 0;
+        changes.districts[k + 1] = 0;
+      }
+    }
     this.updateServices();
     this.population.markRoadsDirty();
     return this.result(-entry.cost, changes);
@@ -537,12 +625,24 @@ export class Simulation {
     };
   }
 
-  private commit(edits: { previous: Changes; changes: Changes }, cost: number): ActionResult {
+  /**
+   * Applique un lot de modifications. `light` : seule la carte des quartiers a changé,
+   * inutile de recalculer réseaux, couverture et trafic (seulement la valeur du terrain).
+   */
+  private commit(
+    edits: { previous: Changes; changes: Changes },
+    cost: number,
+    light = false,
+  ): ActionResult {
     const changed = LAYERS.some((l) => edits.changes[l].length > 0);
     if (!changed) return this.result(0, edits.changes);
     this.funds -= cost;
     this.history.push({ previous: edits.previous, cost });
     if (this.history.length > HISTORY_LIMIT) this.history.shift();
+    if (light) {
+      this.updateLandValue();
+      return this.result(cost, edits.changes);
+    }
     this.updateServices();
     this.population.markRoadsDirty();
     return this.result(cost, edits.changes);
@@ -560,6 +660,7 @@ export class Simulation {
       structureChanges: changes.structures,
       buildingChanges: changes.buildings,
       moduleChanges: changes.modules,
+      districtChanges: changes.districts,
       services: this.services,
       coverage: this.coverage,
       landValue: this.landValue,
@@ -579,6 +680,7 @@ export class Simulation {
       structureChanges: [],
       buildingChanges: [],
       moduleChanges: [],
+      districtChanges: [],
     };
   }
 }

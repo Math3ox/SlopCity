@@ -284,7 +284,8 @@ export class CityLife {
       const zone = sim.zones[i] ?? 0;
       const kind = zone === Zone.Industrial ? 2.5 : 1;
       const c = this.coverage(sim, Civic.Fire, i) / 100;
-      const risk = FIRE_RISK * kind * (1 + 0.3 * (level - 1)) * (1 - 0.8 * c);
+      const rules = sim.districtRules.at(sim.districts, i);
+      const risk = FIRE_RISK * kind * (1 + 0.3 * (level - 1)) * (1 - 0.8 * c) * rules.fire;
       if (this.rng() < risk) {
         this.fire[i] = 1;
         this.events.push({ kind: 'fire', tile: i, text: 'Incendie !' });
@@ -333,7 +334,11 @@ export class CityLife {
       }
       // Un sac par niveau tous les deux jours (l'industrie un de plus).
       if (level && day % 2 === 0) {
-        g = Math.min(255, g + level + (sim.zones[i] === Zone.Industrial ? 1 : 0));
+        let bags = level + (sim.zones[i] === Zone.Industrial ? 1 : 0);
+        // Tri sélectif : une partie des sacs ne part plus à la décharge.
+        const sorting = sim.districtRules.at(sim.districts, i).garbage;
+        if (sorting < 1) bags = Math.floor(bags * sorting + this.rng());
+        g = Math.min(255, g + bags);
       }
       const c = this.coverage(sim, Civic.Garbage, i);
       if (c > 0 && g > 0 && centers.length) {
@@ -426,7 +431,8 @@ export class CityLife {
         }
         const v = 0.5 * (raw[i] ?? 0) + (0.5 * sum) / Math.max(1, count);
         const police = this.coverage(sim, Civic.Police, i);
-        this.crime[i] = clamp(Math.round(v - police * 0.85), 0, 100);
+        const local = sim.districtRules.at(sim.districts, i).crime;
+        this.crime[i] = clamp(Math.round((v - police * 0.85) * local), 0, 100);
       }
     }
   }
@@ -460,6 +466,8 @@ export class CityLife {
     const size = this.size;
     const acc = new Float32Array(this.n);
     const emit = (x: number, y: number, s: number, r: number) => {
+      // Normes antipollution, zone 30 : la source émet moins.
+      s *= sim.districtRules.at(sim.districts, y * size + x).pollution;
       const k = kernel(r);
       for (let m = 0; m < k.length; m += 3) {
         const xx = x + (k[m] ?? 0);

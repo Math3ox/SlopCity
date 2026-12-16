@@ -138,7 +138,9 @@ export const DEFAULT_FACTORS: readonly HappinessFactor[] = [
     label: 'Impôts trop lourds',
     weight: 1,
     perHome: true,
-    score: (sim) => clamp01(1 - (sim.budget.taxRates[Zone.Residential] - 6) / 12),
+    // Taux du quartier du logement s'il en a un, sinon celui de la ville.
+    score: (sim, home) =>
+      clamp01(1 - (sim.districtRules.taxRate(sim, home, Zone.Residential) - 6) / 12),
     complaint: 'Les impôts sont bien trop lourds pour ce qu’on a.',
     praise: 'Les impôts restent raisonnables.',
   },
