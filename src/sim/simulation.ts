@@ -34,6 +34,8 @@ import type { CommuteProvider } from '../shared/commute';
 import { FallbackCommutes, Traffic, commuteDemandPenalty } from './traffic';
 import { type BuiltRoad, RoadType } from '../shared/traffic';
 import { Population } from './population';
+import { CityLife } from './life';
+import { LIFE_FACTORS } from './lifeFactors';
 
 /** Argent au début d'une partie, en §. */
 export const START_FUNDS = 20_000;
@@ -128,6 +130,10 @@ export class Simulation {
   readonly traffic: Traffic;
   /** Dernière version du trafic envoyée à l'affichage. */
   private sentTrafficVersion = 0;
+  /** Incendies, délinquance, pollution, ordures et parcs (voir life.ts). */
+  readonly life: CityLife;
+  /** Dernière version de la vie de la ville envoyée à l'affichage. */
+  private sentLifeVersion = 0;
 
   constructor(seed = 1, size = MAP_SIZE) {
     this.seed = seed;
@@ -141,11 +147,13 @@ export class Simulation {
     this.services = new Uint8Array(size * size);
     this.buildings = new Uint8Array(size * size);
     this.modules = new Uint8Array(size * size);
+    this.life = new CityLife(size, seed);
     this.coverage = computeCoverage(this.structures, this.modules, this.services, this.roads, size);
     this.landValue = computeLandValue(this.coverage, size);
     this.rng = createRng(seed * 7919 + 17);
     this.population = new Population(size, seed);
     for (const f of CIVIC_FACTORS) this.population.addFactor(f);
+    for (const f of LIFE_FACTORS) this.population.addFactor(f);
     this.traffic = new Traffic(this, this.population);
   }
 
@@ -179,17 +187,29 @@ export class Simulation {
     this.services = r.service;
     this.power = r.power;
     this.water = r.water;
-    // Les services publics ont besoin de courant : leur couverture suit le réseau.
+    this.life.structuresChanged(this);
+    this.updateCoverage();
+    // Appelé après chaque action du joueur : le réseau routier a pu changer.
+    this.traffic?.roadsChanged();
+  }
+
+  /** Couverture des services publics (ils ont besoin de courant) et valeur du terrain. */
+  private updateCoverage(): void {
     this.coverage = computeCoverage(
       this.structures,
       this.modules,
       this.services,
       this.roads,
       this.size,
+      this.life.stock,
     );
+    this.updateLandValue();
+  }
+
+  /** Valeur du terrain : services publics, puis parcs, pollution, délinquance et ordures. */
+  private updateLandValue(): void {
     this.landValue = computeLandValue(this.coverage, this.size);
-    // Appelé après chaque action du joueur : le réseau routier a pu changer.
-    this.traffic?.roadsChanged();
+    this.life.adjustLandValue(this.landValue);
   }
 
   /** Avance la simulation d'un tick et renvoie le nouvel état. */
@@ -205,11 +225,15 @@ export class Simulation {
         buildings: this.buildings,
         trees: this.trees,
         landValue: this.landValue,
+        blocked: (i) => this.life.blocks(i),
       },
       this.demand,
       this.rng,
       Math.ceil((this.size * this.size) / 16),
     );
+    const life = this.life.step(this, this.tickCount);
+    if (life.coverageChanged) this.updateCoverage();
+    else if (life.layersChanged) this.updateLandValue();
     this.population.step(this, this.tickCount);
     this.updateStats();
     this.traffic.tick();
@@ -219,7 +243,21 @@ export class Simulation {
       this.demand.r = Math.max(-1, this.demand.r - commuteDemandPenalty(this.traffic.stats));
     }
     if (isMonthStart(this.tickCount)) this.closeMonth();
-    const snap: SimSnapshot = { ...this.snapshot(), ...growth };
+    const snap: SimSnapshot = {
+      ...this.snapshot(),
+      buildingChanges: [...growth.buildingChanges, ...life.buildingChanges],
+      treeChanges: growth.treeChanges,
+      events: this.life.events,
+      ruinChanges: life.ruinChanges,
+    };
+    if (life.coverageChanged || life.layersChanged) {
+      snap.coverage = this.coverage.slice();
+      snap.landValue = this.landValue.slice();
+    }
+    if (this.life.version !== this.sentLifeVersion) {
+      this.sentLifeVersion = this.life.version;
+      snap.life = this.life.layers();
+    }
     if (this.traffic.version !== this.sentTrafficVersion) {
       this.sentTrafficVersion = this.traffic.version;
       snap.trafficLevels = this.traffic.levels.slice();
@@ -250,6 +288,10 @@ export class Simulation {
       unemployed: this.population.unemployed,
       buildingChanges: [],
       treeChanges: [],
+      fires: this.life.burning(),
+      lifeStats: { ...this.life.stats },
+      events: [],
+      ruinChanges: [],
     };
   }
 
@@ -263,6 +305,7 @@ export class Simulation {
     const layers: Record<string, Uint8Array> = {};
     for (const name of SAVED_LAYERS) layers[name] = this[name].slice();
     layers.households = this.population.toBytes();
+    Object.assign(layers, this.life.saveLayers());
     return {
       version: SAVE_VERSION,
       seed: this.seed,
@@ -287,12 +330,15 @@ export class Simulation {
       const grid = data.layers[name];
       if (grid && grid.length === sim[name].length) sim[name].set(grid);
     }
+    sim.life.load(data.layers);
     // Les services se déduisent des réseaux : inutile de les sauvegarder.
     sim.updateServices();
     const households = data.layers.households;
     if (households) sim.population.loadBytes(households);
     sim.updateStats();
     sim.traffic.computeNow();
+    sim.life.computeNow(sim);
+    sim.updateLandValue();
     return sim;
   }
 

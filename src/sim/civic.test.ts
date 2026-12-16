@@ -171,9 +171,13 @@ describe('bonheur', () => {
     expect(ids).toEqual(expect.arrayContaining(['police', 'pompiers', 'sante', 'ecole']));
     const police = sim.population.factors.find((f) => f.id === 'police');
     const facts = { size: 2, workers: 1, job: -1, commute: -1 };
-    const near = police?.score(sim, tileIndex(21, 11, N), facts) ?? 0;
-    const far = police?.score(sim, tileIndex(5, 35, N), facts) ?? 0;
-    expect(near).toBeGreaterThan(far);
-    expect(far).toBeCloseTo(0.4);
+    // La police compte à travers la délinquance qu'elle fait baisser (voir life.test.ts).
+    const calm = tileIndex(21, 11, N);
+    const rough = tileIndex(5, 35, N);
+    sim.life.crime[rough] = 45;
+    const near = police?.score(sim, calm, facts) ?? 0;
+    const far = police?.score(sim, rough, facts) ?? 0;
+    expect(near).toBe(1);
+    expect(far).toBeLessThan(0.5);
   });
 });

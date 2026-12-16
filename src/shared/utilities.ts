@@ -17,6 +17,10 @@ export const Structure = {
   FireStation: 4,
   Clinic: 5,
   School: 6,
+  Landfill: 7,
+  Square: 8,
+  Garden: 9,
+  Boules: 10,
 } as const;
 export type Structure = (typeof Structure)[keyof typeof Structure];
 
@@ -80,6 +84,39 @@ export const STRUCTURES: Record<Exclude<Structure, 0>, StructureSpec> = {
     size: 3,
     cost: 2500,
     upkeep: 160,
+    service: 0,
+    capacity: 0,
+  },
+  // Vie de la ville : la décharge est un service public (civic.ts), les parcs sont dans life.ts.
+  [Structure.Landfill]: {
+    name: 'Décharge',
+    size: 3,
+    cost: 2000,
+    upkeep: 100,
+    service: 0,
+    capacity: 0,
+  },
+  [Structure.Square]: {
+    name: 'Square',
+    size: 1,
+    cost: 300,
+    upkeep: 10,
+    service: 0,
+    capacity: 0,
+  },
+  [Structure.Garden]: {
+    name: 'Jardin à la française',
+    size: 2,
+    cost: 1200,
+    upkeep: 40,
+    service: 0,
+    capacity: 0,
+  },
+  [Structure.Boules]: {
+    name: 'Terrain de pétanque',
+    size: 1,
+    cost: 250,
+    upkeep: 8,
     service: 0,
     capacity: 0,
   },

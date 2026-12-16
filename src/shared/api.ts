@@ -6,6 +6,7 @@ import type { BuiltRoad, CarPaths, TrafficStats } from './traffic';
 import type { TileReport } from './population';
 import type { NetworkStats, Structure } from './utilities';
 import type { Zone } from './zones';
+import type { CityEvent, LifeLayers, LifeStats } from './life';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -34,6 +35,20 @@ export interface SimSnapshot {
   buildingChanges: number[];
   /** Arbres abattus par la croissance : [index, 0…]. */
   treeChanges: number[];
+  /** Tuiles en feu. */
+  fires: number[];
+  /** Bilan du mois : incendies, délits, ordures, pollution. */
+  lifeStats: LifeStats;
+  /** Ce qui s'est passé pendant ce tick (incendies, délits, arrestations…). */
+  events: CityEvent[];
+  /** Ruines apparues ou déblayées : [index, jours…]. */
+  ruinChanges: number[];
+  /** Délinquance, pollution, ordures et ruines, présentes quand elles viennent de changer. */
+  life?: LifeLayers;
+  /** Nouvelle couverture des services publics, quand elle vient de changer. */
+  coverage?: Uint8Array;
+  /** Nouvelle valeur du terrain, quand elle vient de changer. */
+  landValue?: Uint8Array;
 }
 
 /** Budget affiché dans le panneau des finances. */
@@ -105,6 +120,12 @@ export interface SimApi {
   /** Renvoie une copie de la valeur du terrain. */
   getLandValue(): Uint8Array;
   getSnapshot(): SimSnapshot;
+  /** Délinquance, pollution, ordures et ruines. */
+  getLife(): LifeLayers;
+  /** Remplissage des décharges (0 à 255, sur la tuile d'origine). */
+  getStock(): Uint8Array;
+  /** Met le feu à un bâtiment (débogage, depuis la console : slop.sim.ignite(i)). */
+  ignite(tile: number): boolean;
   /** Fiche d'un bâtiment des zones (habitants, avis, employés), ou null. */
   inspectTile(tile: Tile): TileReport | null;
   /** Construit une route en ligne droite ou en L entre deux tuiles. */

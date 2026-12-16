@@ -9,6 +9,7 @@ export const TOOL_GROUPS: Record<string, readonly string[]> = {
   zones: ['zoneR', 'zoneC', 'zoneI'],
   services: ['powerLine', 'coalPlant', 'waterPipe', 'waterPump'],
   civic: ['policeStation', 'fireStation', 'clinic', 'school'],
+  life: ['landfill', 'square', 'garden', 'boules'],
 };
 
 /** Catégorie de la colonne qui contient l'outil, s'il est rangé dans un volet. */

@@ -22,3 +22,11 @@ python3 tools/art/apercu_quartier.py src/assets/batiments.png /tmp/apercu.png 2
 ```sh
 python3 tools/art/services.py src/assets/services.png
 ```
+
+- `vie.py` : planche « vie de la ville » (décharge × modules, square, jardin à la française, pétanque,
+  ruines, flammes, sacs-poubelle). `icones_vie.py` : icônes correspondantes, dans une planche à part.
+
+```sh
+python3 tools/art/vie.py src/assets/vie.png
+cd tools/art && python3 icones_vie.py ../../src/assets/icones-vie.png
+```

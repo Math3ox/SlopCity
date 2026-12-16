@@ -1,5 +1,6 @@
 import { Container, Graphics, type Rectangle } from 'pixi.js';
 import { BASE_LAND_VALUE, CIVIC_COUNT, Civic } from '../shared/civic';
+import { GARBAGE_VISIBLE, type LifeLayers } from '../shared/life';
 import { Net, STRUCTURES, Service, Structure, structureType } from '../shared/utilities';
 import { tileIndex } from '../shared/world';
 import { CHUNK_SIZE } from './GroundRenderer';
@@ -10,25 +11,57 @@ import { LEGACY_SCALE as K, groundToWorld } from './iso';
  * ou valeur du terrain.
  */
 export type ServiceView =
-  'normal' | 'power' | 'water' | 'police' | 'fire' | 'health' | 'school' | 'value';
+  | 'normal'
+  | 'power'
+  | 'water'
+  | 'police'
+  | 'fire'
+  | 'health'
+  | 'school'
+  | 'garbage'
+  | 'crime'
+  | 'pollution'
+  | 'value';
 
 /** Vues de couverture, dans l'ordre où la touche U les fait défiler. */
-export const COVERAGE_VIEWS = ['police', 'fire', 'health', 'school', 'value'] as const;
+export const COVERAGE_VIEWS = [
+  'police',
+  'fire',
+  'health',
+  'school',
+  'garbage',
+  'crime',
+  'pollution',
+  'value',
+] as const;
 export type CoverageView = (typeof COVERAGE_VIEWS)[number];
 
-const COVERAGE_SERVICE: Record<Exclude<CoverageView, 'value'>, Civic> = {
+type ServiceCoverageView = Exclude<CoverageView, 'value' | 'crime' | 'pollution'>;
+
+const COVERAGE_SERVICE: Record<ServiceCoverageView, Civic> = {
   police: Civic.Police,
   fire: Civic.Fire,
   health: Civic.Health,
   school: Civic.School,
+  garbage: Civic.Garbage,
 };
 
-const COVERAGE_COLOR: Record<Exclude<CoverageView, 'value'>, number> = {
+const COVERAGE_COLOR: Record<ServiceCoverageView, number> = {
   police: 0x5a8ee0,
   fire: 0xf07040,
   health: 0x50d080,
   school: 0xf0c43c,
+  garbage: 0x9a7ad0,
 };
+
+/** Couleur d'une nuisance (délinquance, pollution) : jaune pâle, orange, rouge, violet. */
+export function nuisanceColor(v: number): number {
+  const steps = [0xe8d870, 0xe0a040, 0xd86030, 0xb83030, 0x702848];
+  return steps[Math.min(steps.length - 1, Math.floor(v / 20))] ?? 0;
+}
+
+/** Couleur des sacs-poubelle entassés dans la vue des ordures. */
+const GARBAGE_PILE = 0x6b4a2e;
 
 /** Couleur de la valeur du terrain : rouge (faible), jaune, vert (forte). */
 export function valueColor(v: number): number {
@@ -114,6 +147,8 @@ export class UtilityRenderer {
   /** Couverture des services publics et valeur du terrain, pour les vues de couverture. */
   coverage: Uint8Array;
   landValue: Uint8Array;
+  /** Délinquance, pollution et ordures (vie de la ville). */
+  private life: LifeLayers | undefined;
 
   constructor(
     readonly nets: Uint8Array,
@@ -194,6 +229,12 @@ export class UtilityRenderer {
     if (this.isCoverageView()) this.redrawAll();
   }
 
+  /** Nouvelles grilles de la vie de la ville. */
+  setLife(life: LifeLayers): void {
+    this.life = life;
+    if (this.isCoverageView()) this.redrawAll();
+  }
+
   private isCoverageView(): boolean {
     return (COVERAGE_VIEWS as readonly string[]).includes(this.view);
   }
@@ -247,6 +288,21 @@ export class UtilityRenderer {
               const a = 0.2 + 0.55 * Math.ceil((c / 100) * 4) * 0.25;
               diamond(o, x, y).fill({ color: svcColor, alpha: a });
             }
+            // Ordures : les tuiles où les sacs s'entassent ressortent.
+            if (this.view === 'garbage' && (this.life?.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
+              diamond(o, x, y).fill({ color: GARBAGE_PILE, alpha: 0.85 });
+            }
+          } else if (this.view === 'crime' || this.view === 'pollution') {
+            const grid = this.view === 'crime' ? this.life?.crime : this.life?.pollution;
+            let v = grid?.[i] ?? 0;
+            // La délinquance n'existe que sur les bâtiments, qui cachent leur tuile :
+            // on la montre aussi sur les rues et cases voisines.
+            if (this.view === 'crime' && grid && v === 0) {
+              for (const j of [i - 1, i + 1, i - this.size, i + this.size]) {
+                v = Math.max(v, Math.round((grid[j] ?? 0) * 0.8));
+              }
+            }
+            if (v >= 5) diamond(o, x, y).fill({ color: nuisanceColor(v), alpha: 0.35 + v / 200 });
           } else {
             // Valeur : sur les zones, et partout où un service la fait monter.
             const v = this.landValue[i] ?? 0;

@@ -5,6 +5,7 @@ import { type DataLayer, ZONE_COLORS } from '../render/GroundRenderer';
 import type { BuildingRenderer } from '../render/BuildingRenderer';
 import { COVERAGE_VIEWS, type ServiceView, type UtilityRenderer } from '../render/UtilityRenderer';
 import { isCivic } from '../shared/civic';
+import { isPark } from '../shared/life';
 import type { ActionResult, SimApi } from '../shared/api';
 import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
@@ -38,7 +39,11 @@ export type ToolName =
   | 'policeStation'
   | 'fireStation'
   | 'clinic'
-  | 'school';
+  | 'school'
+  | 'landfill'
+  | 'square'
+  | 'garden'
+  | 'boules';
 
 /** Type de voie posé par chaque outil de route. */
 const ROAD_TOOLS: Partial<Record<ToolName, BuiltRoad>> = {
@@ -62,6 +67,10 @@ const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   fireStation: Structure.FireStation,
   clinic: Structure.Clinic,
   school: Structure.School,
+  landfill: Structure.Landfill,
+  square: Structure.Square,
+  garden: Structure.Garden,
+  boules: Structure.Boules,
 };
 
 /** Type de zone tracé par chaque outil de zonage. */
@@ -171,6 +180,10 @@ export class ToolController {
       else if (key === '5') this.setTool('fireStation');
       else if (key === '6') this.setTool('clinic');
       else if (key === '7') this.setTool('school');
+      else if (key === '8') this.setTool('landfill');
+      else if (key === '9') this.setTool('square');
+      else if (key === '0') this.setTool('garden');
+      else if (key === 'k') this.setTool('boules');
       else if (key === 'escape') {
         if (this.start) this.cancel();
         else this.setTool('select');
@@ -292,6 +305,7 @@ export class ToolController {
     if (this.tool === 'powerLine' || this.tool === 'coalPlant') return 0xffd84a;
     if (this.tool === 'waterPipe' || this.tool === 'waterPump') return 0x5cc8ff;
     const structure = STRUCTURE_TOOLS[this.tool];
+    if (structure !== undefined && isPark(structure)) return 0x6ccf5a;
     if (structure !== undefined && isCivic(structure)) return 0x8fb0ff;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
