@@ -56,6 +56,18 @@ fn trop_d_habitants_sans_emplois_baisse_la_demande_r() {
 }
 
 #[test]
+fn une_grande_ville_equilibree_continue_de_croitre() {
+    // Emplois C et I à leur cible : R, C et I doivent rester positives à
+    // toute taille (avant, tout se figeait vers 5 000 à 7 000 habitants).
+    for p in [2_000.0, 6_300.0, 20_000.0, 80_000.0] {
+        let c = p * crate::growth::COMMERCIAL_PER_HAB;
+        let i = p * crate::growth::INDUSTRIAL_PER_HAB;
+        let d = compute_demand(&stats(p, c, i), &RegionalDemand::default());
+        assert!(d.r > 0.0 && d.c > 0.0 && d.i > 0.0, "{p} hab : {d:?}");
+    }
+}
+
+#[test]
 fn compte_habitants_et_emplois_selon_le_niveau() {
     let s = city_stats(
         &[zone::RESIDENTIAL, zone::COMMERCIAL, zone::INDUSTRIAL],

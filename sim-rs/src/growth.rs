@@ -46,12 +46,23 @@ pub struct RegionalDemand {
     pub trade_i: f64,
 }
 
+/// Part des habitants qui travaillent.
+pub const WORKER_SHARE: f64 = 0.5;
+/// Emplois commerciaux et industriels visés par habitant. Leur somme doit
+/// égaler `WORKER_SHARE` : avec moins (0,18 + 0,30 = 0,48 auparavant), la
+/// demande R et la demande C/I ne pouvaient plus être positives ensemble
+/// au-delà d'environ 5 000 habitants, et la ville se figeait.
+pub const COMMERCIAL_PER_HAB: f64 = 0.18;
+pub const INDUSTRIAL_PER_HAB: f64 = WORKER_SHARE - COMMERCIAL_PER_HAB;
+
 pub fn compute_demand(s: &CityStats, region: &RegionalDemand) -> Demand {
-    let workers = s.population * 0.5;
+    let workers = s.population * WORKER_SHARE;
     let jobs = s.commercial_jobs + s.industrial_jobs;
     let r = jobs + region.jobs - workers + 60.0;
-    let c = s.population * 0.18 - s.commercial_jobs + 10.0 + region.trade_c;
-    let i = s.population * 0.3 + region.workers * 0.6 - s.industrial_jobs + 30.0 + region.trade_i;
+    let c = s.population * COMMERCIAL_PER_HAB - s.commercial_jobs + 10.0 + region.trade_c;
+    let i = s.population * INDUSTRIAL_PER_HAB + region.workers * 0.6 - s.industrial_jobs
+        + 30.0
+        + region.trade_i;
     let squash = |v: f64| crate::js::tanh(v / 80.0);
     Demand {
         r: squash(r),
