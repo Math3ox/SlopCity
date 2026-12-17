@@ -64,8 +64,8 @@ export function formatMonth(days: number): string {
 export type Speed = 0 | 1 | 2 | 3;
 
 /**
- * Jours simulés par seconde pour chaque vitesse. À ×1, un jour dure une seconde : un mois
- * prend une demi-minute et une année six minutes (avant : 3, 6 et 12 jours par seconde,
- * jugé trop rapide).
+ * Jours simulés par seconde pour chaque vitesse. À ×1, un jour dure deux secondes : un mois
+ * prend une minute et une année douze minutes. Historique : 3/6/12 puis 1/3/8 jours par
+ * seconde, encore jugé trop rapide à ×1 ; ×2 et ×3 sont gardés.
  */
-export const SPEED_TICKS_PER_SECOND: Record<Speed, number> = { 0: 0, 1: 1, 2: 3, 3: 8 };
+export const SPEED_TICKS_PER_SECOND: Record<Speed, number> = { 0: 0, 1: 0.5, 2: 3, 3: 8 };
