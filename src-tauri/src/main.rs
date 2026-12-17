@@ -6,9 +6,11 @@
 //! ni à l'installateur : il reste quand on met le jeu à jour, et même quand on le
 //! désinstalle (l'option « supprimer les données » de l'installateur vise un autre dossier).
 
+use slopcity_mcp::Relais;
 use std::fs;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
 
 type Res<T> = Result<T, String>;
 
@@ -110,8 +112,52 @@ fn exporter_sauvegarde(app: AppHandle, nom: String, texte: String) -> Res<String
     Ok(path.display().to_string())
 }
 
+/// Réponse de la page à un message MCP transmis par le relais.
+#[tauri::command]
+fn ia_reponse(relais: tauri::State<'_, Option<Arc<Relais>>>, id: u64, message: String) {
+    if let Some(r) = relais.inner() {
+        r.repondre(id, message);
+    }
+}
+
+/// La page écoute les messages MCP. Renvoie l'adresse du relais (null s'il n'a pas pu ouvrir son port).
+#[tauri::command]
+fn ia_prete(relais: tauri::State<'_, Option<Arc<Relais>>>) -> Option<String> {
+    relais.inner().as_ref().map(|r| {
+        r.page_prete();
+        format!("http://127.0.0.1:{}/mcp", r.port())
+    })
+}
+
 fn main() {
+    // `SlopCity.exe --mcp` : pont stdio pour les clients MCP qui lancent un programme
+    // (Claude Desktop). Il relaie vers le jeu ouvert, ou l'ouvre s'il ne l'est pas.
+    if std::env::args().any(|a| a == "--mcp") {
+        let _ = slopcity_mcp::pont_stdio(slopcity_mcp::port(), || {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).spawn();
+            }
+        });
+        return;
+    }
     tauri::Builder::default()
+        .setup(|app| {
+            // Relais MCP sur 127.0.0.1 : chaque message est remis à la page, qui répond par ia_reponse.
+            let handle = app.handle().clone();
+            let relais = Relais::demarrer(
+                slopcity_mcp::port(),
+                Box::new(move |id, message| {
+                    let _ = handle.emit(
+                        "ia-message",
+                        serde_json::json!({ "id": id, "message": message }),
+                    );
+                }),
+            )
+            // Port déjà pris (deuxième fenêtre du jeu…) : on joue sans relais.
+            .ok();
+            app.manage(relais);
+            Ok(())
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
@@ -119,7 +165,9 @@ fn main() {
             ecrire_sauvegarde,
             supprimer_sauvegarde,
             dossier_sauvegardes,
-            exporter_sauvegarde
+            exporter_sauvegarde,
+            ia_reponse,
+            ia_prete
         ])
         .run(tauri::generate_context!())
         .expect("SlopCity n'a pas pu démarrer");

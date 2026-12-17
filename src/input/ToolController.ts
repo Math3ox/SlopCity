@@ -622,6 +622,11 @@ export class ToolController {
     }
   }
 
+  /** Reporte à l'affichage une action faite hors des outils (par l'IA, voir src/ai). */
+  applyResult(result: ActionResult): void {
+    this.handle(result);
+  }
+
   private handle(result: ActionResult, okMessage?: string): void {
     if (!result.ok) {
       this.ui.toast(result.reason ?? 'Action impossible');

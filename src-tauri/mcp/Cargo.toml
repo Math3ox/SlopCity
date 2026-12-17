@@ -1,0 +1,11 @@
+[package]
+name = "slopcity-mcp"
+version = "0.1.0"
+description = "Relais MCP de SlopCity : une IA pilote le jeu par 127.0.0.1"
+edition = "2021"
+publish = false
+
+# Sans Tauri : se compile et se teste partout (`cargo test` dans ce dossier).
+[dependencies]
+tiny_http = "0.12"
+serde_json = "1"

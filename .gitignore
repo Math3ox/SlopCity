@@ -7,3 +7,5 @@ coverage/
 sim-rs/target/
 src/sim/engine/
 ci-version.json
+# Relais MCP compilé (cargo test dans src-tauri/mcp)
+src-tauri/mcp/target/

@@ -30,6 +30,9 @@ jobs:
       # Avertissements seulement : chaque nouvelle version de Rust ajoute des règles de style.
       - run: cargo clippy --release --all-targets --manifest-path sim-rs/Cargo.toml
       - run: npm run test:sim
+      # Relais MCP de l'exe (sans Tauri, se teste sous Linux).
+      - run: cargo fmt --check --manifest-path src-tauri/mcp/Cargo.toml
+      - run: cargo test --manifest-path src-tauri/mcp/Cargo.toml
       - run: npm run build:sim
       - run: npm run format:check
       - run: npm run lint
