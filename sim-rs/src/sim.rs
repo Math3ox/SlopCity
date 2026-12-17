@@ -102,6 +102,9 @@ pub struct Snapshot {
     pub transit_version: u32,
     /// Palier atteint (0 = hameau).
     pub tier: usize,
+    /// Niveau acheté de l'hôtel de ville (1 à 5), pour son dessin.
+    #[serde(rename = "hallLevel")]
+    pub hall_level: u8,
     /// Articles du journal parus pendant ce jour.
     pub journal: Vec<crate::progress::JournalEntry>,
     /// Avis des conseillers, quand ils viennent de changer.
@@ -179,6 +182,9 @@ pub struct SaveMeta {
     /// Office du tourisme : niveau, taxe de séjour, campagne, dernier festival.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tourism: Option<crate::tourism::TourismSave>,
+    /// Hôtel de ville agrandi, impôts par classe, budget des services, emprunts, taxe pollution.
+    #[serde(rename = "cityHall", default, skip_serializing_if = "Option::is_none")]
+    pub city_hall: Option<crate::cityhall::CityHallSave>,
 }
 
 pub struct Simulation {
@@ -221,6 +227,7 @@ pub struct Simulation {
     pub transit: crate::transit::Transit,
     pub progress: crate::progress::Progress,
     pub tourism: crate::tourism::Tourism,
+    pub city_hall: crate::cityhall::CityHall,
 }
 
 /// Règles des quartiers et blocages lus pendant la croissance.
@@ -335,6 +342,7 @@ impl Simulation {
             transit: crate::transit::Transit::new(),
             progress: Default::default(),
             tourism: Default::default(),
+            city_hall: Default::default(),
         };
         sim.coverage = compute_coverage(
             &sim.structures,
@@ -343,6 +351,7 @@ impl Simulation {
             &sim.roads,
             size,
             None,
+            &[100.0; CIVIC_STRUCTURES.len()],
         );
         sim.land_value = compute_land_value(&sim.coverage, size);
         let mut weather = std::mem::take(&mut sim.weather);
@@ -395,7 +404,8 @@ impl Simulation {
         let tx = crate::tourism::visitors(self);
         self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r + tx.demand_r).clamp(-1.0, 1.0);
         self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c + tx.demand_c).clamp(-1.0, 1.0);
-        self.demand.i = (self.demand.i + fx.2 + gx.i).clamp(-1.0, 1.0);
+        self.demand.i =
+            (self.demand.i + fx.2 + gx.i + self.city_hall.industry_demand()).clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
                 self.demand.r *= (mood / 60.0).max(0.2).min(1.0);
@@ -421,6 +431,7 @@ impl Simulation {
         );
         self.services = r.service;
         self.power = r.power;
+        crate::cityhall::refresh(self);
         self.water = r.water;
         let mut life = std::mem::take(&mut self.life);
         life.structures_changed(self);
@@ -455,8 +466,20 @@ impl Simulation {
             &self.roads,
             self.size,
             Some(&self.life.stock),
+            &self.funding(),
         );
         self.update_land_value();
+    }
+
+    /// Financement de chaque service de `CIVIC_STRUCTURES` (en %).
+    pub fn funding(&self) -> [f64; CIVIC_STRUCTURES.len()] {
+        CIVIC_STRUCTURES.map(|t| self.city_hall.funding_of(t))
+    }
+
+    /// Après un agrandissement de l'hôtel de ville ou un changement de financement.
+    pub fn update_after_hall_change(&mut self) {
+        self.update_coverage();
+        self.update_stats();
     }
 
     fn update_land_value(&mut self) {
@@ -590,6 +613,7 @@ impl Simulation {
         }
         self.funds += report.net;
         self.budget.last_report = Some(report);
+        crate::cityhall::month(self);
         crate::progress::month(self);
     }
 
@@ -616,6 +640,7 @@ impl Simulation {
             transit_riders: self.transit.riders,
             transit_version: self.transit.version,
             tier: self.progress.tier,
+            hall_level: self.city_hall.level,
             journal: Vec::new(),
             advice: None,
             tourism_level: if crate::tourism::office_origin(self).is_some() {
@@ -711,6 +736,7 @@ impl Simulation {
             transit: self.transit.save(),
             progress: self.progress.save(),
             tourism: self.tourism.save(),
+            city_hall: self.city_hall.save(),
         }
     }
 
@@ -723,6 +749,7 @@ impl Simulation {
         sim.transit = crate::transit::Transit::load(meta.transit.as_ref());
         sim.progress = crate::progress::Progress::load(meta.progress.as_ref());
         sim.tourism = crate::tourism::Tourism::load(meta.tourism.as_ref());
+        sim.city_hall = crate::cityhall::CityHall::load(meta.city_hall.as_ref());
         for (k, r) in meta.tax_rates.0.iter().enumerate() {
             if let Some(r) = r {
                 sim.budget.set_tax_rate(k as u8 + 1, *r);
@@ -1207,10 +1234,20 @@ impl Simulation {
     }
 
     pub fn set_district_tax(&mut self, id: f64, z: u8, rate: Option<f64>) -> bool {
+        // Impôts par quartier : niveau 5 de l'hôtel de ville (on peut toujours revenir au taux de la ville).
+        if rate.is_some() && !self.city_hall.has(5) {
+            return false;
+        }
         self.district_rules.set_tax_rate(id, z, rate)
     }
 
     pub fn set_district_policy(&mut self, id: f64, policy: &str, on: bool) -> bool {
+        let hall = policy_index(policy)
+            .map(|k| policies()[k].hall)
+            .unwrap_or(0);
+        if on && !self.city_hall.has(hall) {
+            return false;
+        }
         let ok = self.district_rules.set_policy(id, policy, on);
         if ok {
             self.update_land_value();

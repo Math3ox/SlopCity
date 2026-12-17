@@ -420,9 +420,11 @@ pub struct PolicySpec {
     pub cost_per_building: f64,
     pub cost_zone: Option<u8>,
     pub effects: PolicyEffects,
+    /// Niveau de l'hôtel de ville qui la débloque (0 = toujours).
+    pub hall: u8,
 }
 
-pub fn policies() -> [PolicySpec; 9] {
+pub fn policies() -> [PolicySpec; 13] {
     let none = PolicyEffects::default();
     [
         PolicySpec {
@@ -433,6 +435,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 crime: Some(0.7),
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "tri-selectif",
@@ -442,6 +445,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 garbage: Some(0.6),
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "detecteurs",
@@ -451,6 +455,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 fire: Some(0.5),
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "zone-30",
@@ -461,6 +466,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 land_value: Some(5.0),
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "ville-fleurie",
@@ -470,6 +476,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 land_value: Some(8.0),
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "normes-industrie",
@@ -480,6 +487,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 demand: [None, None, Some(-0.15)],
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "logement-social",
@@ -490,6 +498,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 land_value: Some(-4.0),
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "zone-franche",
@@ -500,6 +509,7 @@ pub fn policies() -> [PolicySpec; 9] {
                 demand: [None, Some(0.2), Some(0.2)],
                 ..none
             },
+            hall: 0,
         },
         PolicySpec {
             id: "secteur-sauvegarde",
@@ -510,6 +520,54 @@ pub fn policies() -> [PolicySpec; 9] {
                 land_value: Some(12.0),
                 ..none
             },
+            hall: 0,
+        },
+        // Ordonnances avancées : hôtel de ville niveau 3.
+        PolicySpec {
+            id: "videoprotection",
+            cost_per_building: 2.5,
+            cost_zone: None,
+            effects: PolicyEffects {
+                crime: Some(0.55),
+                land_value: Some(-2.0),
+                ..none
+            },
+            hall: 3,
+        },
+        PolicySpec {
+            id: "quartier-affaires",
+            cost_per_building: 2.0,
+            cost_zone: Some(zone::COMMERCIAL),
+            effects: PolicyEffects {
+                demand: [Some(-0.05), Some(0.25), None],
+                land_value: Some(6.0),
+                dense_value: Some(35.0),
+                ..none
+            },
+            hall: 3,
+        },
+        PolicySpec {
+            id: "ecoquartier",
+            cost_per_building: 2.0,
+            cost_zone: None,
+            effects: PolicyEffects {
+                pollution: Some(0.6),
+                garbage: Some(0.7),
+                land_value: Some(6.0),
+                demand: [Some(0.08), None, Some(-0.2)],
+                ..none
+            },
+            hall: 3,
+        },
+        PolicySpec {
+            id: "plan-incendie",
+            cost_per_building: 1.5,
+            cost_zone: None,
+            effects: PolicyEffects {
+                fire: Some(0.25),
+                ..none
+            },
+            hall: 3,
         },
     ]
 }

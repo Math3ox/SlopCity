@@ -385,7 +385,7 @@ pub struct ProgressStatus {
     pub landmarks: Vec<LandmarkStatus>,
 }
 
-fn fr_int(n: f64) -> String {
+pub(crate) fn fr_int(n: f64) -> String {
     let s = format!("{}", round(n).abs() as i64);
     let mut out = String::new();
     for (k, ch) in s.chars().enumerate() {

@@ -13,6 +13,7 @@ import type { DisasterKind, WeatherInfo } from './weather';
 import type { LineQuote, TransitMode, TransitState } from './transit';
 import type { Advice, JournalEntry, ProgressStatus } from './progress';
 import type { TourismResult, TourismStatus } from './tourism';
+import type { CityHallAction, CityHallResult, CityHallStatus } from './cityhall';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -65,6 +66,8 @@ export interface SimSnapshot {
   flood?: Uint8Array;
   /** Palier atteint (0 = hameau, 6 = métropole). */
   tier: number;
+  /** Niveau acheté de l'hôtel de ville (1 à 5), pour son dessin. */
+  hallLevel: number;
   /** Articles du journal parus pendant ce tick. */
   journal: JournalEntry[];
   /** Avis des conseillers, quand ils viennent de changer (chaque semaine au plus). */
@@ -214,6 +217,14 @@ export interface SimApi {
   placeLandmark(kind: number, at: Tile): ActionResult;
   /** Paliers, objectifs et monuments. */
   getProgress(): ProgressStatus;
+  /** Hôtel de ville : niveau, impôts par classe, services, emprunts, taxe pollution. */
+  getCityHall(): CityHallStatus;
+  /**
+   * Action sur l'hôtel de ville : `upgrade` ; `classRate` (classe 0-2, taux ou null) ;
+   * `funding` (type de bâtiment de service, %) ; `borrow` (offre) ; `repay` (prêt) ;
+   * `pollutionTax` (0 à 3).
+   */
+  cityHallAction(action: CityHallAction, a?: number, b?: number | null): CityHallResult;
   /** Journal de la ville, du plus ancien au plus récent article. */
   getJournal(): JournalEntry[];
   /** Avis actuels des conseillers. */

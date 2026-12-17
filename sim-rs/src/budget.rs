@@ -64,8 +64,10 @@ impl Budget {
 
     /// Budget prévu pour un mois avec l'état actuel de la ville.
     pub fn report(&self, sim: &Simulation) -> BudgetReport {
+        let by_class = sim.city_hall.has(2);
         let mut income: Vec<BudgetLine> = TAXED_ZONES
             .iter()
+            .filter(|&&z| !(by_class && z == zone::RESIDENTIAL))
             .map(|&z| {
                 let k = z as usize - 1;
                 let avg = sim.district_rules.average_rate(sim, z);
@@ -84,6 +86,24 @@ impl Budget {
                 }
             })
             .collect();
+        if by_class {
+            // Impôts par classe sociale (hôtel de ville niveau 2), une ligne par classe.
+            let classes = crate::cityhall::class_stats(sim);
+            for (k, c) in classes.iter().enumerate().rev() {
+                income.insert(
+                    0,
+                    BudgetLine {
+                        id: format!("impots-1-{k}"),
+                        label: format!(
+                            "Impôts foyers {} ({} %)",
+                            crate::cityhall::CLASS_NAMES[k],
+                            fr_one_decimal(c.rate)
+                        ),
+                        amount: round(c.taxes),
+                    },
+                );
+            }
+        }
         let stock = &sim.life.stock;
         let tourism = crate::tourism::visitors(sim);
         let (sales, purchases) = sim.region.monthly(sim, stock);
@@ -103,6 +123,11 @@ impl Budget {
                 ),
                 line("tourisme", "Dépenses des visiteurs", tourism.spending),
                 line("taxe-sejour", "Taxe de séjour", tourism.tax_income),
+                line(
+                    "taxe-pollution",
+                    "Taxe pollution des usines",
+                    crate::cityhall::pollution_tax_income(sim),
+                ),
                 line(
                     "grands-projets",
                     "Grands projets de la région",
@@ -147,6 +172,16 @@ impl Budget {
                 "Office du tourisme et publicité",
                 tourism.upkeep,
             ),
+            line(
+                "mairie",
+                "Agrandissements de l’hôtel de ville",
+                sim.city_hall.upkeep(),
+            ),
+            line(
+                "emprunts",
+                "Remboursement des emprunts",
+                sim.city_hall.loan_payments(),
+            ),
             line("achats-region", "Achats aux villes voisines", purchases),
             line(
                 "ordonnances",
@@ -177,6 +212,12 @@ impl Budget {
                 .filter(|b| b.t == t)
                 .map(|b| civic_stats(b.t, b.modules).upkeep)
                 .fold(0.0, |a: f64, b: f64| a + b);
+            let pct = sim.city_hall.funding_of(t);
+            let total = if pct == 100.0 {
+                total
+            } else {
+                total * pct / 100.0
+            };
             expenses.push(line(
                 &format!("service-{t}"),
                 civic_spec(t).unwrap().label,

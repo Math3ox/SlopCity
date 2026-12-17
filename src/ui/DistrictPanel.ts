@@ -265,6 +265,7 @@ export class DistrictPanel {
     this.swatch.style.setProperty('--d', cssColor(d.color));
     this.stats.innerHTML = s ? statsHtml(s) : '';
 
+    byId('district-tax-lock').hidden = info.hallLevel >= 5;
     for (const row of this.taxes.querySelectorAll<HTMLElement>('.tax')) {
       const input = row.querySelector('input');
       const out = row.querySelector('output');
@@ -277,6 +278,10 @@ export class DistrictPanel {
       out.textContent = `${rate} %`;
       row.classList.toggle('inherited', own === undefined);
       reset.disabled = own === undefined;
+      const locked = info.hallLevel < 5;
+      input.disabled = locked;
+      row.classList.toggle('locked', locked);
+      row.title = locked ? 'Impôts par quartier : hôtel de ville niveau 5 (F5)' : '';
     }
 
     for (const row of this.policies.querySelectorAll<HTMLElement>('.policy')) {
@@ -287,11 +292,16 @@ export class DistrictPanel {
       if (!spec || !box || !cost) continue;
       box.checked = d.policies.includes(id);
       row.classList.toggle('on', box.checked);
+      const locked = (spec.hall ?? 0) > info.hallLevel && !box.checked;
+      box.disabled = locked;
+      row.classList.toggle('locked', locked);
+      row.title = locked ? `Ordonnance avancée : hôtel de ville niveau ${spec.hall} (F5)` : '';
       const count = spec.costZone ? (s?.buildingsByZone[spec.costZone] ?? 0) : (s?.buildings ?? 0);
       cost.textContent =
         spec.costPerBuilding === 0
           ? 'gratuit'
           : `${money(Math.round(spec.costPerBuilding * count))}/mois`;
+      if (locked) cost.textContent = `mairie niv. ${spec.hall}`;
     }
   }
 }

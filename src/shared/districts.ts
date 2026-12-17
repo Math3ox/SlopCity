@@ -50,7 +50,11 @@ export type PolicyId =
   | 'normes-industrie'
   | 'logement-social'
   | 'zone-franche'
-  | 'secteur-sauvegarde';
+  | 'secteur-sauvegarde'
+  | 'videoprotection'
+  | 'quartier-affaires'
+  | 'ecoquartier'
+  | 'plan-incendie';
 
 /** Ce que change une ordonnance sur les tuiles du quartier. Absent = sans effet. */
 export interface PolicyEffects {
@@ -84,6 +88,8 @@ export interface PolicySpec {
   /** Ne compte que les bâtiments de ce type de zone pour le coût. */
   costZone?: TaxedZone;
   effects: PolicyEffects;
+  /** Niveau de l'hôtel de ville qui la débloque (ordonnances avancées : 3). */
+  hall?: number;
 }
 
 export const POLICIES: readonly PolicySpec[] = [
@@ -155,6 +161,48 @@ export const POLICIES: readonly PolicySpec[] = [
     costPerBuilding: 0.5,
     effects: { maxLevel: 2, landValue: 12 },
   },
+  {
+    id: 'videoprotection',
+    label: 'Vidéoprotection',
+    help: 'Caméras et centre de supervision : délinquance −45 %, mais valeur du terrain −2.',
+    costPerBuilding: 2.5,
+    effects: { crime: 0.55, landValue: -2 },
+    hall: 3,
+  },
+  {
+    id: 'quartier-affaires',
+    label: 'Quartier d’affaires',
+    help: 'Bureaux et sièges sociaux : demande commerciale +25 %, valeur du terrain +6, tours plus tôt.',
+    costPerBuilding: 2,
+    costZone: Zone.Commercial,
+    effects: {
+      demand: { [Zone.Residential]: -0.05, [Zone.Commercial]: 0.25 },
+      landValue: 6,
+      denseValue: 35,
+    },
+    hall: 3,
+  },
+  {
+    id: 'ecoquartier',
+    label: 'Écoquartier',
+    help: 'Pollution −40 %, ordures −30 %, valeur du terrain +6. Les habitants aiment, les usines fuient.',
+    costPerBuilding: 2,
+    effects: {
+      pollution: 0.6,
+      garbage: 0.7,
+      landValue: 6,
+      demand: { [Zone.Residential]: 0.08, [Zone.Industrial]: -0.2 },
+    },
+    hall: 3,
+  },
+  {
+    id: 'plan-incendie',
+    label: 'Sapeurs volontaires',
+    help: 'Un centre de volontaires dans le quartier : quatre fois moins de départs de feu.',
+    costPerBuilding: 1.5,
+    effects: { fire: 0.25 },
+    hall: 3,
+  },
 ];
 
 export const POLICY_BY_ID: Record<PolicyId, PolicySpec> = Object.fromEntries(
@@ -202,6 +250,8 @@ export interface DistrictInfo {
   stats: DistrictStats[];
   /** Taux de la ville, pour les zones qui le suivent. */
   cityRates: TaxRates;
+  /** Niveau de l'hôtel de ville en service (0 sans hôtel de ville). */
+  hallLevel: number;
 }
 
 /** Couleur CSS d'un quartier. */

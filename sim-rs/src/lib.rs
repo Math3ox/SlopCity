@@ -16,6 +16,7 @@
 )]
 
 pub mod budget;
+pub mod cityhall;
 pub mod civic;
 pub mod consts;
 pub mod districts;

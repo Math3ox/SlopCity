@@ -543,13 +543,14 @@ impl CityLife {
             }
         };
         let traffic = &sim.traffic.levels;
+        let smoke = sim.city_hall.industry_pollution();
         for i in 0..self.n {
             let x = (i % size) as i64;
             let y = (i / size) as i64;
             let level = sim.buildings[i] as f64;
             let z = sim.zones[i];
             if level != 0.0 && z == zone::INDUSTRIAL {
-                emit(x, y, 7.0 * level, 4);
+                emit(x, y, 7.0 * level * smoke, 4);
             } else if level != 0.0 && z == zone::COMMERCIAL {
                 emit(x, y, 0.6 * level, 1);
             }
