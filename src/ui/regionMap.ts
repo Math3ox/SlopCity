@@ -18,8 +18,6 @@ type Rgb = readonly [number, number, number];
 
 /** Demi-largeur d'une case dans l'image peinte (une case fait 8 × 4 px). */
 export const PAINT_S = 4;
-/** Marge au-dessus de l'image pour les bâtiments de la rangée du fond. */
-const TOP = 16;
 
 const cache = new Map<string, Uint8Array>();
 
@@ -201,14 +199,14 @@ function blockOf(v: number): Block | null {
         ? { h: 2, wall: [232, 220, 196], roof: [190, 96, 64], hw: 3 }
         : level === 2
           ? { h: 4, wall: STONE, roof: [172, 84, 58], hw: 3.5 }
-          : { h: 7, wall: STONE, roof: [112, 120, 134], hw: 4 };
+          : { h: 9, wall: STONE, roof: [112, 120, 134], hw: 4 };
     case THUMB.Commercial:
       if (!level) return null;
       return level === 1
         ? { h: 3, wall: [222, 210, 186], roof: [150, 156, 168], hw: 3.5 }
         : level === 2
-          ? { h: 6, wall: [208, 204, 196], roof: [126, 136, 152], hw: 4 }
-          : { h: 11, wall: [164, 188, 206], roof: [110, 128, 150], hw: 4 };
+          ? { h: 7, wall: [208, 204, 196], roof: [126, 136, 152], hw: 4 }
+          : { h: 15, wall: [164, 188, 206], roof: [110, 128, 150], hw: 4 };
     case THUMB.Industrial:
       if (!level) return null;
       return level === 1
@@ -239,30 +237,134 @@ function hash(x: number, y: number, salt: number): number {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
+/** Pixels de hauteur par mètre dans l'image peinte : le relief est exagéré pour se lire de loin. */
+const Z = 1;
+/** Profondeur du socle sous le niveau de l'eau (m), visible sur la coupe avant. */
+const BASE_M = -40;
+
+/** Bruit lisse en coordonnées de région (sans état), entre 0 et 1. */
+function noise(x: number, y: number, cell: number, salt: number): number {
+  const fx = x / cell;
+  const fy = y / cell;
+  const xi = Math.floor(fx);
+  const yi = Math.floor(fy);
+  const sx = (fx - xi) * (fx - xi) * (3 - 2 * (fx - xi));
+  const sy = (fy - yi) * (fy - yi) * (3 - 2 * (fy - yi));
+  const a = hash(xi, yi, salt);
+  const b = hash(xi + 1, yi, salt);
+  const c = hash(xi, yi + 1, salt);
+  const d = hash(xi + 1, yi + 1, salt);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+/**
+ * Altitude (m) de chaque case de la région, pour la fausse 3D : même esprit que le relief
+ * du jeu (plaine, berges basses, collines douces loin de l'eau), d'un seul tenant sur
+ * toute la région. L'eau est à 0.
+ */
+export function regionElevation(
+  seed: number,
+  T: number,
+  isWater: (x: number, y: number) => boolean,
+): Float32Array {
+  // Distance (en cases) à l'eau, par chanfrein en deux passes.
+  const INF = 1e9;
+  const d = new Float32Array(T * T);
+  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) d[y * T + x] = isWater(x, y) ? 0 : INF;
+  const relax = (k: number, o: number, w: number) => {
+    const v = (d[o] ?? INF) + w;
+    if (v < (d[k] ?? INF)) d[k] = v;
+  };
+  for (let y = 0; y < T; y++) {
+    for (let x = 0; x < T; x++) {
+      const k = y * T + x;
+      if (x > 0) relax(k, k - 1, 1);
+      if (y > 0) {
+        relax(k, k - T, 1);
+        if (x > 0) relax(k, k - T - 1, 1.41);
+        if (x < T - 1) relax(k, k - T + 1, 1.41);
+      }
+    }
+  }
+  for (let y = T - 1; y >= 0; y--) {
+    for (let x = T - 1; x >= 0; x--) {
+      const k = y * T + x;
+      if (x < T - 1) relax(k, k + 1, 1);
+      if (y < T - 1) {
+        relax(k, k + T, 1);
+        if (x < T - 1) relax(k, k + T + 1, 1.41);
+        if (x > 0) relax(k, k + T - 1, 1.41);
+      }
+    }
+  }
+  const s = (seed >>> 0) % 100000;
+  const h = new Float32Array(T * T);
+  for (let y = 0; y < T; y++) {
+    for (let x = 0; x < T; x++) {
+      const k = y * T + x;
+      const dist = d[k] ?? 0;
+      if (dist === 0) continue;
+      const hills =
+        Math.max(0, 16 * (noise(x, y, 40, s) - 0.38)) +
+        2.5 * noise(x, y, 11, s + 1) +
+        0.8 * noise(x, y, 4, s + 2);
+      const ramp = Math.min(1, Math.max(0, (dist - 1) / 10));
+      h[k] = 0.6 + Math.min(dist, 12) * 0.15 + hills * ramp * ramp * (3 - 2 * ramp);
+    }
+  }
+  return h;
+}
+
 /** Image de la région peinte en isométrique, avec ses versions réduites. */
 export interface RegionPainting {
   /** Pleine taille, puis 1/2, 1/4, 1/8 : on dessine la plus proche pour éviter le scintillement. */
   levels: HTMLCanvasElement[];
-  /** Position du sommet haut de la case (0, 0) dans l'image pleine taille. */
+  /** Position du sommet haut de la case (0, 0), au niveau de l'eau, dans l'image pleine taille. */
   originX: number;
   originY: number;
 }
 
-/** Peint toute la région : terrain naturel, puis villes construites. */
+/**
+ * Peint toute la région en fausse 3D : relief exagéré et ombré (lumière venant du haut à
+ * gauche), talus et berges en coupe, socle de terre sous les bords avant, bâtiments en
+ * volumes avec leur ombre portée.
+ */
 export function paintRegion(region: RegionData): RegionPainting {
   const n = region.citySize;
   const T = n * REGION_SIZE;
   const S = PAINT_S;
-  const W = T * 2 * S;
-  const H = T * S + TOP + 4;
-  const originX = T * S;
-  const originY = TOP;
   const thumbs: Uint8Array[] = region.cities.map((c) => slotThumb(region, c.slot));
   const at = (x: number, y: number): number => {
     if (x < 0 || y < 0 || x >= T || y >= T) return -1;
     const slot = Math.floor(y / n) * REGION_SIZE + Math.floor(x / n);
     return thumbs[slot]?.[(y % n) * n + (x % n)] ?? 0;
   };
+  // Le relief vient du terrain naturel (une ville construite ne déplace pas les collines).
+  const natural = region.cities.map((c) => naturalThumb(region, c.slot));
+  const elev = regionElevation(region.seed, T, (x, y) => {
+    const slot = Math.floor(y / n) * REGION_SIZE + Math.floor(x / n);
+    return ((natural[slot]?.[(y % n) * n + (x % n)] ?? 0) & 15) === THUMB.Water;
+  });
+  // Les villes aplanissent un peu le sol sous leurs rues et leurs bâtiments.
+  const height = (x: number, y: number): number => {
+    const cx = Math.max(0, Math.min(T - 1, x));
+    const cy = Math.max(0, Math.min(T - 1, y));
+    const e = elev[cy * T + cx] ?? 0;
+    return (at(cx, cy) & 15) >= THUMB.Road ? Math.min(e, 0.6 + (e - 0.6) * 0.5) : e;
+  };
+  // Hauteur des bâtiments (px), pour les ombres portées.
+  const bh = (x: number, y: number): number => {
+    const v = at(x, y);
+    return v < 0 ? 0 : (blockOf(v)?.h ?? 0);
+  };
+  let maxE = 0;
+  for (const e of elev) maxE = Math.max(maxE, e);
+  const TOP = Math.ceil(maxE * Z) + 26;
+  const bottom = Math.ceil(-BASE_M * Z) + 4;
+  const W = T * 2 * S;
+  const H = T * S + TOP + bottom;
+  const originX = T * S;
+  const originY = TOP;
   const data = new Uint8ClampedArray(W * H * 4);
   const put = (px: number, py: number, c: Rgb, k = 1): void => {
     if (px < 0 || py < 0 || px >= W || py >= H) return;
@@ -279,14 +381,51 @@ export function paintRegion(region: RegionData): RegionPainting {
     [-4, 4],
     [-2, 2],
   ];
+  const SOIL: Rgb = [122, 88, 56];
+  const ROCK: Rgb = [92, 70, 50];
   // Parcours de l'arrière vers l'avant : chaque diagonale x + y recouvre la précédente.
-  for (let d = 0; d < 2 * T - 1; d++) {
-    for (let x = Math.max(0, d - T + 1); x <= Math.min(d, T - 1); x++) {
-      const y = d - x;
+  for (let dg = 0; dg < 2 * T - 1; dg++) {
+    for (let x = Math.max(0, dg - T + 1); x <= Math.min(dg, T - 1); x++) {
+      const y = dg - x;
       const v = at(x, y);
       const k = v & 15;
+      const water = k === THUMB.Water;
+      const e = water ? 0 : height(x, y);
+      const lift = Math.round(e * Z);
       const px = originX + (x - y) * S;
-      const py = originY + d * (S / 2);
+      const py = originY + dg * (S / 2) - lift;
+      // Talus : les faces avant descendent jusqu'au voisin de devant (ou au socle au bord).
+      const front = (nx: number, ny: number): number => {
+        if (nx >= T || ny >= T) return BASE_M;
+        return (at(nx, ny) & 15) === THUMB.Water ? -0.4 : height(nx, ny);
+      };
+      const dropL = Math.max(0, lift - Math.round(front(x, y + 1) * Z));
+      const dropR = Math.max(0, lift - Math.round(front(x + 1, y) * Z));
+      if (dropL || dropR) {
+        for (let c = -4; c < 4; c++) {
+          const drop = c < 0 ? dropL : dropR;
+          if (!drop) continue;
+          const edge = py + (c < 0 ? 2 + Math.floor((c + 4) / 2) : 3 - Math.floor(c / 2));
+          for (let r = 1; r <= drop; r++) {
+            // Bord de la région : terre puis roche ; ailleurs, talus herbeux puis terre.
+            const deep = lift - r < 0;
+            const col = deep ? ROCK : r <= 1 && !water ? (GROUND[THUMB.Grass]?.[1] ?? SOIL) : SOIL;
+            put(px + c, edge + r, col, (c < 0 ? 0.78 : 0.95) * (deep && (r & 3) === 0 ? 0.9 : 1));
+          }
+        }
+      }
+      // Lumière venant du haut à gauche : pentes tournées vers elle plus claires.
+      let shade = 1;
+      if (!water) {
+        const gx = height(x + 1, y) - height(x - 1, y);
+        const gy = height(x, y + 1) - height(x, y - 1);
+        shade = Math.max(0.72, Math.min(1.22, 1 + gx * 0.12 + gy * 0.07));
+      }
+      // Ombre portée des immeubles et des collines plus hautes, du côté opposé à la lumière.
+      for (let s = 1; s <= 3 && shade > 0.8; s++) {
+        const caster = Math.max(bh(x - s, y), bh(x - s, y - s) * 0.8) + (height(x - s, y) - e) * Z;
+        if (caster > s * 2.2) shade *= 0.8;
+      }
       // Sol.
       const pair = GROUND[k] ?? GROUND[THUMB.Grass];
       let base: Rgb = pair?.[hash(x, y, 1) < 0.5 ? 0 : 1] ?? [0, 0, 0];
@@ -295,56 +434,63 @@ export function paintRegion(region: RegionData): RegionPainting {
       for (let r = 0; r < 4; r++) {
         const [a, b] = ROWS[r] ?? [0, 0];
         for (let c = a; c < b; c++) {
-          let shade = 1;
-          if (k === THUMB.Water) {
-            // Reflets : quelques pixels clairs qui suivent les lignes de l'eau.
-            if (hash(px + c, py + r, 2) < 0.04) shade = 1.25;
+          let f = shade;
+          if (water) {
+            // Reflets, et eau plus sombre loin des berges.
+            if (hash(px + c, py + r, 2) < 0.04) f = 1.25;
           } else if (k === THUMB.Road || k === THUMB.Highway) {
-            // Bord de chaussée plus clair (trottoirs).
-            if (r === 0 || r === 3) shade = 1.18;
-          } else if (hash(px + c, py + r, 3) < 0.12) shade = 0.93;
-          put(px + c, py + r, base, shade);
+            if (r === 0 || r === 3) f *= 1.15;
+          } else if (hash(px + c, py + r, 3) < 0.12) f *= 0.93;
+          put(px + c, py + r, base, f);
         }
       }
-      // Rues : pointillé central quand la rue continue dans l'axe.
       if (k === THUMB.Highway && hash(x, y, 4) < 0.5) put(px, py + 1, [220, 206, 120]);
-      // Arbres des forêts et des parcs.
+      // Arbres : petites boules avec leur ombre au sol.
       if (k === THUMB.Forest || (k === THUMB.Park && hash(x, y, 5) < 0.5)) {
         const count = k === THUMB.Forest ? 2 : 1;
         for (let t = 0; t < count; t++) {
           const tx = px - 3 + Math.floor(hash(x, y, 6 + t) * 6);
           const ty = py + 1 + Math.floor(hash(x, y, 8 + t) * 2);
           const leaf: Rgb = hash(x, y, 10 + t) < 0.5 ? [52, 96, 44] : [60, 108, 48];
-          put(tx, ty, [40, 60, 32]);
-          put(tx, ty - 1, leaf);
-          put(tx + 1, ty - 1, leaf, 0.85);
-          put(tx, ty - 2, leaf, 1.2);
-          put(tx - 1, ty - 1, leaf, 1.08);
+          put(tx + 1, ty, [40, 60, 32], 0.9);
+          put(tx + 2, ty, [40, 60, 32], 0.9);
+          put(tx, ty, [58, 44, 30]);
+          put(tx - 1, ty - 1, leaf, 1.05 * shade);
+          put(tx, ty - 1, leaf, 0.9 * shade);
+          put(tx + 1, ty - 1, leaf, 0.78 * shade);
+          put(tx - 1, ty - 2, leaf, 1.2 * shade);
+          put(tx, ty - 2, leaf, shade);
+          put(tx + 1, ty - 2, leaf, 0.85 * shade);
+          put(tx, ty - 3, leaf, 1.15 * shade);
         }
       }
       const block = blockOf(v);
       if (!block) continue;
-      // Volume : façade gauche (ombre), façade droite, toit en losange.
+      // Volume : façade gauche (au soleil), façade droite (à l'ombre), toit en losange.
       const cy = py + 2;
       const hw = block.hw;
       const hh = hw / 2;
       for (let c = -Math.ceil(hw); c < Math.ceil(hw); c++) {
         const off = 1 - Math.abs(c + 0.5) / hw;
         if (off <= 0) continue;
-        const bottom = Math.round(cy + hh * off);
+        const bot = Math.round(cy + hh * off);
         const top = Math.round(cy - hh * off);
-        const wallK = c < 0 ? 0.72 : 0.9;
-        for (let yy = bottom - block.h; yy < bottom; yy++) put(px + c, yy, block.wall, wallK);
-        for (let yy = top - block.h; yy < bottom - block.h; yy++) {
-          // Arête du toit un peu plus claire, côté lumière.
+        const wallK = c < 0 ? 0.92 : 0.7;
+        for (let yy = bot - block.h; yy < bot; yy++) {
+          // Rangées de fenêtres sur les immeubles.
+          const win = block.h >= 4 && (bot - yy) % 2 === 0 && (c & 1) === 0;
+          put(px + c, yy, block.wall, wallK * (win ? 0.78 : 1));
+        }
+        for (let yy = top - block.h; yy < bot - block.h; yy++) {
           const edge = yy === top - block.h;
-          put(px + c, yy, block.roof, edge ? 1.12 : c < 0 ? 0.94 : 1);
+          put(px + c, yy, block.roof, edge ? 1.15 : c < 0 ? 1.04 : 0.9);
         }
       }
       // Cheminée des centrales et de la grosse industrie.
       if (k === THUMB.Plant || (k === THUMB.Industrial && v >> 4 === 3 && hash(x, y, 12) < 0.3)) {
-        for (let yy = 0; yy < 4; yy++) put(px + 1, cy - block.h - 2 - yy, [120, 110, 104]);
-        put(px + 1, cy - block.h - 7, [210, 210, 210], 0.9);
+        for (let yy = 0; yy < 5; yy++) put(px + 1, cy - block.h - 2 - yy, [120, 110, 104]);
+        put(px + 1, cy - block.h - 8, [214, 214, 214], 0.9);
+        put(px + 2, cy - block.h - 9, [214, 214, 214], 0.8);
       }
     }
   }
@@ -382,8 +528,8 @@ export interface RegionView {
   tiles: number;
 }
 
-/** Épaisseur de la coupe de terrain sous la région, en pixels écran. */
-const EDGE = 14;
+/** Place gardée sous la région pour sa coupe de terrain, en pixels écran. */
+const EDGE = 26;
 
 export function fitView(width: number, height: number, tiles: number): RegionView {
   const margin = 24;
@@ -405,32 +551,14 @@ export function tileToScreen(v: RegionView, x: number, y: number): { x: number; 
   return { x: v.ox + (x - y) * v.s, y: v.oy + ((x + y) * v.s) / 2 };
 }
 
-/** Dessine la région avec sa coupe de terrain. */
+/** Dessine l'image peinte de la région à l'échelle de la vue. */
 export function drawRegion(
   ctx: CanvasRenderingContext2D,
   painting: RegionPainting,
   v: RegionView,
 ): void {
-  const t = v.tiles;
-  const left = tileToScreen(v, 0, t);
-  const bottom = tileToScreen(v, t, t);
-  const right = tileToScreen(v, t, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  // Coupe du terrain sous les bords sud-ouest et sud-est.
-  ctx.fillStyle = '#6b4a2e';
-  ctx.beginPath();
-  ctx.moveTo(left.x, left.y);
-  ctx.lineTo(bottom.x, bottom.y);
-  ctx.lineTo(bottom.x, bottom.y + EDGE);
-  ctx.lineTo(left.x, left.y + EDGE);
-  ctx.fill();
-  ctx.fillStyle = '#54391f';
-  ctx.beginPath();
-  ctx.moveTo(bottom.x, bottom.y);
-  ctx.lineTo(right.x, right.y);
-  ctx.lineTo(right.x, right.y + EDGE);
-  ctx.lineTo(bottom.x, bottom.y + EDGE);
-  ctx.fill();
+  // La coupe du terrain sous les bords avant fait partie de l'image peinte.
   // Échelle de l'image pleine taille, puis version réduite la plus proche.
   const k = v.s / PAINT_S;
   let level = 0;
