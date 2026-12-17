@@ -1,7 +1,7 @@
 """Construit la police pixel de l'interface (src/assets/slopcity-pixel.ttf) depuis police_glyphes.py.
 
 Un pixel de glyphe = 125 unités, soit 8 pixels par em : à 16 px CSS, un pixel de glyphe fait 2 px.
-Les minuscules pointent vers les majuscules (l'interface est tout en capitales).
+Les minuscules ont leurs propres dessins ; une minuscule sans dessin pointe vers sa majuscule.
 
 Usage : pip install fonttools && python3 tools/art/police.py src/assets/slopcity-pixel.ttf
 """
@@ -49,9 +49,9 @@ for ch, rows in G.items():
     metrics[n] = ((len(rows[0]) + 1) * U, 0)
     cmap[ord(ch)] = n
     low = ch.lower()
-    if low != ch and len(low) == 1:
+    if low != ch and len(low) == 1 and low not in G:
         cmap[ord(low)] = n
-for alias, ch in {0x00A0: ' ', 0x202F: ' ', 0x2009: ' ', 0x2212: '-', 0x2013: '-', 0x2019: "'"}.items():
+for alias, ch in {0x00A0: ' ', 0x202F: ' ', 0x2009: ' ', 0x2212: '-', 0x2013: '-', 0x2014: '-', 0x2019: "'"}.items():
     cmap[alias] = names[ch]
 
 fb = FontBuilder(8 * U, isTTF=True)
