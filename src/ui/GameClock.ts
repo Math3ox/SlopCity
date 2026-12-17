@@ -96,6 +96,11 @@ export class GameClock {
     }
   }
 
+  /** Vitesse choisie (0 = pause). */
+  get currentSpeed(): Speed {
+    return this.speed;
+  }
+
   /** Le temps s'écoule-t-il (pas en pause) ? */
   get running(): boolean {
     return this.speed !== 0;

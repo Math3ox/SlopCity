@@ -51,6 +51,10 @@ import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
 import { checkForUpdate } from './ui/updater';
+import { connectAi } from './ai/link';
+import { handleMcpMessage } from './ai/mcp';
+import { AI_INSTRUCTIONS, gameTools } from './ai/tools';
+import { ZOOM_LEVELS } from './render/Camera';
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -788,6 +792,62 @@ async function boot(): Promise<void> {
       region: regionScreen,
       atmosphere,
     },
+  });
+
+  // Une IA (Claude…) peut piloter la partie par MCP : outils dans src/ai, relais dans
+  // src-tauri/mcp (exe) ou vite.config.ts (dev). Le joueur voit chaque action en direct.
+  const aiTools = gameTools({
+    sim,
+    applied(result, what) {
+      tools.applyResult(result);
+      toast(`IA : ${what}`);
+    },
+    async transitChanged(r) {
+      if (r) {
+        tools.setFunds(r.funds);
+        if (r.coverage && r.landValue) utilityLayer.setCoverage(r.coverage, r.landValue);
+      }
+      await transitPanel.refresh();
+    },
+    speed: () => clock.currentSpeed,
+    setSpeed: (s) => clock.setSpeed(s),
+    save: (slot) => clock.save(slot),
+    lookAt(x, y, zoomIndex) {
+      if (zoomIndex !== undefined) {
+        camera.zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, zoomIndex));
+      }
+      if (x >= 0 && y >= 0) {
+        const p = tileToWorld(x + 0.5, y + 0.5);
+        camera.x = p.x;
+        camera.y = p.y;
+      }
+      camera.apply();
+    },
+    async screenshot(maxWidth) {
+      // Deux images pour que le sol (peint en cache) suive la caméra, puis lecture de l'écran
+      // juste après un rendu (le tampon WebGL est encore plein).
+      for (let k = 0; k < 2; k++) await new Promise((r) => requestAnimationFrame(r));
+      app.render();
+      const src = app.canvas;
+      const scale = Math.min(1, maxWidth / src.width);
+      const out = document.createElement('canvas');
+      out.width = Math.round(src.width * scale);
+      out.height = Math.round(src.height * scale);
+      const ctx = out.getContext('2d');
+      if (!ctx) throw new Error('Pas de contexte 2D');
+      ctx.imageSmoothingEnabled = scale < 1;
+      ctx.drawImage(src, 0, 0, out.width, out.height);
+      return out.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
+    },
+  });
+  void connectAi((message) =>
+    handleMcpMessage(message, aiTools, {
+      name: 'slopcity',
+      version: '1.0.0',
+      instructions: AI_INSTRUCTIONS,
+    }),
+  ).then((url) => {
+    if (url) console.info(`SlopCity : serveur MCP pour une IA sur ${url}`);
   });
 }
 

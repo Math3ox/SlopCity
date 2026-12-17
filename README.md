@@ -59,6 +59,32 @@ Une nouvelle dépense s'ajoute dans `Budget::report` (`sim-rs/src/budget.rs`) : 
 - Emplacements (`src/ui/saves.ts`) : rapide (Ctrl+S), 3 emplacements, automatique (toutes les 2 min) et « partie d'avant » (l'autosauvegarde d'une autre ville est mise de côté au lieu d'être écrasée). Panneau Menu › Sauvegardes : charger, enregistrer, exporter / importer un fichier `.slopcity`, nouvelle partie.
 - Navigateur : stockage local du navigateur. Exe : un fichier par emplacement dans `%APPDATA%\SlopCity\Sauvegardes` (commandes Rust dans `src-tauri/src/main.rs`), écrit via un fichier temporaire, ancienne version gardée en `.bak`. Ce dossier survit aux mises à jour et à la désinstallation. Au premier lancement, les parties gardées par la vue web des anciennes versions y sont recopiées.
 
+## Laisser une IA jouer (MCP)
+
+Le jeu ouvert est aussi un serveur [MCP](https://modelcontextprotocol.io) : une IA (Claude ou tout client MCP) peut lire la ville et y construire pendant qu'on regarde. Chaque action s'affiche à l'écran (« IA : … ») et coûte l'argent de la ville, comme pour le joueur.
+
+- **Claude Code** (jeu ouvert) : `claude mcp add --transport http slopcity http://127.0.0.1:47800/mcp`
+- **Claude Desktop** : dans `claude_desktop_config.json`, le jeu se lance tout seul s'il n'est pas ouvert :
+
+  ```json
+  {
+    "mcpServers": {
+      "slopcity": {
+        "command": "C:\\Users\\MOI\\AppData\\Local\\SlopCity\\slopcity.exe",
+        "args": ["--mcp"]
+      }
+    }
+  }
+  ```
+
+  (chemin de l'exe installé, ou celui de `SlopCity-portable.exe`).
+
+- **Développement** : avec `npm run dev`, même serveur sur `http://localhost:5173/mcp` (la page du jeu doit être ouverte).
+
+Outils : `etat_ville`, `voir_carte` (la carte en texte, une lettre par case, ou valeur / pollution / délinquance / trafic / électricité / eau), `inspecter_case`, `construire_route`, `zoner`, `poser_reseau`, `construire` (centrales, services, parcs, grands projets, monuments), `demolir`, `annuler`, `budget`, `regler_impots`, `vitesse`, `attendre` (fait passer N jours et résume ce qui s'est passé), `conseils`, `creer_ligne`, `transports`, `supprimer_ligne`, `capture_ecran` (image de la vue) et `sauvegarder`.
+
+Fonctionnement : les outils sont écrits en TypeScript dans `src/ai/` et tournent dans la page, sur la même simulation que le joueur. Le relais `src-tauri/mcp/` (Rust, sans Tauri) écoute seulement `127.0.0.1:47800` (autre port : variable `SLOPCITY_MCP_PORT`), refuse les pages web d'autres sites, et passe chaque message JSON-RPC à la page ; `slopcity.exe --mcp` est le pont stdio pour les clients qui lancent un programme. Tests : `cargo test --manifest-path src-tauri/mcp/Cargo.toml` et `src/ai/mcp.test.ts`.
+
 ## Les habitants
 
 La population est simulée par foyers (1 à 5 personnes) dans `sim-rs/src/population.rs` : chaque foyer a un logement, un lieu de travail, un bonheur de 0 à 100 et un avis qu'on lit en cliquant sur un bâtiment avec l'outil Sélection. Les gens arrivent quand il y a des logements libres et que la ville attire, et repartent s'ils restent malheureuxLes critères du bonheur sont dans `FACTORS` (`sim-rs/src/population.rs`) : leur ordre est écrit dans les sauvegardes, on n'ajoute un critère qu'à la fin.
