@@ -199,25 +199,25 @@ function blockOf(v: number): Block | null {
         ? { h: 2, wall: [232, 220, 196], roof: [190, 96, 64], hw: 3 }
         : level === 2
           ? { h: 4, wall: STONE, roof: [172, 84, 58], hw: 3.5 }
-          : { h: 9, wall: STONE, roof: [112, 120, 134], hw: 4 };
+          : { h: 13, wall: STONE, roof: [112, 120, 134], hw: 4 };
     case THUMB.Commercial:
       if (!level) return null;
       return level === 1
         ? { h: 3, wall: [222, 210, 186], roof: [150, 156, 168], hw: 3.5 }
         : level === 2
-          ? { h: 7, wall: [208, 204, 196], roof: [126, 136, 152], hw: 4 }
-          : { h: 15, wall: [164, 188, 206], roof: [110, 128, 150], hw: 4 };
+          ? { h: 10, wall: [208, 204, 196], roof: [126, 136, 152], hw: 4 }
+          : { h: 22, wall: [164, 188, 206], roof: [110, 128, 150], hw: 4 };
     case THUMB.Industrial:
       if (!level) return null;
       return level === 1
         ? { h: 2, wall: [186, 164, 128], roof: [168, 168, 160], hw: 3.5 }
         : level === 2
-          ? { h: 3, wall: [170, 140, 104], roof: [150, 150, 144], hw: 4 }
-          : { h: 5, wall: [150, 118, 88], roof: [132, 132, 128], hw: 4 };
+          ? { h: 5, wall: [170, 140, 104], roof: [150, 150, 144], hw: 4 }
+          : { h: 9, wall: [150, 118, 88], roof: [132, 132, 128], hw: 4 };
     case THUMB.Civic:
       return { h: 3, wall: [240, 234, 220], roof: [96, 104, 122], hw: 3.5 };
     case THUMB.Plant:
-      return { h: 5, wall: [160, 156, 150], roof: [118, 114, 110], hw: 4 };
+      return { h: 8, wall: [160, 156, 150], roof: [118, 114, 110], hw: 4 };
     case THUMB.Grand:
       // Aéroport : pistes plates ; port : quais bas ; université : pierre et ardoise.
       return level === 0
@@ -359,7 +359,7 @@ export function paintRegion(region: RegionData): RegionPainting {
   };
   let maxE = 0;
   for (const e of elev) maxE = Math.max(maxE, e);
-  const TOP = Math.ceil(maxE * Z) + 26;
+  const TOP = Math.ceil(maxE * Z) + 40;
   const bottom = Math.ceil(-BASE_M * Z) + 4;
   const W = T * 2 * S;
   const H = T * S + TOP + bottom;
@@ -488,9 +488,9 @@ export function paintRegion(region: RegionData): RegionPainting {
       }
       // Cheminée des centrales et de la grosse industrie.
       if (k === THUMB.Plant || (k === THUMB.Industrial && v >> 4 === 3 && hash(x, y, 12) < 0.3)) {
-        for (let yy = 0; yy < 5; yy++) put(px + 1, cy - block.h - 2 - yy, [120, 110, 104]);
-        put(px + 1, cy - block.h - 8, [214, 214, 214], 0.9);
-        put(px + 2, cy - block.h - 9, [214, 214, 214], 0.8);
+        for (let yy = 0; yy < 7; yy++) put(px + 1, cy - block.h - 2 - yy, [120, 110, 104]);
+        put(px + 1, cy - block.h - 10, [214, 214, 214], 0.9);
+        put(px + 2, cy - block.h - 11, [214, 214, 214], 0.8);
       }
     }
   }
