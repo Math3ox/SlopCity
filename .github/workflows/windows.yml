@@ -3,14 +3,12 @@ name: Exe Windows
 # Fabrique le jeu pour Windows avec Tauri : un installateur (setup) et un exe portable.
 # Les fichiers sont à télécharger dans l'onglet Actions (section « Artifacts »).
 #
-# À chaque fusion dans main, une Release « v0.1.<numéro> » est publiée avec l'installateur
-# signé et latest.json : le jeu installé la trouve au lancement et se met à jour tout seul
-# (voir src/ui/updater.ts). La signature utilise le secret TAURI_SIGNING_PRIVATE_KEY ;
-# la clé publique correspondante est dans src-tauri/tauri.conf.json (plugins.updater).
+# Lancement à la main seulement (onglet Actions › Exe Windows › Run workflow), pour ne
+# fabriquer qu'un exe par lot de fusions. Lancé sur main, il publie une Release
+# « v0.1.<numéro> » avec l'installateur signé et latest.json : le jeu installé la trouve
+# au lancement et se met à jour tout seul (voir src/ui/updater.ts). La signature utilise
+# le secret TAURI_SIGNING_PRIVATE_KEY ; la clé publique est dans src-tauri/tauri.conf.json.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -22,7 +20,7 @@ jobs:
     env:
       # Numéro croissant à chaque exécution : la version publiée monte toujours.
       VERSION: 0.1.${{ github.run_number }}
-      PUBLIER: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      PUBLIER: ${{ github.ref == 'refs/heads/main' }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
     steps:
