@@ -37,6 +37,7 @@ import { TransitPanel } from './ui/TransitPanel';
 import { TransitRenderer, loadTransitTextures } from './render/TransitRenderer';
 import { CityPanel } from './ui/CityPanel';
 import { DistrictRenderer } from './render/DistrictRenderer';
+import { RangeRenderer } from './render/RangeRenderer';
 import type { District } from './shared/districts';
 import { GameClock } from './ui/GameClock';
 import { SavePanel } from './ui/SavePanel';
@@ -321,6 +322,8 @@ async function boot(): Promise<void> {
   districtLayer.setDistricts(districtInfo.districts);
   let districtList: District[] = districtInfo.districts;
   // Le sol est peint dans une image à la taille de l'écran, sous le monde (voir GroundCache).
+  // Rayon d'action des services, parcs et réseaux pendant la pose.
+  const rangeLayer = new RangeRenderer(structures, modules, MAP_SIZE);
   const groundCache = new GroundCache(app.renderer, ground.container);
   app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
@@ -331,6 +334,7 @@ async function boot(): Promise<void> {
     treeLayer.container,
     utilityLayer.overlayContainer,
     districtLayer.container,
+    rangeLayer.container,
     pedestrians.container,
     buildingLayer.container,
     vehicles.jets,
@@ -524,6 +528,7 @@ async function boot(): Promise<void> {
       },
     },
   );
+  tools.range = rangeLayer;
   tools.setFunds(snapshot.funds);
   void grandPanel.refresh();
   void transitPanel.refresh();
