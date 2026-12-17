@@ -38,6 +38,8 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "comlink": "^4.4.2",
     "pixi.js": "^8.23.0"
   }

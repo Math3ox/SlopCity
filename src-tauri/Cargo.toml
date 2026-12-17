@@ -10,6 +10,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Mise à jour automatique depuis les Releases GitHub, puis redémarrage du jeu.
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+# Exigé par generate_context! dès qu'un plugin a des réglages dans tauri.conf.json.
+serde_json = "1"
 
 # Exe plus petit et plus rapide : le jeu lui-même tourne dans la vue web.
 [profile.release]
