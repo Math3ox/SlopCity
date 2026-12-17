@@ -1,4 +1,5 @@
-import { type BuiltRoad, RoadType } from '../shared/traffic';
+import { type BuiltRoad, RoadType, servesBuildings } from '../shared/traffic';
+import type { RangeRenderer } from '../render/RangeRenderer';
 import type { Remote } from 'comlink';
 import type { Camera } from '../render/Camera';
 import { type DataLayer, ZONE_COLORS } from '../render/GroundRenderer';
@@ -12,6 +13,7 @@ import { inBounds, tileIndex } from '../shared/world';
 import {
   Net,
   STRUCTURES,
+  Service,
   Structure,
   canLayNet,
   footprint,
@@ -166,6 +168,8 @@ export class ToolController {
   private busy = false;
   /** Genre du grand projet posé par l'outil 'grand'. */
   grandKind = 0;
+  /** Rayon d'action dessiné au sol pendant la pose (branché par main). */
+  range: RangeRenderer | undefined;
   /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
   private autoView: 'power' | 'water' | undefined;
 
@@ -470,6 +474,7 @@ export class ToolController {
       : hovered
         ? (this.toolFootprint(hovered) ?? [hovered])
         : [];
+    this.drawRange(hovered, structure, tiles);
     if (tiles.length === 0) {
       label.hidden = true;
       this.preview.setPreview([], 0);
@@ -524,6 +529,57 @@ export class ToolController {
     // Peindre un quartier est gratuit : pas de bulle de prix.
     if (DISTRICT_TOOLS.includes(this.tool)) label.hidden = true;
     this.preview.setPreview(tiles, color);
+  }
+
+  /**
+   * Rayon d'action au sol : disque des services et des parcs à poser (ou survolés avec la
+   * sélection), cases voisines alimentées par une ligne, un tuyau, une centrale ou une pompe.
+   */
+  private drawRange(
+    hovered: Tile | undefined,
+    structure: Exclude<Structure, 0> | undefined,
+    tiles: Tile[],
+  ): void {
+    const range = this.range;
+    if (!range) return;
+    if (this.tool === 'select') {
+      range.showExisting(hovered);
+      return;
+    }
+    if (!tiles.length) {
+      range.clear();
+      return;
+    }
+    const net = NET_TOOLS[this.tool];
+    const service = structure !== undefined ? STRUCTURES[structure].service : 0;
+    const lineBit =
+      net ??
+      (service & Service.Power ? Net.PowerLine : service & Service.Water ? Net.WaterPipe : 0);
+    if (lineBit) {
+      const { nets, structures } = this.utilities;
+      const zones = this.zones.zones;
+      const roads = this.roads.roads;
+      range.showNeighbours(tiles, lineBit === Net.PowerLine ? 0xffd84a : 0x5cc8ff, (i) =>
+        Boolean(
+          (nets[i] ?? 0) & lineBit || zones[i] || structures[i] || servesBuildings(roads[i] ?? 0),
+        ),
+      );
+      return;
+    }
+    const at = this.start ?? hovered;
+    if (structure !== undefined && at) {
+      const blocked = placementProblem(
+        structure,
+        at.x,
+        at.y,
+        this.terrain,
+        this.roads.roads,
+        this.utilities.structures,
+      );
+      range.showPlacement(structure, at, Boolean(blocked));
+      return;
+    }
+    range.clear();
   }
 
   private cancel(): void {
