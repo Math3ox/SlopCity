@@ -156,6 +156,13 @@
       </button>
       <button
         class="btn"
+        id="tourism-toggle"
+        data-help="Office du tourisme : visiteurs, agrandissements, taxe de séjour, festivals (F6)"
+      >
+        <i class="ico" style="--i: 45"></i>
+      </button>
+      <button
+        class="btn"
         id="transit-toggle"
         data-help="Transports en commun : lignes de bus, de tram et de métro"
       >
@@ -441,6 +448,15 @@
         mois. Une fois terminé, il profite à la ville hôte et, un peu moins, à ses voisines.
       </p>
       <div id="grand-list"></div>
+    </div>
+
+    <!-- Office du tourisme : visiteurs, niveaux, taxe de séjour, publicité, festivals. -->
+    <div id="tourism-panel" class="panel" hidden>
+      <header>
+        <h2>Office du tourisme</h2>
+        <button id="tourism-close" class="flat" title="Fermer (F6)">×</button>
+      </header>
+      <div id="tourism-body"></div>
     </div>
 
     <!-- Transports en commun : tracé des lignes, fréquentation, coûts. -->

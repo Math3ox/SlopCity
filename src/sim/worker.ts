@@ -10,6 +10,7 @@ import type { CarPaths } from '../shared/traffic';
 import type { TileReport } from '../shared/population';
 import type { WeatherInfo } from '../shared/weather';
 import type { Advice, JournalEntry, ProgressStatus } from '../shared/progress';
+import type { TourismResult, TourismStatus } from '../shared/tourism';
 import init, { Engine } from './engine/engine';
 import { engineFromSave, saveOf } from './engineSave';
 
@@ -246,6 +247,21 @@ const api: SimApi = {
   },
   getAdvice() {
     return JSON.parse(sim().advice()) as Advice[];
+  },
+  getTourism() {
+    return JSON.parse(sim().tourismStatus()) as TourismStatus;
+  },
+  upgradeTourism() {
+    return JSON.parse(sim().upgradeTourism()) as TourismResult;
+  },
+  setTourismTax(tax) {
+    return JSON.parse(sim().setTourismTax(tax)) as TourismResult;
+  },
+  setTourismCampaign(id) {
+    return JSON.parse(sim().setTourismCampaign(id)) as TourismResult;
+  },
+  startFestival(kind) {
+    return JSON.parse(sim().startFestival(kind)) as TourismResult;
   },
   getDistrictMap: () => sendGrid('districts'),
   getDistricts: districtInfo,

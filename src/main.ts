@@ -18,6 +18,7 @@ import {
   loadUtilityTextures,
   loadGrandTextures,
   loadLandmarkTextures,
+  loadTourismTextures,
 } from './render/BuildingRenderer';
 import { EventBubbles } from './render/EventBubbles';
 import { Atmosphere } from './render/Atmosphere';
@@ -36,6 +37,8 @@ import { GrandPanel } from './ui/GrandPanel';
 import { TransitPanel } from './ui/TransitPanel';
 import { TransitRenderer, loadTransitTextures } from './render/TransitRenderer';
 import { CityPanel } from './ui/CityPanel';
+import { TourismPanel } from './ui/TourismPanel';
+import { TOURISM_OFFICE } from './shared/tourism';
 import { DistrictRenderer } from './render/DistrictRenderer';
 import { RangeRenderer } from './render/RangeRenderer';
 import type { District } from './shared/districts';
@@ -280,6 +283,7 @@ async function boot(): Promise<void> {
       utility: await loadUtilityTextures(),
       grand: await loadGrandTextures(),
       landmarks: await loadLandmarkTextures(),
+      tourism: await loadTourismTextures(),
       terrain,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
@@ -439,6 +443,7 @@ async function boot(): Promise<void> {
       if (open && grandPanel.isOpen) void grandPanel.toggle(false);
       if (open && transitPanel.isOpen) void transitPanel.toggle(false);
       if (open && cityPanel.isOpen) cityPanel.toggle(false);
+      if (open && tourismPanel.isOpen) void tourismPanel.toggle(false);
       updateDistrictView();
     },
     toast: (m) => toast(m),
@@ -463,6 +468,7 @@ async function boot(): Promise<void> {
       if (districtPanel.isOpen) void districtPanel.toggle(false);
       if (transitPanel.isOpen) void transitPanel.toggle(false);
       if (cityPanel.isOpen) cityPanel.toggle(false);
+      if (tourismPanel.isOpen) void tourismPanel.toggle(false);
     },
   });
   // Transports en commun : même place que les autres panneaux ; le tracé passe par l'outil 'transit'.
@@ -483,6 +489,7 @@ async function boot(): Promise<void> {
       if (districtPanel.isOpen) void districtPanel.toggle(false);
       if (grandPanel.isOpen) void grandPanel.toggle(false);
       if (cityPanel.isOpen) cityPanel.toggle(false);
+      if (tourismPanel.isOpen) void tourismPanel.toggle(false);
     },
   });
   // Mairie : conseillers, journal local, objectifs à paliers et monuments.
@@ -501,10 +508,33 @@ async function boot(): Promise<void> {
       if (districtPanel.isOpen) void districtPanel.toggle(false);
       if (grandPanel.isOpen) void grandPanel.toggle(false);
       if (transitPanel.isOpen) void transitPanel.toggle(false);
+      if (tourismPanel.isOpen) void tourismPanel.toggle(false);
     },
     cityName: () => byId('city-name').textContent?.replace(/^Région$/, 'la ville') ?? 'la ville',
   });
   await cityPanel.load();
+  // Office du tourisme : même place que les autres panneaux.
+  const tourismPanel = new TourismPanel(sim, {
+    toast: (m) => toast(m),
+    place: (kind) => tools.placeLandmark(kind),
+    focus([x, y, w, h]) {
+      const p = tileToWorld(x + w / 2, y + h / 2);
+      camera.x = p.x;
+      camera.y = p.y;
+      camera.apply();
+    },
+    setFunds: (f) => tools.setFunds(f),
+    onLevel: (level) => buildingLayer.setTourismLevel(level),
+    onOpen(open) {
+      if (!open) return;
+      if (!byId('budget').hidden) byId('budget-close').click();
+      if (districtPanel.isOpen) void districtPanel.toggle(false);
+      if (grandPanel.isOpen) void grandPanel.toggle(false);
+      if (transitPanel.isOpen) void transitPanel.toggle(false);
+      if (cityPanel.isOpen) cityPanel.toggle(false);
+    },
+  });
+  buildingLayer.setTourismLevel(snapshot.tourismLevel);
   const tools = new ToolController(
     sim,
     camera,
@@ -553,10 +583,14 @@ async function boot(): Promise<void> {
         if (districtPanel.isOpen) void districtPanel.refresh();
       },
       inspectGrand: () => void grandPanel.toggle(true),
-      inspectLandmark: () => cityPanel.toggle(true, 'objectifs'),
+      inspectLandmark: (kind) =>
+        kind === TOURISM_OFFICE
+          ? void tourismPanel.toggle(true)
+          : cityPanel.toggle(true, 'objectifs'),
       structuresChanged: () => {
         void grandPanel.refresh();
         void cityPanel.refreshProgress();
+        void tourismPanel.refresh();
       },
     },
   );
@@ -687,6 +721,8 @@ async function boot(): Promise<void> {
         void transitPanel.refresh();
       }
       cityPanel.onTick(s);
+      buildingLayer.setTourismLevel(s.tourismLevel);
+      if (s.tick % 7 === 0) void tourismPanel.refresh();
       if (s.tick - stockDay >= 30) {
         stockDay = s.tick;
         void grandPanel.refresh();
@@ -825,6 +861,7 @@ async function boot(): Promise<void> {
       transit: transitPanel,
       transitLayer,
       cityPanel,
+      tourismPanel,
       region: regionScreen,
       atmosphere,
     },

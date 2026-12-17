@@ -12,6 +12,7 @@ import type { GrandStatus, RegionContext, RegionReport, RegionStatus } from './r
 import type { DisasterKind, WeatherInfo } from './weather';
 import type { LineQuote, TransitMode, TransitState } from './transit';
 import type { Advice, JournalEntry, ProgressStatus } from './progress';
+import type { TourismResult, TourismStatus } from './tourism';
 
 /** État que la simulation renvoie à l'affichage à chaque tick. */
 export interface SimSnapshot {
@@ -68,6 +69,8 @@ export interface SimSnapshot {
   journal: JournalEntry[];
   /** Avis des conseillers, quand ils viennent de changer (chaque semaine au plus). */
   advice?: Advice[];
+  /** Niveau de l'office du tourisme (0 = pas d'office). */
+  tourismLevel: number;
 }
 
 /** Budget affiché dans le panneau des finances. */
@@ -215,6 +218,16 @@ export interface SimApi {
   getJournal(): JournalEntry[];
   /** Avis actuels des conseillers. */
   getAdvice(): Advice[];
+  /** Office du tourisme : niveaux, visiteurs et réglages. */
+  getTourism(): TourismStatus;
+  /** Agrandit l'office du tourisme d'un niveau. */
+  upgradeTourism(): TourismResult;
+  /** Taxe de séjour, en § par visiteur (0 à 0,5). */
+  setTourismTax(tax: number): TourismResult;
+  /** Campagne de publicité : 0 aucune, 1 régionale, 2 nationale. */
+  setTourismCampaign(id: number): TourismResult;
+  /** Lance un festival : 0 fête de quartier, 1 festival d'été, 2 marché de Noël. */
+  startFestival(kind: number): TourismResult;
   /** Annule la dernière action de construction ou de démolition. */
   undo(): ActionResult;
   /** Démarre la boucle de ticks. Le callback reçoit un instantané après chaque tick. */

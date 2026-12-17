@@ -107,6 +107,9 @@ pub struct Snapshot {
     /// Avis des conseillers, quand ils viennent de changer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub advice: Option<Vec<crate::progress::Advice>>,
+    /// Niveau de l'office du tourisme (0 = pas d'office) et visiteurs du mois.
+    #[serde(rename = "tourismLevel")]
+    pub tourism_level: u8,
 }
 
 /// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
@@ -173,6 +176,9 @@ pub struct SaveMeta {
     /// Paliers atteints et journal (absent avant le premier palier ou le premier article).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<crate::progress::ProgressSave>,
+    /// Office du tourisme : niveau, taxe de séjour, campagne, dernier festival.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tourism: Option<crate::tourism::TourismSave>,
 }
 
 pub struct Simulation {
@@ -214,6 +220,7 @@ pub struct Simulation {
     sent_weather_version: u32,
     pub transit: crate::transit::Transit,
     pub progress: crate::progress::Progress,
+    pub tourism: crate::tourism::Tourism,
 }
 
 /// Règles des quartiers et blocages lus pendant la croissance.
@@ -327,6 +334,7 @@ impl Simulation {
             sent_weather_version: 0,
             transit: crate::transit::Transit::new(),
             progress: Default::default(),
+            tourism: Default::default(),
         };
         sim.coverage = compute_coverage(
             &sim.structures,
@@ -370,6 +378,11 @@ impl Simulation {
         self.update_stats();
     }
 
+    /// Recalcule la demande après un réglage (tourisme…).
+    pub fn refresh_demand(&mut self) {
+        self.update_stats();
+    }
+
     fn update_stats(&mut self) {
         let built = city_stats(&self.zones, &self.buildings);
         self.demand = compute_demand(
@@ -379,8 +392,9 @@ impl Simulation {
         let fx = self.region.effect_demand();
         let gx = crate::grand::active_effects(self);
         let lx = crate::progress::landmark_effects(self);
-        self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r).clamp(-1.0, 1.0);
-        self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c).clamp(-1.0, 1.0);
+        let tx = crate::tourism::visitors(self);
+        self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r + tx.demand_r).clamp(-1.0, 1.0);
+        self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c + tx.demand_c).clamp(-1.0, 1.0);
         self.demand.i = (self.demand.i + fx.2 + gx.i).clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
@@ -532,6 +546,7 @@ impl Simulation {
             self.close_month();
         }
         crate::progress::day(self);
+        crate::tourism::day(self);
         let mut snap = self.snapshot();
         snap.journal = std::mem::take(&mut self.progress.fresh);
         if self.progress.advice_changed {
@@ -603,6 +618,11 @@ impl Simulation {
             tier: self.progress.tier,
             journal: Vec::new(),
             advice: None,
+            tourism_level: if crate::tourism::office_origin(self).is_some() {
+                self.tourism.level.max(1)
+            } else {
+                0
+            },
         }
     }
 
@@ -690,6 +710,7 @@ impl Simulation {
             weather: Some(self.weather.save.clone()),
             transit: self.transit.save(),
             progress: self.progress.save(),
+            tourism: self.tourism.save(),
         }
     }
 
@@ -701,6 +722,7 @@ impl Simulation {
         sim.grand = crate::grand::GrandProjects::load(meta.grand.as_ref());
         sim.transit = crate::transit::Transit::load(meta.transit.as_ref());
         sim.progress = crate::progress::Progress::load(meta.progress.as_ref());
+        sim.tourism = crate::tourism::Tourism::load(meta.tourism.as_ref());
         for (k, r) in meta.tax_rates.0.iter().enumerate() {
             if let Some(r) = r {
                 sim.budget.set_tax_rate(k as u8 + 1, *r);
