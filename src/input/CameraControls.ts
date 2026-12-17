@@ -12,18 +12,31 @@ export const ZOOM_OUT_KEYS = new Set(['-', '_', 'PageDown']);
  * - clic droit ou molette enfoncée + glisser : déplacer la vue ;
  * - flèches ou ZQSD / WASD : déplacer la vue ;
  * - molette : zoom par paliers, centré sur le curseur ;
- * - + / - (ou Page haut / Page bas) : zoom au clavier, centré sur l'écran.
+ * - + / - (ou Page haut / Page bas) : zoom au clavier, centré sur l'écran ;
+ * - dézoomer encore au palier le plus éloigné ouvre la carte de la région (`onZoomOutLimit`).
  * Le clic gauche reste libre pour les outils (routes, zones…).
  */
+export interface CameraControlsOptions {
+  /** On dézoome au-delà du palier le plus éloigné, au point d'écran (sx, sy). */
+  onZoomOutLimit?: (sx: number, sy: number) => void;
+  /** Vrai quand un écran couvre la ville (carte de la région) : la caméra ne bouge plus. */
+  blocked?: () => boolean;
+}
+
+/** Délai avant qu'un dézoom au palier le plus éloigné ouvre la région (évite l'élan du pavé tactile). */
+const LIMIT_DELAY_MS = 350;
+
 export class CameraControls {
   private dragging = false;
   private lastX = 0;
   private lastY = 0;
   private readonly keys = new Set<string>();
+  private lastZoom = 0;
 
   constructor(
     private readonly camera: Camera,
     canvas: HTMLCanvasElement,
+    private readonly options: CameraControlsOptions = {},
   ) {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('pointerdown', (e) => {
@@ -60,7 +73,7 @@ export class CameraControls {
         wheelReset = setTimeout(() => (wheel = 0), 250);
         if (Math.abs(wheel) < WHEEL_STEP) return;
         const r = canvas.getBoundingClientRect();
-        this.camera.zoomAt(wheel < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
+        this.zoom(wheel < 0 ? 1 : -1, e.clientX - r.left, e.clientY - r.top);
         wheel = 0;
       },
       { passive: false },
@@ -72,11 +85,12 @@ export class CameraControls {
         if (!ZOOM_IN_KEYS.has(e.key) && !ZOOM_OUT_KEYS.has(e.key)) return;
       }
       if ((e.target as Element | null)?.closest('input, textarea')) return;
+      if (this.options.blocked?.()) return;
       const dir = ZOOM_IN_KEYS.has(e.key) ? 1 : ZOOM_OUT_KEYS.has(e.key) ? -1 : 0;
       if (dir === 0) return;
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
-      this.camera.zoomAt(dir, r.width / 2, r.height / 2);
+      this.zoom(dir, r.width / 2, r.height / 2);
     });
     window.addEventListener('keydown', (e) => {
       // Ctrl+Z sert à annuler, pas à déplacer la vue.
@@ -84,6 +98,17 @@ export class CameraControls {
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  /** Zoom d'un palier ; au palier le plus éloigné, un dézoom de plus ouvre la région. */
+  private zoom(dir: 1 | -1, sx: number, sy: number): void {
+    const now = performance.now();
+    if (dir < 0 && this.camera.zoomIndex === 0) {
+      if (now - this.lastZoom > LIMIT_DELAY_MS) this.options.onZoomOutLimit?.(sx, sy);
+      return;
+    }
+    this.camera.zoomAt(dir, sx, sy);
+    this.lastZoom = now;
   }
 
   /** À appeler à chaque image avec le temps écoulé en secondes. */
@@ -95,6 +120,7 @@ export class CameraControls {
     if (k.has('arrowright') || k.has('d')) dx += 1;
     if (k.has('arrowup') || k.has('z') || k.has('w')) dy -= 1;
     if (k.has('arrowdown') || k.has('s')) dy += 1;
-    if (dx !== 0 || dy !== 0) this.camera.panBy(dx * KEY_PAN_SPEED * dt, dy * KEY_PAN_SPEED * dt);
+    if ((dx !== 0 || dy !== 0) && !this.options.blocked?.())
+      this.camera.panBy(dx * KEY_PAN_SPEED * dt, dy * KEY_PAN_SPEED * dt);
   }
 }

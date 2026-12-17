@@ -1079,6 +1079,43 @@ body.paused #date {
 #region-info ul.deals li.off {
   opacity: 0.65;
 }
+/* Ressources naturelles d'une carte de la région. */
+#region-info .res-row {
+  display: grid;
+  grid-template-columns: 134px 1fr 116px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+#region-info .res-row span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+#region-info .res-bar {
+  height: 8px;
+  background: var(--light);
+  border: var(--px) solid var(--dark);
+}
+#region-info .res-bar i {
+  display: block;
+  height: 100%;
+}
+#region-info .res-bar .land {
+  background: #8fb35a;
+}
+#region-info .res-bar .forest {
+  background: #3f6b35;
+}
+#region-info .res-bar .water {
+  background: #3b6ea5;
+}
+#region-info .res-bar .shore {
+  background: #d4c28a;
+}
+#region-info ul.res-notes {
+  margin: 4px 0;
+  padding-left: 16px;
+}
 #region-open {
   height: 28px;
   padding: 0 6px;

@@ -10,7 +10,6 @@ import {
   type Resource,
   SIDES,
   SIDE_NAMES,
-  createRegion,
   regionContext,
   sideToward,
   slotXY,
@@ -19,16 +18,17 @@ import {
   mergeProjects,
 } from '../shared/region';
 import { newGameId, toBase64 } from '../shared/save';
-import { MAP_SIZE } from '../shared/world';
+import { newRegion, rememberHomeRegion } from './homeRegion';
 import {
-  type RegionBuildings,
+  type RegionPainting,
   type RegionView,
   drawRegion,
   fitView,
+  isBuilt,
   outlineCity,
-  regionBuildings,
-  regionImage,
+  paintRegion,
   screenToTile,
+  slotResources,
   tileToScreen,
 } from './regionMap';
 import {
@@ -56,7 +56,17 @@ interface RegionHost {
   saveCurrent(): Promise<boolean>;
   /** La ville jouée vient de changer d'accords : nouveaux services à afficher. */
   onServices(services: Uint8Array): void;
+  /** On zoome dans la ville jouée depuis la carte : retour en ville, centré sur cette case. */
+  enterCity(tileX: number, tileY: number): void;
 }
+
+/**
+ * Demi-largeur d'une case à l'écran quand la ville est au zoom le plus éloigné (1/4) :
+ * c'est là que la carte de la région prend le relais, pour un dézoom continu.
+ */
+const CITY_S = 14;
+/** Demi-largeur d'une case quand la région s'ouvre depuis la ville : la ville entière et ses voisines. */
+const OPEN_S = 3;
 
 /** Ville de région en cours de jeu. */
 export interface PlayedCity {
@@ -75,8 +85,10 @@ export class RegionScreen {
   private readonly info = byId('region-info');
   private readonly picker = byId<HTMLSelectElement>('region-picker');
   private region: RegionData | null = null;
-  private image: HTMLCanvasElement | null = null;
-  private buildings: RegionBuildings | undefined;
+  private painting: RegionPainting | null = null;
+  /** La région a changé (ville enregistrée) : l'image est à repeindre à la prochaine ouverture. */
+  private stale = false;
+  private animation = 0;
   /** Zoom (1 = toute la région) et décalage de la carte, en pixels CSS. */
   private zoom = 1;
   private pan = { x: 0, y: 0 };
@@ -109,13 +121,26 @@ export class RegionScreen {
       setTimeout(() => (this.drag = null), 0);
     });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      this.zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.25 : 0.8);
-    });
+    // Molette cumulée jusqu'à un cran entier (pavés tactiles de portable).
+    let wheel = 0;
+    let wheelReset: ReturnType<typeof setTimeout> | undefined;
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
+        wheel += e.deltaY * unit;
+        clearTimeout(wheelReset);
+        wheelReset = setTimeout(() => (wheel = 0), 250);
+        if (Math.abs(wheel) < 50) return;
+        this.zoomAt(e.offsetX, e.offsetY, wheel < 0 ? 1.25 : 0.8);
+        wheel = 0;
+      },
+      { passive: false },
+    );
     window.addEventListener('keydown', (e) => {
       if (this.el.hidden || e.target instanceof HTMLInputElement) return;
-      const w = this.canvas.clientWidth / 2;
+      const w = this.viewWidth() / 2;
       const h = this.canvas.clientHeight / 2;
       if (e.key === '+' || e.key === '=' || e.key === 'PageUp') this.zoomAt(w, h, 1.25);
       else if (e.key === '-' || e.key === 'PageDown') this.zoomAt(w, h, 0.8);
@@ -167,11 +192,17 @@ export class RegionScreen {
 
   async toggle(want?: boolean): Promise<void> {
     const open = want ?? this.el.hidden !== false;
+    cancelAnimationFrame(this.animation);
     this.el.hidden = !open;
     this.host.pause(open);
     if (!open) return;
     byId('menu').hidden = true;
-    const list = await listRegions();
+    let list = await listRegions();
+    if (!list.length) {
+      // La région existe toujours : on crée la première sans rien demander.
+      await writeRegion(newRegion('Val de Slop'));
+      list = await listRegions();
+    }
     this.picker.innerHTML = list
       .map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`)
       .join('');
@@ -191,7 +222,38 @@ export class RegionScreen {
     }
     await this.show(id);
     // Première ouverture : on cadre la ville jouée et ses voisines.
-    if (firstVisit && this.played) this.focus(this.played.slot, 2.5);
+    if (firstVisit && this.played) this.focus(this.played.slot, OPEN_S);
+  }
+
+  /**
+   * Dézoom depuis la ville : la carte de la région s'ouvre à l'échelle de la ville, centrée
+   * sur la case regardée, puis recule jusqu'à montrer la ville entière et ses voisines.
+   */
+  async openFromCity(tileX: number, tileY: number): Promise<void> {
+    if (!this.el.hidden) return;
+    await this.toggle(true);
+    const played = this.played;
+    const region = this.region;
+    if (!played || !region || region.id !== played.region.id) return;
+    const n = region.citySize;
+    const { x, y } = slotXY(played.slot);
+    const tx = x * n + tileX;
+    const ty = y * n + tileY;
+    this.selected = played.slot;
+    this.renderInfo();
+    const from = { x: tx, y: ty, s: CITY_S };
+    const to = { x: x * n + n / 2, y: y * n + n / 2, s: OPEN_S };
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 650);
+      // Recul rapide puis doux, comme une caméra qui s'élève.
+      const e = 1 - (1 - t) ** 3;
+      const s = from.s * (to.s / from.s) ** e;
+      this.centerOn(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, s);
+      if (t < 1) this.animation = requestAnimationFrame(step);
+    };
+    this.centerOn(from.x, from.y, from.s);
+    this.animation = requestAnimationFrame(step);
   }
 
   private async show(id: string): Promise<void> {
@@ -202,14 +264,23 @@ export class RegionScreen {
       this.region = null;
     }
     if (this.region?.id !== this.played?.region.id) this.selected = null;
-    this.image = this.region ? regionImage(this.region) : null;
-    this.buildings = this.region ? regionBuildings(this.region) : undefined;
+    this.painting = this.region ? paintRegion(this.region) : null;
+    this.stale = false;
     this.status = this.played ? await this.sim.getRegionStatus() : null;
     this.draw();
     this.renderInfo();
   }
 
   // ------------------------------------------------------------------ carte
+
+  /** Largeur de carte visible à gauche du panneau de la région (qui la recouvre). */
+  private viewWidth(): number {
+    const w = this.canvas.clientWidth;
+    const side = document.getElementById('region-side')?.getBoundingClientRect();
+    if (!side || side.width === 0) return w;
+    const visible = side.left - this.canvas.getBoundingClientRect().left;
+    return visible > 240 ? Math.min(w, visible) : w;
+  }
 
   /** Vue de la carte : toute la région à l'écran, puis zoom et décalage du joueur. */
   private computeView(w: number, h: number, tiles: number): RegionView {
@@ -222,16 +293,23 @@ export class RegionScreen {
     };
   }
 
-  /** Centre la carte sur une ville avec le zoom donné. */
-  private focus(slot: number, zoom: number): void {
+  /** Centre la carte sur une ville, une case faisant `s` pixels de demi-largeur. */
+  private focus(slot: number, s: number): void {
     if (!this.region) return;
-    const w = this.canvas.clientWidth;
-    const h = this.canvas.clientHeight;
     const n = this.region.citySize;
     const { x, y } = slotXY(slot);
-    this.zoom = zoom;
+    this.centerOn(x * n + n / 2, y * n + n / 2, s);
+  }
+
+  /** Centre la carte sur un point de la région (en cases), à l'échelle `s`. */
+  private centerOn(tx: number, ty: number, s: number): void {
+    if (!this.region) return;
+    const w = this.viewWidth();
+    const h = this.canvas.clientHeight;
+    const tiles = this.region.citySize * REGION_SIZE;
+    this.zoom = Math.max(1, s / fitView(w, h, tiles).s);
     this.pan = { x: 0, y: 0 };
-    const p = tileToScreen(this.computeView(w, h, n * REGION_SIZE), x * n + n / 2, y * n + n / 2);
+    const p = tileToScreen(this.computeView(w, h, tiles), tx, ty);
     this.pan = { x: w / 2 - p.x, y: h / 2 - p.y };
     this.draw();
   }
@@ -239,11 +317,25 @@ export class RegionScreen {
   /** Zoome en gardant sous le curseur le même endroit de la région. */
   private zoomAt(px: number, py: number, factor: number): void {
     if (!this.region) return;
-    const w = this.canvas.clientWidth;
+    cancelAnimationFrame(this.animation);
+    const w = this.viewWidth();
     const h = this.canvas.clientHeight;
     const tiles = this.region.citySize * REGION_SIZE;
-    const before = screenToTile(this.computeView(w, h, tiles), px, py);
-    const zoom = Math.min(10, Math.max(1, this.zoom * factor));
+    const view = this.computeView(w, h, tiles);
+    const before = screenToTile(view, px, py);
+    const maxZoom = CITY_S / fitView(w, h, tiles).s;
+    if (factor > 1 && this.zoom >= maxZoom * 0.99) {
+      // Au plus près, zoomer encore dans la ville jouée y ramène (le dézoom à l'envers).
+      const played = this.played;
+      const n = this.region.citySize;
+      if (played && played.region.id === this.region.id && this.slotAt(px, py) === played.slot) {
+        const { x, y } = slotXY(played.slot);
+        void this.toggle(false);
+        this.host.enterCity(before.x - x * n, before.y - y * n);
+      }
+      return;
+    }
+    const zoom = Math.min(maxZoom, Math.max(1, this.zoom * factor));
     if (zoom === this.zoom) return;
     this.zoom = zoom;
     if (zoom === 1) this.pan = { x: 0, y: 0 };
@@ -268,26 +360,29 @@ export class RegionScreen {
   private draw(): void {
     if (this.el.hidden) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
-    this.canvas.width = Math.round(w * dpr);
+    this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
     this.canvas.height = Math.round(h * dpr);
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const region = this.region;
-    if (!region || !this.image) return;
+    if (region && this.stale) {
+      this.painting = paintRegion(region);
+      this.stale = false;
+    }
+    if (!region || !this.painting) return;
     const tiles = region.citySize * REGION_SIZE;
     // On dessine en pixels physiques ; la vue CSS sert aux clics.
-    this.view = this.computeView(w, h, tiles);
+    this.view = this.computeView(this.viewWidth(), h, tiles);
     const phys: RegionView = {
       s: this.view.s * dpr,
       ox: this.view.ox * dpr,
       oy: this.view.oy * dpr,
       tiles,
     };
-    drawRegion(ctx, this.image, phys, this.buildings);
+    drawRegion(ctx, this.painting, phys);
     for (const city of region.cities) {
       outlineCity(ctx, phys, city.slot, region.citySize, 'rgba(40, 28, 18, 0.35)', dpr);
     }
@@ -297,14 +392,17 @@ export class RegionScreen {
     mark(this.hovered, '#f4e8cc', 2);
     if (this.played?.region.id === region.id) mark(this.played.slot, '#d09a1c', 2);
     mark(this.selected, '#ffffff', 3);
-    // Noms des villes fondées.
+    // Noms des villes construites.
     ctx.font = `${16 * dpr}px 'SlopCity Pixel', monospace`;
     ctx.textAlign = 'center';
     for (const city of region.cities) {
       if (!city.gameId) continue;
+      // Au plus près, le nom cacherait la ville : il remonte vers le haut de sa case.
       const { x, y } = slotXY(city.slot);
       const n = region.citySize;
-      const p = tileToScreen(phys, x * n + n / 2, y * n + n / 2);
+      const f = this.view.s > 4 ? 0.12 : 0.5;
+      const p = tileToScreen(phys, x * n + n * f, y * n + n * f);
+      if (f < 0.5) p.y += 20 * dpr;
       const label = `${city.name} · ${fmt(city.summary?.population ?? 0)}`;
       ctx.lineWidth = 4 * dpr;
       ctx.strokeStyle = 'rgba(30, 20, 12, 0.85)';
@@ -320,9 +418,9 @@ export class RegionScreen {
     this.selected = null;
     this.info.innerHTML = `
       <h3>Nouvelle région</h3>
-      <p>Une région, c'est ${REGION_SIZE * REGION_SIZE} villes voisines sur un même territoire :
-      la rivière et les lacs continuent d'une ville à l'autre. On fonde les villes une par une,
-      puis elles échangent électricité, eau, ordures et travailleurs.</p>
+      <p>Une autre région : ${REGION_SIZE * REGION_SIZE} cartes voisines sur un nouveau territoire
+      (la rivière et les lacs continuent d'une carte à l'autre). Les nouvelles parties
+      continuent de se poser dans la région en cours.</p>
       <label>Nom <input id="region-name" maxlength="30" value="Val de Slop" /></label>
       <button data-act="create">Créer la région</button>`;
   }
@@ -336,21 +434,26 @@ export class RegionScreen {
       const people = founded.reduce((s, c) => s + (c.summary?.population ?? 0), 0);
       this.info.innerHTML = `
         <h3>${esc(region.name)}</h3>
-        <p>${founded.length} ville${founded.length > 1 ? 's' : ''} fondée${founded.length > 1 ? 's' : ''} sur ${region.cities.length} · ${fmt(people)} habitants</p>
+        <p>${founded.length} ville${founded.length > 1 ? 's' : ''} construite${founded.length > 1 ? 's' : ''} sur ${region.cities.length} cartes · ${fmt(people)} habitants</p>
         ${this.projectsText(region)}
-        <p class="hint">Cliquez une case de la carte pour voir sa ville ou en fonder une.</p>`;
+        <p class="hint">Cliquez une carte pour voir ses ressources, sa ville ou en fonder une.
+        Molette ou + / − pour zoomer ; zoomer dans la ville en cours y ramène.</p>`;
       return;
     }
     const city = region.cities[slot];
     if (!city) return;
     const isPlayed = this.played?.region.id === region.id && this.played.slot === slot;
     if (!city.gameId) {
-      this.info.innerHTML = `
-        <h3>Terrain libre</h3>
-        <p>Personne n'a encore fondé de ville ici.</p>
+      const here = isPlayed
+        ? '<p>C’est la carte de la ville en cours : elle apparaîtra ici dès qu’elle aura une rue.</p>'
+        : `<p>Aucune ville construite ici.</p>
         <label>Nom <input id="city-new-name" maxlength="30" value="${esc(city.name)}" /></label>
         <button data-act="found">Fonder la ville</button>
         ${this.played ? '<p class="hint">La ville en cours est enregistrée avant de partir.</p>' : ''}`;
+      this.info.innerHTML = `
+        <h3>${isPlayed ? esc(city.name) : 'Terrain libre'}</h3>
+        ${here}
+        ${this.resourcesText(slot)}`;
       return;
     }
     const s = city.summary;
@@ -381,7 +484,7 @@ export class RegionScreen {
           `${GRAND_PROJECTS[p.type].name} (${p.progress >= 1 ? 'terminé' : `${Math.floor(p.progress * 100)} %`})`,
       );
     const grand = hosted.length ? `<p>Accueille : ${esc(hosted.join(', '))}</p>` : '';
-    let body = `<h3>${esc(city.name)}${isPlayed ? ' <small>(ville en cours)</small>' : ''}</h3>${rows}${links}${grand}`;
+    let body = `<h3>${esc(city.name)}${isPlayed ? ' <small>(ville en cours)</small>' : ''}</h3>${rows}${links}${grand}${this.resourcesText(slot)}`;
     if (isPlayed) body += this.playedDetails();
     else {
       body += `<button data-act="play">Jouer cette ville</button>`;
@@ -393,6 +496,41 @@ export class RegionScreen {
       }
     }
     this.info.innerHTML = body;
+  }
+
+  /** Ressources naturelles de la carte d'une case : ce qu'on y trouvera en la fondant. */
+  private resourcesText(slot: number): string {
+    const region = this.region;
+    if (!region) return '';
+    const r = slotResources(region, slot);
+    const ha = (tiles: number) => fmt(tiles * r.haPerTile);
+    const pct = (tiles: number) => Math.round((tiles / r.tiles) * 100);
+    const bar = (label: string, tiles: number, cls: string) => `
+      <div class="res-row"><span>${label}</span>
+        <span class="res-bar"><i class="${cls}" style="width:${pct(tiles)}%"></i></span>
+        <span>${pct(tiles)} % · ${ha(tiles)} ha</span></div>`;
+    const assets = [
+      r.river
+        ? 'La rivière traverse la carte : barrage et port possibles.'
+        : r.lake
+          ? 'Pas de rivière, mais un lac : port possible, pas de barrage.'
+          : 'Ni rivière ni lac : ni port ni barrage, l’eau viendra des voisines.',
+      r.shore
+        ? `${fmt(r.shore)} cases de rive pour les pompes à eau.`
+        : 'Aucune rive : pas de pompe à eau possible.',
+      r.waterSides
+        ? `L’eau franchit ${r.waterSides} frontière${r.waterSides > 1 ? 's' : ''} : ponts à prévoir.`
+        : '',
+    ].filter(Boolean);
+    return `
+      <h4>Ressources de la carte</h4>
+      <div class="res">
+        ${bar('À bâtir', r.buildable, 'land')}
+        ${bar('Forêt', r.forest, 'forest')}
+        ${bar('Eau', r.water, 'water')}
+        ${bar('Rives', r.shore, 'shore')}
+      </div>
+      <ul class="res-notes">${assets.map((a) => `<li>${a}</li>`).join('')}</ul>`;
   }
 
   /** Grands projets de la région : où, et où en est le chantier. */
@@ -497,7 +635,7 @@ export class RegionScreen {
 
   private async create(): Promise<void> {
     const name = byId<HTMLInputElement>('region-name').value.trim() || 'Ma région';
-    const region = createRegion(newGameId(), name, Math.floor(Math.random() * 1e9), MAP_SIZE);
+    const region = newRegion(name);
     await writeRegion(region);
     this.region = null;
     await this.toggle(true);
@@ -593,6 +731,8 @@ export class RegionScreen {
       const [save, report] = await Promise.all([this.sim.exportSave(), this.sim.getRegionReport()]);
       const city = played.region.cities[played.slot];
       if (!city) return false;
+      // Tant que rien n'est construit, la carte reste vide dans la région.
+      if (!city.gameId && !isBuilt(report.thumb)) return true;
       save.region = { id: played.region.id, slot: played.slot, name: city.name };
       await writeRegionCity(save);
       city.gameId = save.gameId;
@@ -602,10 +742,9 @@ export class RegionScreen {
       const done = mergeProjects(played.region, played.slot, report);
       await writeRegion(played.region);
       for (const type of done) this.host.toast(`${GRAND_PROJECTS[type].name} terminé !`);
-      if (this.region?.id === played.region.id) {
-        this.image = regionImage(played.region);
-        this.buildings = regionBuildings(played.region);
-      }
+      rememberHomeRegion(played.region.id);
+      // L'image de la région se repeint à la prochaine ouverture (ou tout de suite si ouverte).
+      if (this.region?.id === played.region.id) this.stale = true;
       this.draw();
       return true;
     } catch (err) {
