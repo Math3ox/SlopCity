@@ -91,10 +91,21 @@ button {
 small {
   font-size: inherit;
 }
-/* Titres en capitales, texte courant en minuscules. */
-h2,
-h3 {
+/*
+ * Capitales pour les titres, noms, étiquettes, boutons et chiffres (le style d'origine) ;
+ * minuscules seulement pour les phrases descriptives, plus faciles à lire en bloc.
+ */
+body {
   text-transform: uppercase;
+}
+button,
+select {
+  text-transform: inherit;
+}
+p:not(.advice-title, #civic-status, #transit-totals),
+small:not(.mood),
+q {
+  text-transform: none;
 }
 
 /* Panneau de base : biseau clair en haut à gauche, sombre en bas à droite, coins coupés. */
