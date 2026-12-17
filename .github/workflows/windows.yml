@@ -1,12 +1,15 @@
 name: Exe Windows
 
 # Fabrique le jeu pour Windows avec Tauri : un installateur (setup) et un exe portable.
-# Les fichiers sont à télécharger dans l'onglet Actions (section « Artifacts ») ;
-# un tag v* (par exemple v0.1.0) les publie aussi dans une Release.
+# Les fichiers sont à télécharger dans l'onglet Actions (section « Artifacts »).
+#
+# À chaque fusion dans main, une Release « v0.1.<numéro> » est publiée avec l'installateur
+# signé et latest.json : le jeu installé la trouve au lancement et se met à jour tout seul
+# (voir src/ui/updater.ts). La signature utilise le secret TAURI_SIGNING_PRIVATE_KEY ;
+# la clé publique correspondante est dans src-tauri/tauri.conf.json (plugins.updater).
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +19,12 @@ permissions:
 jobs:
   exe:
     runs-on: windows-latest
+    env:
+      # Numéro croissant à chaque exécution : la version publiée monte toujours.
+      VERSION: 0.1.${{ github.run_number }}
+      PUBLIER: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,22 +43,57 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - run: npm ci
-      - run: npx tauri build
+      - name: Fabriquer l'exe
+        shell: bash
+        run: |
+          # Sans clé (pull request d'un fork, secret pas encore ajouté), on fabrique
+          # l'exe sans les fichiers de mise à jour signés.
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then SIGNER=true; else SIGNER=false; fi
+          echo "SIGNER=$SIGNER" >> "$GITHUB_ENV"
+          # Réglages passés par fichier : les guillemets d'un JSON en ligne de commande
+          # ne survivent pas au lanceur npx de Windows.
+          echo "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":$SIGNER}}" > ci-version.json
+          cat ci-version.json
+          npx tauri build --config ci-version.json
       - name: Rassembler les fichiers
         shell: bash
         run: |
           mkdir -p sortie
           cp src-tauri/target/release/slopcity.exe sortie/SlopCity-portable.exe
-          cp src-tauri/target/release/bundle/nsis/*-setup.exe sortie/
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe* sortie/
           ls -la sortie
       - uses: actions/upload-artifact@v4
         with:
           name: SlopCity-Windows
           path: sortie/
           retention-days: 30
-      - name: Publier la release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publier la release et la mise à jour
+        if: env.PUBLIER == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" sortie/* --title "SlopCity $GITHUB_REF_NAME" --generate-notes
+        run: |
+          if [ "$SIGNER" != true ]; then
+            echo "::warning::Secret TAURI_SIGNING_PRIVATE_KEY absent : pas de mise à jour automatique publiée."
+            exit 0
+          fi
+          SETUP=$(cd sortie && ls *-setup.exe)
+          # Espaces dans le nom de fichier : GitHub les remplace par des points.
+          ASSET=${SETUP// /.}
+          TAG="v$VERSION"
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          NOTES=$(git log -1 --pretty=%s)
+          SETUP="$SETUP" URL="$URL" NOTES="$NOTES" node -e '
+            const fs = require("fs");
+            const sig = fs.readFileSync("sortie/" + process.env.SETUP + ".sig", "utf8").trim();
+            const cible = { signature: sig, url: process.env.URL };
+            fs.writeFileSync("sortie/latest.json", JSON.stringify({
+              version: process.env.VERSION,
+              notes: process.env.NOTES,
+              pub_date: new Date().toISOString(),
+              platforms: { "windows-x86_64": cible, "windows-x86_64-nsis": cible },
+            }, null, 2));
+          '
+          cat sortie/latest.json
+          gh release create "$TAG" sortie/* --target "$GITHUB_SHA" --latest \
+            --title "SlopCity $VERSION" --notes "Mise à jour automatique : $NOTES"

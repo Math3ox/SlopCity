@@ -49,6 +49,7 @@ import { citySeed, regionContext } from './shared/region';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
 import { ZONE_NAMES, type Zone } from './shared/zones';
+import { checkForUpdate } from './ui/updater';
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -786,6 +787,7 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+void checkForUpdate();
 
 /** Bascule le plein écran : fenêtre native dans l'exe, API du navigateur sinon. */
 async function toggleFullscreen(): Promise<void> {
