@@ -107,6 +107,7 @@ pub fn compute_coverage(
     roads: &[u8],
     size: usize,
     stock: Option<&[u8]>,
+    funding: &[f64; CIVIC_STRUCTURES.len()],
 ) -> Vec<u8> {
     let n = size * size;
     let mut out = vec![0u8; CIVIC_COUNT * n];
@@ -115,7 +116,18 @@ pub fn compute_coverage(
             continue;
         }
         let s = civic_stats(b.t, b.modules);
-        let (radius, strength) = (s.radius, s.strength);
+        let (mut radius, mut strength) = (s.radius, s.strength);
+        // Budget poste par poste (hôtel de ville niveau 3) : un service mieux payé couvre mieux.
+        let pct = CIVIC_STRUCTURES
+            .iter()
+            .position(|&c| c == b.t)
+            .map(|k| funding[k])
+            .unwrap_or(100.0);
+        if pct != 100.0 {
+            let (fs, fr) = crate::cityhall::funding_effect(pct);
+            strength = (strength * fs).min(100.0);
+            radius *= fr;
+        }
         let half = structure_spec(b.t).unwrap().size as f64 / 2.0;
         let cx = b.x as f64 + half;
         let cy = b.y as f64 + half;

@@ -45,6 +45,17 @@ export interface SaveData {
     festivalKind?: number;
     festivalStart: number;
   };
+  /**
+   * Hôtel de ville (absent tant qu'il n'est ni agrandi ni réglé) : niveau acheté, taux par classe
+   * sociale, financement des services (%), emprunts en cours, taxe pollution (0 à 3).
+   */
+  cityHall?: {
+    level: number;
+    classRates: (number | null)[];
+    funding: number[];
+    loans: { kind: number; amount: number; rate: number; payment: number; monthsLeft: number }[];
+    pollutionTax: number;
+  };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */

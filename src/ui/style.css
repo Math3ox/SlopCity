@@ -1491,11 +1491,12 @@ body.paused #date {
 }
 .city-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 6px;
 }
 .city-tabs button {
-  flex: 1;
+  flex: 1 1 45%;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1733,4 +1734,35 @@ body.paused #date {
   color: var(--ink);
   background: var(--light);
   border: var(--px) solid var(--ink);
+}
+
+/* Fonctions pas encore débloquées par l'hôtel de ville. */
+.tax.locked,
+.policy.locked {
+  opacity: 0.45;
+}
+.lock-note {
+  margin: 2px 0 6px;
+  color: var(--ink-soft);
+}
+
+/* Onglet « Hôtel de ville » de la mairie. */
+.hall-sub {
+  margin: -2px 0 6px;
+  color: var(--ink-soft);
+}
+.hall-locked {
+  color: var(--ink-soft);
+  opacity: 0.8;
+}
+.hall-loan p {
+  margin: 2px 0 4px;
+}
+.hall-choice {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0;
+}
+.hall-choice button {
+  flex: 1;
 }

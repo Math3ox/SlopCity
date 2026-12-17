@@ -14,6 +14,7 @@ import vieUrl from '../assets/vie.png';
 import grandUrl from '../assets/grands-projets.png';
 import monumentsUrl from '../assets/monuments.png';
 import tourismeUrl from '../assets/tourisme.png';
+import hallLevelsUrl from '../assets/mairie-niveaux.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { TOURISM_OFFICE } from '../shared/tourism';
 import { grandKey, grandKindOf, grandOrigin } from '../shared/grand';
@@ -285,6 +286,30 @@ export async function loadLandmarkTextures(): Promise<LandmarkTextures> {
   return LANDMARK_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
 }
 
+/**
+ * Hôtel de ville agrandi (niveaux 2 à 5), planche tools/art/mairie_niveaux.py : une ligne par
+ * niveau, toutes de la même taille.
+ */
+const HALL_CELL = { w: 352, h: 476, ox: 176, oy: 300 } as const;
+
+/** Hôtel de ville des niveaux 2 à 5 (indice 0 = niveau 2). */
+export async function loadHallTextures(): Promise<Texture[]> {
+  const atlas = await Assets.load<Texture>(hallLevelsUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  return [0, 1, 2, 3].map(
+    (k) =>
+      new Texture({
+        source,
+        frame: new Rectangle(0, k * HALL_CELL.h, HALL_CELL.w, HALL_CELL.h),
+      }),
+  );
+}
+
 /** Hauteur approximative du toit selon le niveau, pour poser les flammes dessus (pixels). */
 const ROOF_PX = [0, 26, 56, 104];
 
@@ -303,6 +328,8 @@ export interface CivicLayer {
   landmarks?: LandmarkTextures;
   /** Office du tourisme, un dessin par niveau (planche tourisme.png). */
   tourism?: Texture[];
+  /** Hôtel de ville agrandi, niveaux 2 à 5 (planche mairie-niveaux.png). */
+  hallLevels?: Texture[];
   /** Terrain, pour tourner le quai du port vers l'eau. */
   terrain?: Uint8Array;
 }
@@ -817,6 +844,21 @@ export class BuildingRenderer {
         this.dirty.add(this.chunkOf(tileIndex(o.x + dx, o.y + dy, this.size)));
   }
 
+  /** Niveau de l'hôtel de ville (1 à 5), qui choisit son dessin. */
+  private hallLevel = 1;
+
+  setHallLevel(level: number): void {
+    if (level === this.hallLevel) return;
+    this.hallLevel = level;
+    const civic = this.civic;
+    const o = civic && landmarkOrigin(civic.structures, 0, this.size);
+    const info = LANDMARKS[0];
+    if (!o || !info) return;
+    for (let dy = 0; dy < info.h; dy++)
+      for (let dx = 0; dx < info.w; dx++)
+        this.dirty.add(this.chunkOf(tileIndex(o.x + dx, o.y + dy, this.size)));
+  }
+
   /** Coin de chaque monument posé (recalculé quand la carte change). */
   private readonly landmarkAt = new Map<number, { x: number; y: number } | null>();
 
@@ -842,15 +884,18 @@ export class BuildingRenderer {
     if (dy === h - 1) cols.push(dx);
     if (dx === w - 1) cols.push(w + h - 1 - dy);
     if (cols.length === 0) return [];
-    const tex = office ? civic.tourism?.[this.tourismLevel - 1] : civic.landmarks[kind];
+    const bigger =
+      kind === 0 && this.hallLevel > 1 ? civic.hallLevels?.[this.hallLevel - 2] : undefined;
+    const tex = bigger ?? (office ? civic.tourism?.[this.tourismLevel - 1] : civic.landmarks[kind]);
+    const { ox, oy } = bigger ? HALL_CELL : cell;
     if (!tex) return [];
     const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));
     const p = tileToWorld(at.x, at.y, z);
-    const strips = this.rectStrips(tex, w, h, cell.ox);
+    const strips = this.rectStrips(tex, w, h, ox);
     return cols.map((c) => {
       const strip = strips[c] as { texture: Texture; left: number };
       const sprite = this.take(strip.texture, 0, 0);
-      sprite.position.set(Math.round(p.x) + strip.left - cell.ox, Math.round(p.y) - cell.oy);
+      sprite.position.set(Math.round(p.x) + strip.left - ox, Math.round(p.y) - oy);
       return sprite;
     });
   }

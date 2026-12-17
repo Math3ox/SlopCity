@@ -373,6 +373,40 @@ impl Engine {
         json(&crate::grand::statuses(&self.sim))
     }
 
+    /// Hôtel de ville : niveaux, impôts par classe, services, emprunts, taxe pollution (JSON).
+    #[wasm_bindgen(js_name = cityHallStatus)]
+    pub fn city_hall_status(&self) -> String {
+        json(&crate::cityhall::status(&self.sim))
+    }
+
+    /// Action sur l'hôtel de ville. Renvoie `{ ok, reason?, status }` en JSON.
+    #[wasm_bindgen(js_name = cityHallAction)]
+    pub fn city_hall_action(&mut self, action: &str, a: f64, b: Option<f64>) -> String {
+        use crate::cityhall as h;
+        let sim = &mut self.sim;
+        let r: Result<(), String> = match action {
+            "upgrade" => h::upgrade(sim).map(|_| ()),
+            "classRate" => h::set_class_rate(sim, a as usize, b)
+                .then_some(())
+                .ok_or_else(|| "Débloqué au niveau 2".into()),
+            "funding" => h::set_funding(sim, a as u8, b.unwrap_or(100.0))
+                .then_some(())
+                .ok_or_else(|| "Débloqué au niveau 3".into()),
+            "borrow" => h::borrow(sim, a as u8).map(|_| ()),
+            "repay" => h::repay(sim, a as usize).map(|_| ()),
+            "pollutionTax" => h::set_pollution_tax(sim, a as u8)
+                .then_some(())
+                .ok_or_else(|| "Débloqué au niveau 5".into()),
+            _ => Err("Action inconnue".into()),
+        };
+        json(&serde_json::json!({
+            "ok": r.is_ok(),
+            "reason": r.err(),
+            "funds": self.sim.funds,
+            "status": crate::cityhall::status(&self.sim),
+        }))
+    }
+
     pub fn undo(&mut self) -> String {
         json(&self.sim.undo())
     }

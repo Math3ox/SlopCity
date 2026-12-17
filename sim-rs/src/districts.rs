@@ -131,6 +131,9 @@ pub struct DistrictInfo {
     pub stats: Vec<DistrictStats>,
     #[serde(rename = "cityRates")]
     pub city_rates: ByZone,
+    /// Niveau de l'hôtel de ville en service (impôts par quartier au 5, ordonnances avancées au 3).
+    #[serde(rename = "hallLevel")]
+    pub hall_level: u8,
 }
 
 /// Nom nettoyé : espaces en trop retirés, longueur bornée, jamais vide.
@@ -282,12 +285,21 @@ impl DistrictRules {
     pub fn tax_rate(&self, sim: &Simulation, i: usize, z: u8) -> f64 {
         let id = sim.districts[i];
         let k = z as usize - 1;
-        let own = if id != 0 {
+        // Impôts par quartier : seulement avec l'hôtel de ville au niveau 5.
+        let own = if id != 0 && sim.city_hall.has(5) {
             self.get(id as f64).and_then(|d| d.tax_rates.0[k])
         } else {
             None
         };
-        let rate = own.unwrap_or(sim.budget.tax_rates[k]);
+        let city = if z == zone::RESIDENTIAL {
+            sim.city_hall.resident_rate(
+                sim.budget.tax_rates[k],
+                sim.land_value.get(i).copied().unwrap_or(0),
+            )
+        } else {
+            sim.budget.tax_rates[k]
+        };
+        let rate = own.unwrap_or(city);
         rate * self.at(&sim.districts, i).tax[k]
     }
 
@@ -320,7 +332,7 @@ impl DistrictRules {
     pub fn average_rate(&self, sim: &Simulation, z: u8) -> Option<f64> {
         let k = z as usize - 1;
         let touches = self.list.iter().any(|d| {
-            d.tax_rates.0[k].is_some()
+            (d.tax_rates.0[k].is_some() && sim.city_hall.has(5))
                 || self
                     .rules
                     .get(d.id as usize)
@@ -471,6 +483,7 @@ impl DistrictRules {
             districts: self.list.clone(),
             stats: self.compute_stats(sim),
             city_rates: ByZone(sim.budget.tax_rates),
+            hall_level: sim.city_hall.active,
         }
     }
 

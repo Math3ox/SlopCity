@@ -11,6 +11,7 @@ import type { TileReport } from '../shared/population';
 import type { WeatherInfo } from '../shared/weather';
 import type { Advice, JournalEntry, ProgressStatus } from '../shared/progress';
 import type { TourismResult, TourismStatus } from '../shared/tourism';
+import type { CityHallResult, CityHallStatus } from '../shared/cityhall';
 import init, { Engine } from './engine/engine';
 import { engineFromSave, saveOf } from './engineSave';
 
@@ -241,6 +242,12 @@ const api: SimApi = {
   },
   getProgress() {
     return JSON.parse(sim().progressStatus()) as ProgressStatus;
+  },
+  getCityHall() {
+    return JSON.parse(sim().cityHallStatus()) as CityHallStatus;
+  },
+  cityHallAction(action, a = 0, b = null) {
+    return JSON.parse(sim().cityHallAction(action, a, b)) as CityHallResult;
   },
   getJournal() {
     return JSON.parse(sim().journal()) as JournalEntry[];

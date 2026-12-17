@@ -17,6 +17,7 @@ import {
   loadLifeTextures,
   loadUtilityTextures,
   loadGrandTextures,
+  loadHallTextures,
   loadLandmarkTextures,
   loadTourismTextures,
 } from './render/BuildingRenderer';
@@ -284,11 +285,13 @@ async function boot(): Promise<void> {
       grand: await loadGrandTextures(),
       landmarks: await loadLandmarkTextures(),
       tourism: await loadTourismTextures(),
+      hallLevels: await loadHallTextures(),
       terrain,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
   buildingLayer.setLife(life.ruins, life.garbage);
+  buildingLayer.setHallLevel(snapshot.hallLevel);
   // Fenêtres allumées la nuit : planches « lumières » tirées des planches de bâtiments.
   buildingLayer.lights = new NightLights();
   ground.setFlood(flood);
@@ -511,6 +514,15 @@ async function boot(): Promise<void> {
       if (tourismPanel.isOpen) void tourismPanel.toggle(false);
     },
     cityName: () => byId('city-name').textContent?.replace(/^Région$/, 'la ville') ?? 'la ville',
+    setFunds: (f) => tools.setFunds(f),
+    hallChanged(level, coverage) {
+      buildingLayer.setHallLevel(level);
+      if (coverage) {
+        void Promise.all([sim.getCoverage(), sim.getLandValue()]).then(([c, v]) =>
+          utilityLayer.setCoverage(c, v),
+        );
+      }
+    },
   });
   await cityPanel.load();
   // Office du tourisme : même place que les autres panneaux.
@@ -586,7 +598,7 @@ async function boot(): Promise<void> {
       inspectLandmark: (kind) =>
         kind === TOURISM_OFFICE
           ? void tourismPanel.toggle(true)
-          : cityPanel.toggle(true, 'objectifs'),
+          : cityPanel.toggle(true, kind === 0 ? 'mairie' : 'objectifs'),
       structuresChanged: () => {
         void grandPanel.refresh();
         void cityPanel.refreshProgress();
@@ -723,6 +735,7 @@ async function boot(): Promise<void> {
       cityPanel.onTick(s);
       buildingLayer.setTourismLevel(s.tourismLevel);
       if (s.tick % 7 === 0) void tourismPanel.refresh();
+      buildingLayer.setHallLevel(s.hallLevel);
       if (s.tick - stockDay >= 30) {
         stockDay = s.tick;
         void grandPanel.refresh();

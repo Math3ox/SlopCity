@@ -80,7 +80,10 @@ fn applique_le_taux_du_quartier_aux_impots_et_a_la_demande() {
     let before = income(&sim, &id_line).0;
     let id = sim.create_district(None).unwrap();
     sim.paint_district((0, 0), (9, 4), id as u8);
-    sim.set_district_tax(id, zone::COMMERCIAL, Some(20.0));
+    // Sans hôtel de ville au niveau 5, pas d'impôts par quartier.
+    assert!(!sim.set_district_tax(id, zone::COMMERCIAL, Some(20.0)));
+    with_city_hall(&mut sim, 5, (30, 30));
+    assert!(sim.set_district_tax(id, zone::COMMERCIAL, Some(20.0)));
     let (after, label) = income(&sim, &id_line);
     assert_eq!(after, (before * 1.5).round());
     assert!(label.contains("15 %"), "{label}");
@@ -201,10 +204,12 @@ fn se_retrouvent_apres_enregistrement_et_chargement() {
     let mut sim = city();
     let id = sim.create_district(Some("La Butte")).unwrap();
     sim.paint_district((3, 3), (8, 5), id as u8);
-    sim.set_district_tax(id, zone::RESIDENTIAL, Some(4.0));
+    with_city_hall(&mut sim, 5, (30, 30));
+    assert!(sim.set_district_tax(id, zone::RESIDENTIAL, Some(4.0)));
     sim.set_district_policy(id, "tri-selectif", true);
     let copy = super::reload(&sim);
     assert_eq!(copy.districts, sim.districts);
+    assert_eq!(copy.city_hall.active, 5);
     assert_eq!(
         serde_json::to_value(&copy.district_rules.list).unwrap(),
         serde_json::to_value(&sim.district_rules.list).unwrap()

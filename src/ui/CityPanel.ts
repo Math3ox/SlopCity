@@ -9,6 +9,8 @@ import {
   type ProgressStatus,
   TIER_NAMES,
 } from '../shared/progress';
+import type { CityHallAction, CityHallStatus } from '../shared/cityhall';
+import { renderCityHall } from './cityHallView';
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -30,9 +32,14 @@ function el<K extends keyof HTMLElementTagNameMap>(
 const money = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} §`;
 const pct = (v: number) => `+${Math.round(v * 100)} %`;
 
-export type CityTab = 'conseillers' | 'journal' | 'objectifs';
-/** Touches : F2 conseillers, F3 journal, F4 objectifs. */
-const KEYS: Record<string, CityTab> = { F2: 'conseillers', F3: 'journal', F4: 'objectifs' };
+export type CityTab = 'conseillers' | 'journal' | 'objectifs' | 'mairie';
+/** Touches : F2 conseillers, F3 journal, F4 objectifs, F5 hôtel de ville. */
+const KEYS: Record<string, CityTab> = {
+  F2: 'conseillers',
+  F3: 'journal',
+  F4: 'objectifs',
+  F5: 'mairie',
+};
 
 const KIND_LABELS: Record<JournalEntry['kind'], string> = {
   palier: 'Grande nouvelle',
@@ -52,6 +59,10 @@ export interface CityPanelHost {
   onOpen?(open: boolean): void;
   /** Nom de la ville, pour le titre du journal. */
   cityName(): string;
+  /** Argent de la ville après un achat ou un emprunt à l'hôtel de ville. */
+  setFunds?(funds: number): void;
+  /** Niveau de l'hôtel de ville changé, ou couverture des services à relire. */
+  hallChanged?(level: number, coverage: boolean): void;
 }
 
 /**
@@ -68,6 +79,7 @@ export class CityPanel {
   private advice: Advice[] = [];
   private journal: JournalEntry[] = [];
   private progress: ProgressStatus | null = null;
+  private hall: CityHallStatus | null = null;
   /** Avis lus par le joueur (le badge clignote tant qu'un problème urgent n'a pas été vu). */
   private seenUrgent = new Set<string>();
 
@@ -117,6 +129,7 @@ export class CityPanel {
     if (open) {
       if (tab) this.tab = tab;
       void this.refreshProgress().then(() => this.show(this.tab));
+      if (this.tab === 'mairie') void this.refreshHall();
       this.show(this.tab);
     }
   }
@@ -131,6 +144,7 @@ export class CityPanel {
       this.updateBadge();
     }
     this.render();
+    if (tab === 'mairie') void this.refreshHall();
   }
 
   /** Relit paliers et monuments (après une pose, une démolition, un mois). */
@@ -170,6 +184,37 @@ export class CityPanel {
       if (this.isOpen && this.tab === 'conseillers') this.render();
     }
     if (this.progress && s.tier !== this.progress.tier) void this.refreshProgress();
+    // Habitants, impôts et dettes bougent : l'onglet se relit chaque semaine de jeu.
+    if (this.isOpen && this.tab === 'mairie' && s.tick % 7 === 0) void this.refreshHall();
+  }
+
+  /** Relit l'hôtel de ville, sans tout redessiner pendant qu'on glisse un curseur. */
+  async refreshHall(): Promise<void> {
+    this.hall = await this.sim.getCityHall();
+    if (!this.isOpen || this.tab !== 'mairie') return;
+    if (this.panel.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT')
+      return;
+    this.render();
+  }
+
+  private async hallAction(action: CityHallAction, a?: number, b?: number | null): Promise<void> {
+    const before = this.hall?.level;
+    const r = await this.sim.cityHallAction(action, a, b);
+    this.hall = r.status;
+    if (!r.ok && r.reason) this.host.toast(r.reason);
+    this.host.setFunds?.(r.funds);
+    if (r.ok) {
+      if (action === 'upgrade') {
+        const name = r.status.levels[r.status.level - 1]?.name ?? '';
+        this.host.toast(`Hôtel de ville agrandi : ${name}`);
+      }
+      if (action === 'borrow') this.host.toast('Emprunt versé dans les caisses de la ville');
+      this.host.hallChanged?.(
+        r.status.level,
+        action === 'funding' || (action === 'upgrade' && before !== r.status.level),
+      );
+    }
+    this.render();
   }
 
   private flash(): void {
@@ -186,7 +231,7 @@ export class CityPanel {
     this.badge.classList.toggle('urgent', urgent > 0);
     const btn = byId('city-toggle');
     btn.title =
-      `Mairie (${this.tierEl.textContent ?? ''}) : conseillers (F2), journal (F3), objectifs (F4)` +
+      `Mairie (${this.tierEl.textContent ?? ''}) : conseillers (F2), journal (F3), objectifs (F4), hôtel de ville (F5)` +
       (urgent
         ? ` · ${urgent} problème${urgent > 1 ? 's' : ''} urgent${urgent > 1 ? 's' : ''}`
         : '');
@@ -206,6 +251,15 @@ export class CityPanel {
     } else if (this.tab === 'journal') {
       title.textContent = `La Gazette de ${this.host.cityName()}`;
       this.body.replaceChildren(...this.renderJournal());
+    } else if (this.tab === 'mairie') {
+      title.textContent = 'Hôtel de ville';
+      if (!this.hall) {
+        void this.refreshHall();
+        return;
+      }
+      this.body.replaceChildren(
+        ...renderCityHall(this.hall, (action, a, b) => void this.hallAction(action, a, b)),
+      );
     } else {
       title.textContent = 'Objectifs et monuments';
       this.body.replaceChildren(...this.renderProgress());
@@ -335,6 +389,11 @@ export class CityPanel {
       const b = el('button', 'wide', 'Voir sur la carte');
       b.addEventListener('click', () => this.host.focus(at));
       actions.append(b);
+      if (l.kind === 0) {
+        const up = el('button', 'wide', 'Agrandir (F5)');
+        up.addEventListener('click', () => this.show('mairie'));
+        actions.append(up);
+      }
     }
     card.append(actions);
     return card;
