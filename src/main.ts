@@ -44,6 +44,7 @@ import { SavePanel } from './ui/SavePanel';
 import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
+import { installHudFont } from './ui/hudFont';
 import { readRegion, readRegionCity, takePendingRegionCity, takePendingSave } from './ui/saves';
 import { type PlayedCity, RegionScreen } from './ui/RegionScreen';
 import { homeCitySlot } from './ui/homeRegion';
@@ -886,6 +887,7 @@ async function boot(): Promise<void> {
   });
 }
 
+installHudFont();
 void boot();
 void checkForUpdate();
 
