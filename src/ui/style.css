@@ -335,15 +335,27 @@ body.paused #date {
 }
 #tools .hsep {
   height: 0;
+  grid-column: 1 / -1;
   margin: 3px 2px;
   border-top: var(--px) solid var(--dark);
   border-bottom: var(--px) solid var(--light);
 }
 
+/*
+ * Fenêtre trop basse pour la colonne entière (portable, barre des tâches) : les boutons
+ * passent sur deux colonnes au lieu d'être coupés en bas de l'écran.
+ */
+@media (max-height: 840px) {
+  #tools {
+    display: grid;
+    grid-template-columns: 44px 44px;
+  }
+}
+
 /* Volets Zones et Services, à droite de la colonne. */
 .flyout {
   position: absolute;
-  left: 62px;
+  left: calc(100% + 6px);
   width: 400px;
   padding: 4px 4px 6px;
 }
@@ -388,6 +400,12 @@ body.paused #date {
   gap: 24px;
   justify-content: space-between;
   font-variant-numeric: tabular-nums;
+}
+@media (max-height: 840px) {
+  /* La colonne d'outils est sur deux colonnes (voir plus haut) : la bulle se décale. */
+  #status {
+    left: 112px;
+  }
 }
 #status .fps {
   opacity: 0.6;

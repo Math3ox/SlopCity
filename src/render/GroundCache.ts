@@ -28,6 +28,9 @@ export class GroundCache {
       resolution: renderer.resolution,
       scaleMode: 'nearest',
       antialias: false,
+      // Sans `dynamic`, le sprite garde la taille de l'écran du lancement : en plein écran
+      // (ou fenêtre agrandie) le sol ne couvrait plus qu'un coin et le reste restait noir.
+      dynamic: true,
     });
     this.sprite = new Sprite(this.target);
   }
