@@ -51,10 +51,12 @@ export class Toolbar {
         this.open(flyout?.hidden ? group : null);
       }),
     );
-    // Un volet s'aligne sur le bouton de sa catégorie.
+    // La colonne change de forme selon la hauteur de la fenêtre : le volet ouvert la suit.
+    window.addEventListener('resize', () => {
+      const open = [...this.groupButtons].find((b) => b.classList.contains('open'));
+      if (open) this.open(open.dataset.group ?? null);
+    });
     this.flyouts.forEach((f) => {
-      const b = [...this.groupButtons].find((x) => x.dataset.group === f.dataset.flyout);
-      if (b) f.style.top = `${b.offsetTop - 2}px`;
       f.querySelectorAll('button').forEach((item) =>
         item.addEventListener('click', () => this.open(null)),
       );
@@ -96,7 +98,12 @@ export class Toolbar {
 
   /** Ouvre le volet de la catégorie (ou ferme tout avec null). */
   private open(group: string | null): void {
-    this.flyouts.forEach((f) => (f.hidden = f.dataset.flyout !== group));
+    this.flyouts.forEach((f) => {
+      f.hidden = f.dataset.flyout !== group;
+      // Un volet s'aligne sur le bouton de sa catégorie (qui bouge si la colonne passe sur deux).
+      const b = [...this.groupButtons].find((x) => x.dataset.group === f.dataset.flyout);
+      if (!f.hidden && b) f.style.top = `${b.offsetTop - 2}px`;
+    });
     this.groupButtons.forEach((b) => b.classList.toggle('open', b.dataset.group === group));
     if (group) this.menu.hidden = true;
   }
