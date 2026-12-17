@@ -6,7 +6,7 @@ import { Camera } from './render/Camera';
 import { GroundCache } from './render/GroundCache';
 import { GroundRenderer } from './render/GroundRenderer';
 import { Heightmap } from './render/heightmap';
-import { setGroundHeight, tileToWorld } from './render/iso';
+import { TILE_H, TILE_W, setGroundHeight, tileToWorld } from './render/iso';
 import { buildTreeTextures } from './render/textures';
 import { TreeRenderer } from './render/TreeRenderer';
 import {
@@ -46,6 +46,7 @@ import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
 import { readRegion, readRegionCity, takePendingRegionCity, takePendingSave } from './ui/saves';
 import { type PlayedCity, RegionScreen } from './ui/RegionScreen';
+import { homeCitySlot } from './ui/homeRegion';
 import { citySeed, regionContext } from './shared/region';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
@@ -178,7 +179,24 @@ async function boot(): Promise<void> {
     console.error(err);
     loadMessage = `Sauvegarde illisible, nouvelle partie (${err instanceof Error ? err.message : String(err)})`;
   }
-  if (!loaded) await sim.newGame(seed);
+  if (!loaded) {
+    // La région existe d'office : une nouvelle partie est une ville de la région maison
+    // (sauf graine forcée dans l'adresse, pour les essais).
+    const home = new URLSearchParams(location.search).has('graine')
+      ? null
+      : await homeCitySlot().catch((err: unknown) => {
+          console.error(err);
+          return null;
+        });
+    if (home) {
+      const ctx = regionContext(home.region, home.slot);
+      seed = citySeed(home.region.seed, home.slot);
+      await sim.newGame(seed, ctx);
+      played = home;
+      founded = true;
+      if (!loadMessage) loadMessage = `Nouvelle ville : ${ctx.cityName}, dans ${ctx.regionName}`;
+    } else await sim.newGame(seed);
+  }
   const [
     terrain,
     roads,
@@ -365,7 +383,16 @@ async function boot(): Promise<void> {
   camera.apply();
   app.renderer.on('resize', (w: number, h: number) => camera.resize(w, h));
 
-  const controls = new CameraControls(camera, app.canvas);
+  const controls = new CameraControls(camera, app.canvas, {
+    // Dézoom continu : au palier le plus éloigné, la carte de la région prend le relais.
+    onZoomOutLimit(sx, sy) {
+      const w = camera.screenToWorld(sx, sy);
+      const a = w.x / (TILE_W / 2);
+      const b = w.y / (TILE_H / 2);
+      void regionScreen.openFromCity((a + b) / 2, (b - a) / 2);
+    },
+    blocked: () => regionScreen.isOpen,
+  });
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const toast = (message: string): void => {
@@ -633,6 +660,14 @@ async function boot(): Promise<void> {
       },
       saveCurrent: () => clock.save('auto'),
       onServices: (s) => utilityLayer.setServices(s),
+      enterCity(tx, ty) {
+        // Retour de la carte de la région : la ville au zoom le plus éloigné, sur cette case.
+        const p = tileToWorld(tx, ty);
+        camera.zoomIndex = 0;
+        camera.x = p.x;
+        camera.y = p.y;
+        camera.apply();
+      },
     },
     played,
   );
