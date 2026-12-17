@@ -87,7 +87,7 @@ pub fn hall_level(level: u8) -> Option<&'static HallLevel> {
 pub const CLASS_COUNT: usize = 3;
 pub const CLASS_NAMES: [&str; CLASS_COUNT] = ["modestes", "moyens", "aisés"];
 /// Valeur du terrain à partir de laquelle un logement est « moyen », puis « aisé ».
-pub const CLASS_LAND_VALUE: [u8; 2] = [35, 60];
+pub const CLASS_LAND_VALUE: [u8; 2] = [25, 45];
 
 #[inline]
 pub fn social_class(land_value: u8) -> usize {

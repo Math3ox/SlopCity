@@ -92,9 +92,9 @@ export interface CityHallResult {
 
 export const CLASS_LABELS = ['Foyers modestes', 'Classes moyennes', 'Foyers aisés'] as const;
 export const CLASS_HELP = [
-  'Logements où le terrain vaut moins de 35',
-  'Terrain entre 35 et 60',
-  'Terrain à 60 ou plus',
+  'Logements où le terrain vaut moins de 25',
+  'Terrain entre 25 et 45',
+  'Terrain à 45 ou plus',
 ] as const;
 export const POLLUTION_TAX_NAMES = ['Aucune', 'Légère', 'Moyenne', 'Forte'] as const;
 export const POLLUTION_TAX_HELP = [
