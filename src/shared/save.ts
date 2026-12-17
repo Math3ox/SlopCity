@@ -37,6 +37,14 @@ export interface SaveData {
   weather?: { disasters: boolean; floodDay?: number; stormDay?: number };
   /** Palier atteint, record de population annoncé et journal (absent dans une ville neuve). */
   progress?: { tier: number; record: number; journal: JournalEntry[] };
+  /** Office du tourisme : niveau, taxe de séjour, campagne, dernier festival. */
+  tourism?: {
+    level: number;
+    tax: number;
+    campaign: number;
+    festivalKind?: number;
+    festivalStart: number;
+  };
 }
 
 /** Sauvegarde telle qu'elle était écrite par une version donnée du jeu. */

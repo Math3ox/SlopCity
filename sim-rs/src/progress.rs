@@ -19,7 +19,9 @@ pub const CATHEDRAL: u8 = 2;
 pub const OPERA: u8 = 3;
 pub const ARCH: u8 = 4;
 pub const TOWER: u8 = 5;
-pub const LANDMARK_COUNT: usize = 6;
+/// Office du tourisme, améliorable par niveaux (voir tourism.rs).
+pub const TOURISM_OFFICE: u8 = crate::tourism::OFFICE;
+pub const LANDMARK_COUNT: usize = 7;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct LandmarkSpec {
@@ -132,6 +134,20 @@ pub fn landmark_spec(kind: u8) -> Option<LandmarkSpec> {
             0.02,
             0.05,
             2000.0,
+        ),
+        TOURISM_OFFICE => s(
+            "tourisme",
+            "Office du tourisme",
+            2,
+            2,
+            2000.0,
+            20.0,
+            1,
+            4.0,
+            40.0,
+            0.0,
+            0.01,
+            0.0,
         ),
         _ => return None,
     })

@@ -13,6 +13,7 @@ mod life;
 mod population;
 mod progress;
 mod simulation;
+mod tourism;
 mod traffic;
 mod transit;
 mod utilities;

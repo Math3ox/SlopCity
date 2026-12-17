@@ -331,6 +331,36 @@ impl Engine {
         json(&crate::progress::advice(&self.sim))
     }
 
+    /// Office du tourisme : niveaux, visiteurs, réglages, en JSON.
+    #[wasm_bindgen(js_name = tourismStatus)]
+    pub fn tourism_status(&self) -> String {
+        json(&crate::tourism::status(&self.sim))
+    }
+
+    /// Agrandit l'office du tourisme d'un niveau.
+    #[wasm_bindgen(js_name = upgradeTourism)]
+    pub fn upgrade_tourism(&mut self) -> String {
+        json(&crate::tourism::upgrade(&mut self.sim))
+    }
+
+    /// Taxe de séjour (§ par visiteur, de 0 à 0,5).
+    #[wasm_bindgen(js_name = setTourismTax)]
+    pub fn set_tourism_tax(&mut self, tax: f64) -> String {
+        json(&crate::tourism::set_tax(&mut self.sim, tax))
+    }
+
+    /// Campagne de publicité (0 aucune, 1 régionale, 2 nationale).
+    #[wasm_bindgen(js_name = setTourismCampaign)]
+    pub fn set_tourism_campaign(&mut self, id: u8) -> String {
+        json(&crate::tourism::set_campaign(&mut self.sim, id))
+    }
+
+    /// Lance un festival (0 fête de quartier, 1 festival d'été, 2 marché de Noël).
+    #[wasm_bindgen(js_name = startFestival)]
+    pub fn start_festival(&mut self, kind: u8) -> String {
+        json(&crate::tourism::start_festival(&mut self.sim, kind))
+    }
+
     /// Contribution mensuelle de la ville à un grand projet.
     #[wasm_bindgen(js_name = setGrandPledge)]
     pub fn set_grand_pledge(&mut self, kind: u8, amount: f64) -> bool {

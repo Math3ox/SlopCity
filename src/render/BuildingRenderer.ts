@@ -13,7 +13,9 @@ import reseauxUrl from '../assets/reseaux.png';
 import vieUrl from '../assets/vie.png';
 import grandUrl from '../assets/grands-projets.png';
 import monumentsUrl from '../assets/monuments.png';
+import tourismeUrl from '../assets/tourisme.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
+import { TOURISM_OFFICE } from '../shared/tourism';
 import { grandKey, grandKindOf, grandOrigin } from '../shared/grand';
 import { GRAND_PROJECTS } from '../shared/region';
 import { Terrain } from '../shared/world';
@@ -248,8 +250,29 @@ const LANDMARK_CELLS = [
   { y: 1654, w: 240, h: 420, ox: 120, oy: 300 },
 ] as const;
 
+/** Cases de tourisme.png : l'office du tourisme à chaque niveau (tools/art/tourisme.py). */
+const TOURISM_CELLS = [
+  { y: 0, w: 240, h: 270, ox: 120, oy: 150 },
+  { y: 270, w: 240, h: 270, ox: 120, oy: 150 },
+  { y: 540, w: 240, h: 270, ox: 120, oy: 150 },
+  { y: 810, w: 240, h: 280, ox: 120, oy: 160 },
+  { y: 1090, w: 240, h: 360, ox: 120, oy: 240 },
+] as const;
+
 /** Images des monuments, par genre. */
 export type LandmarkTextures = Texture[];
+
+/** Images de l'office du tourisme, par niveau (1 à 5). */
+export async function loadTourismTextures(): Promise<Texture[]> {
+  const atlas = await Assets.load<Texture>(tourismeUrl);
+  const source = atlas.source;
+  source.style.magFilter = 'nearest';
+  source.style.minFilter = 'linear';
+  source.style.mipmapFilter = 'linear';
+  source.autoGenerateMipmaps = true;
+  source.updateMipmaps();
+  return TOURISM_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
+}
 
 export async function loadLandmarkTextures(): Promise<LandmarkTextures> {
   const atlas = await Assets.load<Texture>(monumentsUrl);
@@ -278,6 +301,8 @@ export interface CivicLayer {
   grand?: GrandTextures;
   /** Monuments débloqués par les paliers (planche monuments.png). */
   landmarks?: LandmarkTextures;
+  /** Office du tourisme, un dessin par niveau (planche tourisme.png). */
+  tourism?: Texture[];
   /** Terrain, pour tourner le quai du port vers l'eau. */
   terrain?: Uint8Array;
 }
@@ -776,6 +801,22 @@ export class BuildingRenderer {
     });
   }
 
+  /** Niveau de l'office du tourisme (son dessin grandit avec). */
+  private tourismLevel = 1;
+
+  setTourismLevel(level: number): void {
+    const l = Math.min(5, Math.max(1, level));
+    if (l === this.tourismLevel) return;
+    this.tourismLevel = l;
+    const civic = this.civic;
+    const o = civic && landmarkOrigin(civic.structures, TOURISM_OFFICE, this.size);
+    const info = LANDMARKS[TOURISM_OFFICE];
+    if (!o || !info) return;
+    for (let dy = 0; dy < info.h; dy++)
+      for (let dx = 0; dx < info.w; dx++)
+        this.dirty.add(this.chunkOf(tileIndex(o.x + dx, o.y + dy, this.size)));
+  }
+
   /** Coin de chaque monument posé (recalculé quand la carte change). */
   private readonly landmarkAt = new Map<number, { x: number; y: number } | null>();
 
@@ -785,7 +826,8 @@ export class BuildingRenderer {
     if (!civic?.landmarks) return [];
     const kind = landmarkKindOf(civic.structures[i] ?? 0);
     const info = LANDMARKS[kind];
-    const cell = LANDMARK_CELLS[kind];
+    const office = kind === TOURISM_OFFICE;
+    const cell = office ? TOURISM_CELLS[this.tourismLevel - 1] : LANDMARK_CELLS[kind];
     if (kind < 0 || !info || !cell) return [];
     const { w, h } = info;
     let at = this.landmarkAt.get(kind);
@@ -800,7 +842,7 @@ export class BuildingRenderer {
     if (dy === h - 1) cols.push(dx);
     if (dx === w - 1) cols.push(w + h - 1 - dy);
     if (cols.length === 0) return [];
-    const tex = civic.landmarks[kind];
+    const tex = office ? civic.tourism?.[this.tourismLevel - 1] : civic.landmarks[kind];
     if (!tex) return [];
     const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));
     const p = tileToWorld(at.x, at.y, z);

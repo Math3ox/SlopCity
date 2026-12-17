@@ -30,6 +30,7 @@ pub mod region;
 pub mod sim;
 #[cfg(test)]
 mod tests;
+pub mod tourism;
 pub mod traffic;
 pub mod transit;
 pub mod utilities;

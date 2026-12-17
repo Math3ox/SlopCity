@@ -71,6 +71,14 @@ export const LANDMARKS: readonly LandmarkInfo[] = [
     cost: 25000,
     pitch: 'Fût de béton de 75 m et restaurant panoramique : la ville vue d’en haut.',
   },
+  {
+    key: 'tourisme',
+    name: 'Office du tourisme',
+    w: 2,
+    h: 2,
+    cost: 2000,
+    pitch: 'Accueille les visiteurs ; s’agrandit en 5 niveaux (hôtels, publicité, festivals…).',
+  },
 ];
 
 export function encodeLandmark(kind: number): number {
