@@ -384,3 +384,26 @@ describe('surplus à vendre', () => {
     expect(spareOf(s, 'power', r.deals, 1)).toBe(450);
   });
 });
+
+describe('raccordement des autoroutes aux frontières', () => {
+  it('la voisine voit les points de passage, et l’accès d’un grand projet au milieu', () => {
+    const r = region();
+    const west = r.cities[4];
+    if (west) west.crossings = { n: [], e: [7, 12], s: [], o: [] };
+    const east = r.cities[6];
+    if (east) east.gameId = null;
+    launchProject(r, 'aeroport', 6);
+    const ctx = regionContext(r, 5);
+    expect(ctx.neighbors.o?.crossings).toEqual([7, 12]);
+    expect(ctx.neighbors.e).toMatchObject({ project: 'aeroport', crossings: [N / 2] });
+    expect(ctx.neighbors.e?.name).toBe('Grand aéroport');
+  });
+
+  it('la ville relève ses autoroutes au bord, et l’autoroute régionale y compte double', () => {
+    const sim = citySim(region());
+    sim.road({ x: 4, y: 0 }, { x: 4, y: 6 }, RoadType.Regional);
+    const report = JSON.parse(sim.engine.regionReport()) as RegionReport;
+    expect(report.crossings.n).toEqual([4]);
+    expect(report.links.n.road).toBe(3);
+  });
+});

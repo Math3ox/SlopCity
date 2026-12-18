@@ -61,6 +61,7 @@ const ROAD_CHARS: Record<number, string> = {
   [RoadType.Avenue]: '#',
   [RoadType.Highway]: 'H',
   [RoadType.Ramp]: 'b',
+  [RoadType.Regional]: 'A',
 };
 
 /** Légende de la vue « carte », dans l'ordre où la case est lue. */
@@ -68,7 +69,7 @@ export const MAP_LEGEND = [
   '& feu en cours, ` ruines',
   'K centrale charbon, N nucléaire, Y éolienne, D barrage, W pompe à eau',
   'p police, f pompiers, h santé, e école, x décharge, * parc, G grand projet, M monument',
-  '= rue, # avenue, H autoroute, b bretelle',
+  '= rue, # avenue, H autoroute, A autoroute régionale, b bretelle',
   'R C I : zone résidentielle / commerciale / industrielle bâtie ; r c i : zone vide',
   '! ligne électrique, | tuyau d’eau (posés seuls sur la case)',
   '~ eau, _ sable, , arbres, . herbe',

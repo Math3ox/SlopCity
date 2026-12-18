@@ -1,5 +1,13 @@
 /** Types de voies, tels que stockés dans le calque des routes. */
-export const RoadType = { None: 0, Street: 1, Avenue: 2, Highway: 3, Ramp: 4 } as const;
+export const RoadType = {
+  None: 0,
+  Street: 1,
+  Avenue: 2,
+  Highway: 3,
+  Ramp: 4,
+  /** Autoroute régionale 2 × 2 voies, pour le trafic entre les villes de la région. */
+  Regional: 5,
+} as const;
 export type RoadType = (typeof RoadType)[keyof typeof RoadType];
 export type BuiltRoad = Exclude<RoadType, 0>;
 
@@ -62,7 +70,22 @@ export const ROAD_SPECS: Record<BuiltRoad, RoadSpec> = {
     servesBuildings: false,
     lane: 0.1,
   },
+  [RoadType.Regional]: {
+    name: 'Autoroute régionale',
+    cost: 120,
+    upkeep: 3,
+    speedKmh: 130,
+    capacity: 6000,
+    junctionS: 1,
+    servesBuildings: false,
+    lane: 0.28,
+  },
 };
+
+/** Autoroute ou autoroute régionale : on ne les quitte que par une bretelle. */
+export function isMotorway(type: number): boolean {
+  return type === RoadType.Highway || type === RoadType.Regional;
+}
 
 /** Sur l'eau, une route devient un pont : prix multiplié. */
 export const BRIDGE_FACTOR = 5;
@@ -82,8 +105,8 @@ export function servesBuildings(type: number): boolean {
  */
 export function roadsConnect(a: number, b: number): boolean {
   if (!a || !b) return false;
-  const ha = a === RoadType.Highway;
-  const hb = b === RoadType.Highway;
+  const ha = isMotorway(a);
+  const hb = isMotorway(b);
   if (ha === hb) return true;
   return (ha ? b : a) === RoadType.Ramp;
 }

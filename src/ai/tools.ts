@@ -101,6 +101,7 @@ const ROAD_KEYS = {
   avenue: RoadType.Avenue,
   autoroute: RoadType.Highway,
   bretelle: RoadType.Ramp,
+  autoroute_regionale: RoadType.Regional,
 } as const;
 const ZONE_KEYS = {
   residentiel: Zone.Residential,

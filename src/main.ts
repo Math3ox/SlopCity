@@ -35,6 +35,7 @@ import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/Util
 import { CivicPanel } from './ui/CivicPanel';
 import { DistrictPanel } from './ui/DistrictPanel';
 import { GrandPanel } from './ui/GrandPanel';
+import { BorderMarkers } from './render/BorderMarkers';
 import { TransitPanel } from './ui/TransitPanel';
 import { TransitRenderer, loadTransitTextures } from './render/TransitRenderer';
 import { CityPanel } from './ui/CityPanel';
@@ -319,6 +320,7 @@ async function boot(): Promise<void> {
   transitLayer.deckAt = (x, y) => bridges.deckAt(x, y);
   ground.onRoadsChanged = () => {
     bridges.rebuild();
+    borderLayer.draw();
     transitLayer.roadsChanged();
     void transitPanel.refresh();
   };
@@ -354,6 +356,9 @@ async function boot(): Promise<void> {
   // Le sol est peint dans une image à la taille de l'écran, sous le monde (voir GroundCache).
   // Rayon d'action des services, parcs et réseaux pendant la pose.
   const rangeLayer = new RangeRenderer(structures, modules, MAP_SIZE);
+  // Flèches au bord de la carte : où raccorder les autoroutes aux voisines et aux grands projets.
+  const borderLayer = new BorderMarkers(ground.roadLayer.roads, MAP_SIZE);
+  borderLayer.setContext(played ? regionContext(played.region, played.slot) : null);
   const groundCache = new GroundCache(app.renderer, ground.container);
   app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
@@ -365,6 +370,7 @@ async function boot(): Promise<void> {
     utilityLayer.overlayContainer,
     districtLayer.container,
     rangeLayer.container,
+    borderLayer.container,
     pedestrians.container,
     buildingLayer.container,
     vehicles.jets,
@@ -601,6 +607,7 @@ async function boot(): Promise<void> {
     },
   );
   tools.range = rangeLayer;
+  tools.borders = borderLayer;
   tools.setFunds(snapshot.funds);
   void grandPanel.refresh();
   void transitPanel.refresh();
@@ -707,6 +714,7 @@ async function boot(): Promise<void> {
       saveCurrent: () => clock.save('auto'),
       onServices: (s) => utilityLayer.setServices(s),
       onProjects: () => void grandPanel.refresh(),
+      onContext: (ctx) => borderLayer.setContext(ctx),
       enterCity(tx, ty) {
         // Retour de la carte de la région : la ville au zoom le plus éloigné, sur cette case.
         const p = tileToWorld(tx, ty);

@@ -858,13 +858,32 @@ I['solar'] = [
 ".kbbbbkggkbbbbk.",
 "................"]
 
+# Autoroute régionale : panneau bleu d'autoroute, deux chaussées sous un pont.
+I['motorway'] = [
+"................",
+".kkkkkkkkkkkkkk.",
+".kBBBBBBBBBBBBk.",
+".kBBwBBBBBBwBBk.",
+".kBBwBBBBBBwBBk.",
+".kBBBwBBBBwBBBk.",
+".kBBBwBBBBwBBBk.",
+".kBwwwwwwwwwwBk.",
+".kBBBBwBBwBBBBk.",
+".kBBBBwBBwBBBBk.",
+".kBBBBBwwBBBBBk.",
+".kBBBBBwwBBBBBk.",
+".kkkkkkkkkkkkkk.",
+".......kk.......",
+".......kk.......",
+"......kkkk......"]
+
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
          'plant', 'pipe', 'traffic', 'civic', 'police', 'fire', 'health', 'school',
          'coverage', 'avenue', 'highway', 'ramp', 'district', 'brush', 'eraser', 'decree',
          'plane', 'anchor', 'univ', 'dam', 'news', 'advisor', 'trophy', 'hall', 'info',
-         'cooling', 'solar']
+         'cooling', 'solar', 'motorway']
 
 if __name__ == '__main__':
     import sys

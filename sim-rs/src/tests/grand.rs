@@ -156,3 +156,47 @@ fn une_ancienne_sauvegarde_a_trois_projets_se_relit() {
     assert_eq!(g.paid, [1.0, 2.0, 3.0, 0.0, 0.0]);
     assert_eq!(g.pledge[2], 500.0);
 }
+
+#[test]
+fn une_autoroute_regionale_a_l_acces_du_site_renforce_les_effets() {
+    // Le grand aéroport occupe la case à l'est ; son accès est au milieu de la frontière.
+    let ctx: RegionContext = serde_json::from_value(serde_json::json!({
+        "regionId": "r",
+        "regionSeed": 1,
+        "slot": 5,
+        "cityName": "Beaumont",
+        "regionPopulation": 50_000,
+        "neighbors": { "e": { "slot": 6, "summary": null, "availableJobs": 0, "project": "aeroport", "crossings": [16] } },
+        "projects": [{ "type": "aeroport", "slot": 6, "hostName": "Valcourt", "distance": 1, "fundedOthers": 80_000 }],
+    }))
+    .unwrap();
+    let mut sim = flat_sim(32);
+    sim.funds = 1_000_000.0;
+    sim.set_region(Some(ctx));
+    let before = statuses(&sim)[AIRPORT as usize].clone();
+    assert!(!before.linked);
+    assert!(before.note.contains("est"));
+    // Une autoroute ordinaire ne suffit pas ; l'autoroute régionale, au bon endroit, oui.
+    sim.build_road((20, 16), (31, 16), road::HIGHWAY);
+    assert!(!statuses(&sim)[AIRPORT as usize].linked);
+    sim.build_road((20, 15), (31, 15), road::REGIONAL);
+    let after = &statuses(&sim)[AIRPORT as usize];
+    assert!(after.linked);
+    assert!((after.effect.c - before.effect.c * LINK_BOOST).abs() < 1e-9);
+    assert_eq!(after.effect.monthly, 1125.0);
+}
+
+#[test]
+fn les_points_de_passage_des_autoroutes_sont_releves_sur_chaque_frontiere() {
+    let mut sim = region_sim(0.0, serde_json::json!([]));
+    sim.build_road((10, 0), (10, 8), road::REGIONAL);
+    sim.build_road((0, 20), (8, 20), road::HIGHWAY);
+    sim.build_road((20, 0), (20, 8), road::STREET);
+    assert_eq!(sim.region.crossings.n, vec![10]);
+    assert_eq!(sim.region.crossings.o, vec![20]);
+    assert_eq!(sim.region.links.n.road, 3);
+    // L'autoroute régionale se branche sur l'autoroute, pas sur la rue.
+    assert!(roads_connect(road::REGIONAL, road::HIGHWAY));
+    assert!(roads_connect(road::REGIONAL, road::RAMP));
+    assert!(!roads_connect(road::REGIONAL, road::STREET));
+}
