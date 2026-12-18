@@ -4,6 +4,7 @@ import { TransitMode, type TransitLine, lineColor } from '../shared/transit';
 import { roadSpec } from '../shared/traffic';
 import type { Heightmap } from './heightmap';
 import { TILE_M, groundToWorld, tileToWorld } from './iso';
+import { SHOW_FROM, lodOf } from './lod';
 
 /** Vitesse d'un bus en ville (30 km/h), en cases par seconde réelle (les voitures : 1,6 à 40 km/h). */
 const BUS_SPEED = 1.2;
@@ -13,8 +14,6 @@ const DWELL_S = 1.6;
 /** Une rame tous les ~12 cases de ligne, entre 1 et 6 par ligne. */
 const TILES_PER_VEHICLE = 12;
 const MAX_PER_LINE = 6;
-/** En dessous de ce palier de zoom, comme les voitures, on cache les véhicules. */
-const MIN_LEVEL = 0.5;
 
 interface Vehicle {
   sprite: Sprite;
@@ -224,7 +223,7 @@ export class TransitRenderer {
 
   /** Avance les véhicules de `dt` secondes et les place à l'écran. */
   update(dt: number, level: number, trafficLevels: Uint8Array): void {
-    this.vehicleSprites.visible = level >= MIN_LEVEL;
+    this.vehicleSprites.visible = lodOf(level) >= SHOW_FROM.vehicles;
     if (!this.vehicleSprites.visible || this.vehicles.length === 0) return;
     const dtc = Math.min(dt, 0.1);
     for (const v of this.vehicles) {

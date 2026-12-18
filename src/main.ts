@@ -62,6 +62,8 @@ import { connectAi } from './ai/link';
 import { handleMcpMessage } from './ai/mcp';
 import { AI_INSTRUCTIONS, gameTools } from './ai/tools';
 import { ZOOM_LEVELS } from './render/Camera';
+import { lodOf } from './render/lod';
+import { StreetProps } from './render/streetProps';
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -295,6 +297,8 @@ async function boot(): Promise<void> {
   buildingLayer.setHallLevel(snapshot.hallLevel);
   // Fenêtres allumées la nuit : planches « lumières » tirées des planches de bâtiments.
   buildingLayer.lights = new NightLights();
+  // Mobilier urbain (lampadaires, bancs, feux, terrasses) : seulement de près (voir lod.ts).
+  buildingLayer.props = new StreetProps(roads, zones, buildings, terrain, MAP_SIZE);
   ground.setFlood(flood);
   buildingLayer.setFires(snapshot.fires);
   // Bulles au-dessus des bâtiments : délits, arrestations, feux éteints.
@@ -318,7 +322,8 @@ async function boot(): Promise<void> {
     heights,
   );
   transitLayer.deckAt = (x, y) => bridges.deckAt(x, y);
-  ground.onRoadsChanged = () => {
+  ground.onRoadsChanged = (changes) => {
+    buildingLayer.markAround(changes);
     bridges.rebuild();
     borderLayer.draw();
     transitLayer.roadsChanged();
@@ -813,6 +818,7 @@ async function boot(): Promise<void> {
     treeLayer.cull(view, visible);
     utilityLayer.cull(view, visible);
     districtLayer.cull(view, visible);
+    buildingLayer.setLod(lodOf(camera.level));
     buildingLayer.cull(view, visible);
     // Les piétons s'arrêtent quand le temps est en pause.
     const paused = document.body.classList.contains('paused');

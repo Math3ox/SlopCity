@@ -13,6 +13,12 @@ import { MAP_SIZE, tileIndex } from '../shared/world';
 import { ZONE_COST, ZONE_NAMES, Zone } from '../shared/zones';
 import { MAP_LEGEND, MAP_VIEWS, MAX_MAP_SIDE, renderMap } from './map';
 import { type McpTool, ToolError, choiceArg, intArg } from './mcp';
+import { ZOOM_LEVELS } from '../render/lod';
+
+/** Zooms de l'outil de capture (0 à 3), gardés stables : 0,25, 0,5, 1 et 2. */
+const AI_LEVELS = [0.25, 0.5, 1, 2] as const;
+const aiZoom = (z: number): number =>
+  Math.max(0, (ZOOM_LEVELS as readonly number[]).indexOf(AI_LEVELS[z] ?? 1));
 
 /** Ce que les outils de l'IA ont le droit de toucher dans la partie ouverte. */
 export interface GameHost {
@@ -24,7 +30,7 @@ export interface GameHost {
   speed(): Speed;
   setSpeed(speed: Speed): void;
   save(slot: 'manuelle' | 'emplacement-1' | 'emplacement-2' | 'emplacement-3'): Promise<boolean>;
-  /** Centre la caméra sur une case, au palier de zoom donné (0 à 3) s'il l'est. */
+  /** Centre la caméra sur une case, au palier de zoom donné (indice dans ZOOM_LEVELS) s’il l’est. */
   lookAt(x: number, y: number, zoomIndex?: number): void;
   /** Image de la vue (PNG base64), réduite à `maxWidth` pixels de large au plus. */
   screenshot(maxWidth: number): Promise<string>;
@@ -609,9 +615,9 @@ export function gameTools(host: GameHost): McpTool[] {
       run: async (args) => {
         if (args.x !== undefined || args.y !== undefined) {
           const t = tileArg(args, 'x', 'y');
-          host.lookAt(t.x, t.y, intArg(args, 'zoom', 0, 3, 2));
+          host.lookAt(t.x, t.y, aiZoom(intArg(args, 'zoom', 0, 3, 2)));
         } else if (args.zoom !== undefined) {
-          host.lookAt(-1, -1, intArg(args, 'zoom', 0, 3));
+          host.lookAt(-1, -1, aiZoom(intArg(args, 'zoom', 0, 3)));
         }
         const data = await host.screenshot(1280);
         return { text: 'Vue actuelle du jeu.', image: { data, mimeType: 'image/png' } };

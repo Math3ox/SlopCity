@@ -4,6 +4,7 @@ import type { GroundRenderer } from './GroundRenderer';
 import { CHUNK_SIZE } from './GroundRenderer';
 import { TILE_M, metresToWorld } from './iso';
 import { TREE_ANCHOR, type TreeTextures } from './textures';
+import { SHOW_FROM, lodOf } from './lod';
 
 function rand(x: number, y: number, k: number): number {
   const h = Math.imul((x * 92837111) ^ (y * 689287499) ^ (k * 283923481), 0x85ebca6b) >>> 0;
@@ -12,9 +13,6 @@ function rand(x: number, y: number, k: number): number {
 
 /** Arbres par tuile selon la densité (0 à 3). */
 const TREES_PER_DENSITY = [0, 3, 6, 10];
-
-/** En dessous de ce zoom, le sol dessine une tache de forêt à la place des arbres. */
-export const TREE_LOD_ZOOM = 0.5;
 
 /**
  * Forêts : des petits arbres en pixel art, posés sur le relief au pixel entier près
@@ -67,7 +65,8 @@ export class TreeRenderer {
 
   /** Choisit entre arbres détaillés et tache de forêt selon le zoom. */
   setZoom(zoom: number): void {
-    this.container.visible = zoom >= TREE_LOD_ZOOM;
+    // En dessous, le sol dessine une tache de forêt à la place des arbres.
+    this.container.visible = lodOf(zoom) >= SHOW_FROM.trees;
   }
 
   private rebuild(index: number): void {

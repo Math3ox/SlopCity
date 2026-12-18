@@ -3,6 +3,7 @@ import atlasUrl from '../assets/voitures.png';
 import { type CarPaths, roadSpec } from '../shared/traffic';
 import type { Heightmap } from './heightmap';
 import { TILE_M, tileToWorld } from './iso';
+import { SHOW_FROM, lodOf } from './lod';
 
 /** Planche générée par tools/art/voitures.py : 4 directions (+x, -x, +y, -y) × 6 couleurs. */
 const CELL_W = 32;
@@ -17,8 +18,6 @@ export const MAX_CARS = 300;
 const PEOPLE_PER_CAR = 12;
 /** Vitesse d'une voiture dans une rue libre (40 km/h), en cases par seconde réelle. */
 const SPEED = 1.6;
-/** En dessous de ce palier de zoom, les voitures feraient 3 pixels : on les cache. */
-const MIN_LEVEL = 0.5;
 
 export type CarTextures = Texture[][];
 
@@ -119,7 +118,7 @@ export class CarRenderer {
 
   /** Avance les voitures de `dt` secondes et les place à l'écran. */
   update(dt: number, level: number): void {
-    this.container.visible = level >= MIN_LEVEL;
+    this.container.visible = lodOf(level) >= SHOW_FROM.vehicles;
     while (this.cars.length < this.target) {
       const color = Math.floor(this.random() * COLORS);
       const sprite = new Sprite(this.textures[color]?.[0]);
