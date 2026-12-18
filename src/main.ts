@@ -32,6 +32,7 @@ import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { ServiceVehicles, loadVehicleTextures } from './render/ServiceVehicles';
 import { BargeRenderer, loadFreightTextures } from './render/BargeRenderer';
+import { ResourceRenderer } from './render/ResourceRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
@@ -380,12 +381,15 @@ async function boot(): Promise<void> {
   // Le sol est peint dans une image à la taille de l'écran, sous le monde (voir GroundCache).
   // Rayon d'action des services, parcs et réseaux pendant la pose.
   const rangeLayer = new RangeRenderer(structures, modules, MAP_SIZE);
+  // Ressources des filières industrielles, teintées au sol quand on zone de l'industrie.
+  const resourceLayer = new ResourceRenderer(await sim.getResources(), MAP_SIZE);
   // Flèches au bord de la carte : où raccorder les autoroutes aux voisines et aux grands projets.
   const borderLayer = new BorderMarkers(ground.roadLayer.roads, MAP_SIZE);
   borderLayer.setContext(played ? regionContext(played.region, played.slot) : null);
   const groundCache = new GroundCache(app.renderer, ground.container);
   app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
+    resourceLayer.container,
     barges.container,
     bridges.container,
     carLayer.container,
@@ -597,6 +601,7 @@ async function boot(): Promise<void> {
         toolbar.setActiveTool(tool);
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         ground.gridVisible = tool !== 'select';
+        resourceLayer.setVisible(tool === 'zoneI' || tool === 'riverPort');
         districtPanelOpen = districtPanel.isOpen;
         districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tool));
         if (tool !== 'transit' && transitPanel.isDrawing) transitPanel.stopDrawing();

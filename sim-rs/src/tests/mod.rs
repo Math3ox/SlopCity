@@ -11,6 +11,7 @@ mod districts;
 mod freight;
 mod grand;
 mod growth;
+mod industry;
 mod life;
 mod population;
 mod progress;

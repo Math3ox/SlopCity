@@ -115,6 +115,18 @@ impl Budget {
         };
         let keep = |l: &BudgetLine| l.amount != 0.0;
         income.extend(
+            crate::industry::sectors(sim)
+                .into_iter()
+                .map(|s| {
+                    line(
+                        &format!("export-{}", s.kind),
+                        &format!("Exportations : {}", s.name.to_lowercase()),
+                        s.exports,
+                    )
+                })
+                .filter(keep),
+        );
+        income.extend(
             [
                 line("ventes-region", "Ventes aux villes voisines", sales),
                 line(

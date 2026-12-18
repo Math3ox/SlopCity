@@ -294,6 +294,9 @@ pub enum TileReport {
         level: u8,
         capacity: f64,
         employees: u16,
+        /// Filière d'une usine (voir industry.rs) : nom, ou absent.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sector: Option<&'static str>,
     },
 }
 
@@ -1056,6 +1059,10 @@ impl Population {
                 level,
                 capacity: Self::jobs(sim, i),
                 employees: self.employees[i],
+                sector: (z == zone::INDUSTRIAL)
+                    .then(|| crate::industry::sector_at(&sim.resources, sim.size, i))
+                    .filter(|&k| k != crate::industry::NONE)
+                    .map(crate::industry::name),
             });
         }
         let mut households = Vec::new();

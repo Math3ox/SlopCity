@@ -133,6 +133,8 @@ export interface SimApi {
   getRegionReport(): RegionReport;
   /** Renvoie une copie de la grille de terrain (un octet par tuile). */
   getTerrain(): Uint8Array;
+  /** Ressources des filières industrielles : 0 aucune, 1 bois, 2 terres, 3 pierre. */
+  getResources(): Uint8Array;
   /** Renvoie une copie de la grille des routes (0 = rien). */
   getRoads(): Uint8Array;
   /** Renvoie une copie du calque des ponts (style, 128 = au-dessus de la terre). */

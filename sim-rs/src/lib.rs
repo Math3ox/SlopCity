@@ -23,6 +23,7 @@ pub mod districts;
 pub mod freight;
 pub mod grand;
 pub mod growth;
+pub mod industry;
 pub mod js;
 pub mod life;
 pub mod mapgen;
