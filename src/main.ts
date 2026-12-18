@@ -48,6 +48,7 @@ import { GameClock } from './ui/GameClock';
 import { SavePanel } from './ui/SavePanel';
 import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
+import { BRIDGE_SPECS, BRIDGE_STYLES, BridgeStyle } from './shared/bridges';
 import './ui/style.css';
 import { installHudFont } from './ui/hudFont';
 import { MainMenu, mainMenuNeeded, toggleFullscreen } from './ui/MainMenu';
@@ -247,6 +248,7 @@ async function boot(): Promise<void> {
     sim.getDistricts(),
     sim.getFlood(),
   ]);
+  const bridgeGrid = await sim.getBridges();
 
   const app = new Application();
   const dpr = window.devicePixelRatio || 1;
@@ -268,7 +270,15 @@ async function boot(): Promise<void> {
   // Le sol (relief, eau, routes, zones, aperçu) est peint par un seul shader au pixel près.
   const heights = new Heightmap(terrain, MAP_SIZE, seed);
   setGroundHeight((x, y) => heights.heightAt(x, y));
-  const ground = new GroundRenderer(terrain, roads, zones, trees.slice(), heights, MAP_SIZE);
+  const ground = new GroundRenderer(
+    terrain,
+    roads,
+    zones,
+    trees.slice(),
+    heights,
+    MAP_SIZE,
+    bridgeGrid,
+  );
   ground.setTrafficLevels(trafficLevels);
   const treeLayer = new TreeRenderer(trees, MAP_SIZE, buildTreeTextures(), ground);
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
@@ -314,7 +324,7 @@ async function boot(): Promise<void> {
   );
   carLayer.setPaths(carPaths, snapshot.traffic.commuters);
   // Ponts en arc, redessinés à chaque changement de route ; les voitures montent dessus.
-  const bridges = new BridgeRenderer(roads, terrain, heights, MAP_SIZE);
+  const bridges = new BridgeRenderer(roads, terrain, heights, MAP_SIZE, ground.bridges);
   // Transports en commun : arrêts sur les trottoirs, plan des lignes en vue des transports.
   const transitLayer = new TransitRenderer(
     await loadTransitTextures(),
@@ -613,6 +623,25 @@ async function boot(): Promise<void> {
     },
   );
   tools.range = rangeLayer;
+  tools.bridgeLayer = ground.bridgeLayer;
+  // Choix du style des ponts : « au mieux » ou l'un des dix ponts.
+  const bridgeSelect = byId('bridge-style') as HTMLSelectElement;
+  for (const style of BRIDGE_STYLES) {
+    const spec = BRIDGE_SPECS[style];
+    const o = document.createElement('option');
+    o.value = String(style);
+    o.textContent =
+      style === BridgeStyle.Auto
+        ? spec.name
+        : `${spec.name} (×${spec.factor.toLocaleString('fr-FR')})`;
+    o.title = spec.help;
+    bridgeSelect.append(o);
+  }
+  bridgeSelect.addEventListener('change', () => {
+    tools.bridgeStyle = Number(bridgeSelect.value);
+  });
+  // Le volet ne doit pas se refermer quand on ouvre la liste.
+  bridgeSelect.addEventListener('click', (e) => e.stopPropagation());
   tools.borders = borderLayer;
   tools.setFunds(snapshot.funds);
   void grandPanel.refresh();

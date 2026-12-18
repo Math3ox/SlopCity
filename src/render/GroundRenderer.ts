@@ -97,6 +97,8 @@ export class GroundRenderer {
   private changed = true;
 
   readonly roadLayer: DataLayer & { roads: Uint8Array };
+  /** Ponts et viaducs (calque bridges de la simulation). */
+  readonly bridgeLayer: DataLayer;
   readonly zoneLayer: DataLayer & { zones: Uint8Array };
 
   constructor(
@@ -106,6 +108,7 @@ export class GroundRenderer {
     private readonly trees: Uint8Array,
     readonly heights: Heightmap,
     private readonly size: number,
+    readonly bridges: Uint8Array = new Uint8Array(size * size),
   ) {
     this.tileData = new Uint8Array(size * size * 4);
     this.previewData = new Uint8Array(size * size * 4);
@@ -154,6 +157,16 @@ export class GroundRenderer {
       roads,
       applyChanges: (changes) => this.applyRoadChanges(changes),
     };
+    this.bridgeLayer = {
+      applyChanges: (changes) => {
+        if (!changes.length) return;
+        for (let k = 0; k < changes.length; k += 2) {
+          this.bridges[changes[k] ?? 0] = changes[k + 1] ?? 0;
+        }
+        this.refreshBridges();
+        this.onRoadsChanged?.(changes);
+      },
+    };
     this.zoneLayer = {
       zones,
       applyChanges: (changes) => this.applyChanges(this.zones, changes, false),
@@ -164,7 +177,8 @@ export class GroundRenderer {
   private writeTile(x: number, y: number): void {
     const i = tileIndex(x, y, this.size);
     // Code de route : 16 × type de voie + connexions (bits Dir).
-    const road = roadCode(this.roads, x, y, this.size);
+    // Sous un viaduc, la terre reste nue : le tablier est dessiné par BridgeRenderer.
+    const road = (this.bridges[i] ?? 0) & 128 ? 0 : roadCode(this.roads, x, y, this.size);
     this.tileData.set([this.terrain[i] ?? 0, road, this.zones[i] ?? 0, this.trees[i] ?? 0], i * 4);
   }
 
@@ -202,6 +216,15 @@ export class GroundRenderer {
   applyRoadChanges(changes: readonly number[]): void {
     this.applyChanges(this.roads, changes, true);
     if (changes.length) this.onRoadsChanged?.(changes);
+  }
+
+  /** Après un changement des ponts : les cases sous un viaduc redeviennent du sol. */
+  private refreshBridges(): void {
+    for (let y = 0; y < this.size; y++) {
+      for (let x = 0; x < this.size; x++) this.writeTile(x, y);
+    }
+    this.tileSource.update();
+    this.changed = true;
   }
 
   /** Les arbres sont dessinés par TreeRenderer de près, et par le sol de loin. */

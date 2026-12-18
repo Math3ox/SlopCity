@@ -155,6 +155,7 @@ const api: SimApi = {
   },
   getTerrain: () => sendGrid('terrain'),
   getRoads: () => sendGrid('roads'),
+  getBridges: () => sendGrid('bridges'),
   getTrees: () => sendGrid('trees'),
   getZones: () => sendGrid('zones'),
   getNets: () => sendGrid('nets'),
@@ -193,6 +194,11 @@ const api: SimApi = {
   },
   buildRoad(from, to, type = 1) {
     return action(sim().buildRoad(from.x, from.y, to.x, to.y, type));
+  },
+  buildRoadPath(path, type = 1, style = 0, elevated = false) {
+    const xy = new Int32Array(path.length * 2);
+    path.forEach((t, k) => xy.set([t.x, t.y], k * 2));
+    return action(sim().buildRoadPath(xy, type, style, elevated));
   },
   bulldoze(from, to) {
     return action(sim().bulldoze(from.x, from.y, to.x, to.y));

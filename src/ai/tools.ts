@@ -4,7 +4,8 @@ import { type Speed, formatDate } from '../shared/calendar';
 import { GRAND_STRUCTURE, grandKindOf } from '../shared/grand';
 import { LANDMARKS, LANDMARK_STRUCTURE, TIER_NAMES, landmarkKindOf } from '../shared/progress';
 import { GRAND_KEYS, GRAND_PROJECTS } from '../shared/region';
-import type { Tile } from '../shared/roads';
+import { type Tile, planLine } from '../shared/roads';
+import { BRIDGE_SPECS, BRIDGE_STYLES, type BridgeStyle } from '../shared/bridges';
 import type { TileReport } from '../shared/population';
 import { ROAD_SPECS, RoadType } from '../shared/traffic';
 import { TRANSIT_MODES, type TransitMode } from '../shared/transit';
@@ -303,12 +304,25 @@ export function gameTools(host: GameHost): McpTool[] {
     {
       name: 'construire_route',
       title: 'Construire une voie',
-      description: `Trace une voie en ligne droite ou en L entre deux cases. Types : rue (${money(ROAD_SPECS[RoadType.Street].cost)}/case, la seule qui dessert les bâtiments avec l’avenue), avenue, autoroute (pas d’accès direct), bretelle (relie autoroute et rues). Une voie posée sur l’eau devient un pont (plus cher). Les zones doivent toucher une rue ou une avenue pour se construire, et le courant et l’eau suivent les rues.`,
+      description: `Trace une voie en ligne droite ou en L entre deux cases. Types : rue (${money(ROAD_SPECS[RoadType.Street].cost)}/case, la seule qui dessert les bâtiments avec l’avenue), avenue, autoroute (pas d’accès direct), bretelle (relie autoroute et rues). Une voie posée sur l’eau devient un pont (plus cher) ; « pont » choisit son style (0 = selon la longueur, ${BRIDGE_STYLES.filter(
+        (k) => k,
+      )
+        .map((k) => `${k} ${BRIDGE_SPECS[k].name}`)
+        .join(
+          ', ',
+        )}) et « viaduc » met tout le tracé droit en l’air, au-dessus de l’eau comme de la terre (les deux bouts sur la terre ferme). Les zones doivent toucher une rue ou une avenue pour se construire, et le courant et l’eau suivent les rues.`,
       inputSchema: {
         type: 'object',
         properties: {
           ...RECT,
           type: { type: 'string', enum: Object.keys(ROAD_KEYS), description: 'défaut rue' },
+          pont: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 10,
+            description: 'style de pont, défaut 0',
+          },
+          viaduc: { type: 'boolean', description: 'pont ou viaduc sur tout le tracé (droit)' },
         },
         required: RECT_KEYS,
       },
@@ -321,6 +335,16 @@ export function gameTools(host: GameHost): McpTool[] {
           Object.keys(ROAD_KEYS) as (keyof typeof ROAD_KEYS)[],
           'rue',
         );
+        const style = intArg(args, 'pont', 0, 10, 0);
+        const elevated = args.viaduc === true;
+        if (style || elevated) {
+          const path = planLine(a, b);
+          return act(
+            sim.buildRoadPath(path, ROAD_KEYS[key], style, elevated),
+            elevated ? `Pont (${BRIDGE_SPECS[style as BridgeStyle].name})` : `Voie (${key})`,
+            b,
+          );
+        }
         return act(sim.buildRoad(a, b, ROAD_KEYS[key]), `Voie (${key})`, b);
       },
     },

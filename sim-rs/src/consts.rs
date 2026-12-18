@@ -90,6 +90,17 @@ pub fn road_spec(t: u8) -> Option<RoadSpec> {
 }
 
 pub const BRIDGE_FACTOR: f64 = 5.0;
+
+/// Surcoût de chaque style de pont (voir src/shared/bridges.ts, même ordre).
+/// 0 = choisi d'office selon la longueur.
+pub const BRIDGE_STYLE_FACTORS: [f64; 11] = [1.0, 1.0, 0.8, 1.2, 1.4, 2.0, 2.2, 3.0, 1.6, 1.8, 1.8];
+
+pub fn bridge_style_factor(style: u8) -> f64 {
+    BRIDGE_STYLE_FACTORS
+        .get(style as usize)
+        .copied()
+        .unwrap_or(1.0)
+}
 pub const BULLDOZE_COST: f64 = 2.0;
 
 #[inline]
