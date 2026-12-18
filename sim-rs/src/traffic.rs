@@ -473,7 +473,6 @@ impl Traffic {
             }
             let x = u % size;
             let ru = roads[u];
-            let u_highway = is_motorway(ru);
             for k in 0..4 {
                 let v = match k {
                     0 => u as i64 - size as i64,
@@ -495,7 +494,7 @@ impl Traffic {
                 if rv == 0 {
                     continue;
                 }
-                if u_highway != is_motorway(rv) && (if u_highway { rv } else { ru }) != road::RAMP {
+                if !roads_connect(ru, rv) {
                     continue;
                 }
                 let mut cv = self.cost[v] as f64;

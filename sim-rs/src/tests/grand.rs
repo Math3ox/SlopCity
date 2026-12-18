@@ -199,4 +199,8 @@ fn les_points_de_passage_des_autoroutes_sont_releves_sur_chaque_frontiere() {
     assert!(roads_connect(road::REGIONAL, road::HIGHWAY));
     assert!(roads_connect(road::REGIONAL, road::RAMP));
     assert!(!roads_connect(road::REGIONAL, road::STREET));
+    // Hiérarchie : l'avenue se branche directement sur l'autoroute, la rue non.
+    assert!(roads_connect(road::AVENUE, road::HIGHWAY));
+    assert!(roads_connect(road::REGIONAL, road::AVENUE));
+    assert!(!roads_connect(road::STREET, road::HIGHWAY));
 }

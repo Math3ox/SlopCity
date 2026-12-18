@@ -100,15 +100,17 @@ export function servesBuildings(type: number): boolean {
 }
 
 /**
- * Deux cases de route voisines sont-elles reliées ? L'autoroute ne se branche que sur
- * une autoroute ou une bretelle : pour la quitter, il faut un échangeur.
+ * Deux cases de route voisines sont-elles reliées ? Hiérarchie des voies : la rue se
+ * branche sur l'avenue, l'avenue (ou une bretelle) sur l'autoroute. Une rue ne touche
+ * jamais directement une autoroute.
  */
 export function roadsConnect(a: number, b: number): boolean {
   if (!a || !b) return false;
   const ha = isMotorway(a);
   const hb = isMotorway(b);
   if (ha === hb) return true;
-  return (ha ? b : a) === RoadType.Ramp;
+  const other = ha ? b : a;
+  return other === RoadType.Ramp || other === RoadType.Avenue;
 }
 
 /** Niveau de trafic affiché par case, de 0 (vide) à 255 (charge ≥ 2 × capacité). */
