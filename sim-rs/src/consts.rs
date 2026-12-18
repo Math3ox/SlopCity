@@ -325,6 +325,43 @@ pub const INCINERATOR: u8 = 1;
 pub const INCINERATOR_POWER: f64 = 150.0;
 pub const LANDFILL_FULL: u8 = 255;
 
+/// Modules d'une pompe ou d'une centrale au charbon (bits dans `modules`, comme les services).
+/// Pompe : usine de potabilisation (l'eau du robinet reste propre même puisée dans une rivière sale).
+pub const DRINKING_PLANT: u8 = 1;
+/// Pompe : station d'épuration (traite les eaux usées de la ville avant de les rendre à la rivière).
+pub const SEWAGE_PLANT: u8 = 2;
+/// Centrale au charbon : électrofiltres sur les cheminées.
+pub const ELECTROSTATIC: u8 = 1;
+/// Eaux usées traitées par une station d'épuration (somme des niveaux des bâtiments).
+pub const SEWAGE_CAPACITY: f64 = 1500.0;
+
+#[derive(Clone, Copy, Debug)]
+pub struct UtilityModule {
+    pub cost: f64,
+    pub upkeep: f64,
+}
+
+/// Modules qu'on peut ajouter à une pompe ou à une centrale au charbon, dans l'ordre des bits.
+pub fn utility_modules(t: u8) -> &'static [UtilityModule] {
+    match t {
+        st::WATER_PUMP => &[
+            UtilityModule {
+                cost: 2000.0,
+                upkeep: 80.0,
+            },
+            UtilityModule {
+                cost: 4000.0,
+                upkeep: 150.0,
+            },
+        ],
+        st::COAL_PLANT => &[UtilityModule {
+            cost: 3500.0,
+            upkeep: 120.0,
+        }],
+        _ => &[],
+    }
+}
+
 pub const VALUE_WEIGHTS: [f64; CIVIC_COUNT] = [0.2, 0.2, 0.2, 0.2, 0.0];
 pub const BASE_LAND_VALUE: f64 = 20.0;
 pub const DENSE_LAND_VALUE: f64 = 50.0;

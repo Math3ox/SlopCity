@@ -77,7 +77,8 @@ fn un_module_augmente_le_rayon_coute_et_s_annule() {
 #[test]
 fn refuse_un_module_hors_d_un_batiment_de_service() {
     let mut sim = base();
-    assert!(!sim.add_module((0, 0), 0).ok);
+    // La centrale au charbon n'a qu'un module (électrofiltres).
+    assert!(!sim.add_module((0, 0), 1).ok);
     assert!(!sim.add_module((30, 30), 0).ok);
 }
 

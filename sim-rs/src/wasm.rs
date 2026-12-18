@@ -131,6 +131,7 @@ impl Engine {
             "trafficLevels" => s.traffic.levels.clone(),
             "crime" => s.life.crime.clone(),
             "pollution" => s.life.pollution.clone(),
+            "waterPollution" => s.life.water.clone(),
             "parks" => s.life.parks.clone(),
             "households" => s.population.to_bytes(),
             _ => s.layer(name)?.clone(),
@@ -166,6 +167,7 @@ impl Engine {
             "life": extras.life,
             "traffic": extras.traffic,
             "flood": extras.flood,
+            "services": extras.services,
         });
         v.to_string()
     }

@@ -829,6 +829,26 @@ pub fn advice(sim: &Simulation) -> Vec<Advice> {
                 l.pollution
             ),
         );
+    } else if l.tap_water > 25.0 {
+        push(
+            5,
+            2,
+            "Eau du robinet polluée".into(),
+            format!(
+                "Les pompes puisent une eau sale ({} / 100). Équipez-les d’une usine de potabilisation, ou traitez les eaux usées avec une station d’épuration.",
+                l.tap_water
+            ),
+        );
+    } else if l.water_pollution > 30.0 {
+        push(
+            5,
+            1,
+            "Rivière polluée".into(),
+            format!(
+                "Pollution moyenne de l’eau : {} ; {} % des eaux usées sont traitées. Une station d’épuration sur une pompe assainit la rivière.",
+                l.water_pollution, l.sewage_treated
+            ),
+        );
     } else if l.garbage_tiles > 0.0 {
         push(
             5,

@@ -1,6 +1,7 @@
 //! Électricité, eau et bâtiments : placement, propagation des réseaux.
 
 use crate::consts::*;
+use crate::js::round;
 
 /// Tuiles de l'emprise d'un bâtiment posé avec son coin en (x, y).
 pub fn footprint(t: u8, x: i64, y: i64) -> Vec<(i64, i64)> {
@@ -119,6 +120,7 @@ pub fn compute_services(
     size: usize,
     roads: &[u8],
     extra: Option<&(ExtraSupply, ExtraSupply)>,
+    wind_power: f64,
 ) -> ServiceResult {
     let n = size * size;
     let mut service = vec![0u8; n];
@@ -145,7 +147,12 @@ pub fn compute_services(
             if spec.service != svc {
                 continue;
             }
-            capacity += spec.capacity;
+            // Les éoliennes produisent selon le vent de la semaine.
+            capacity += if t == st::WIND_TURBINE {
+                round(spec.capacity * wind_power)
+            } else {
+                spec.capacity
+            };
             sources.push(i);
         }
         let exported = ext.map(|e| e.exported).unwrap_or(0.0).min(capacity);

@@ -31,7 +31,7 @@ pub struct Factor {
     pub praise: &'static str,
 }
 
-pub const FACTORS: [Factor; 14] = [
+pub const FACTORS: [Factor; 15] = [
     Factor {
         label: "Pas de courant",
         weight: 2.0,
@@ -129,6 +129,13 @@ pub const FACTORS: [Factor; 14] = [
         per_home: true,
         complaint: "Sans voiture, on est coincés : pas un bus dans le quartier.",
         praise: "L’arrêt est au coin de la rue, on se passe de la voiture.",
+    },
+    Factor {
+        label: "Eau du robinet polluée",
+        weight: 1.2,
+        per_home: true,
+        complaint: "L’eau du robinet a un drôle de goût, on achète des bouteilles.",
+        praise: "L’eau du robinet est bonne, pas besoin d’en acheter.",
     },
 ];
 
@@ -878,12 +885,19 @@ impl Population {
             11 => clamp01(1.0 - (sim.life.garbage[home] as f64 - 20.0) / 120.0),
             12 => 0.55 + (0.45 * sim.life.parks[home] as f64) / 100.0,
             // Seulement en bien : un arrêt à portée de marche.
-            _ => {
+            13 => {
                 if sim.transit.serves(home) {
                     1.0
                 } else {
                     return None;
                 }
+            }
+            // L'eau que puisent les pompes dans une rivière sale.
+            _ => {
+                if sim.services[home] & service::WATER == 0 {
+                    return None;
+                }
+                clamp01(1.0 - sim.life.stats.tap_water / 60.0)
             }
         })
     }
