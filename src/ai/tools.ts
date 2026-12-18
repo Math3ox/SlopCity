@@ -160,7 +160,9 @@ function buildingCatalog(): string {
   });
   for (const l of LANDMARKS) {
     lines.push(
-      `${l.key} : ${l.name} (monument, débloqué par palier), ${l.w}×${l.h}, ${money(l.cost)}`,
+      l.key === 'port-fluvial'
+        ? `${l.key} : ${l.name} (quai le long d’une eau qui mène au bord de la carte, demande industrielle + droits de quai), ${l.w}×${l.h}, ${money(l.cost)}`
+        : `${l.key} : ${l.name} (monument, débloqué par palier), ${l.w}×${l.h}, ${money(l.cost)}`,
     );
   }
   return lines.join('\n');

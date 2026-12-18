@@ -17,6 +17,8 @@ import tourismeUrl from '../assets/tourisme.png';
 import hallLevelsUrl from '../assets/mairie-niveaux.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { TOURISM_OFFICE } from '../shared/tourism';
+import { RIVER_PORT, quaySide } from '../shared/freight';
+import { PORT_CELL } from './BargeRenderer';
 import { Terrain } from '../shared/world';
 import { GARBAGE_VISIBLE } from '../shared/life';
 import { type CivicStructure, isCivic } from '../shared/civic';
@@ -322,6 +324,8 @@ export interface CivicLayer {
   hallLevels?: Texture[];
   /** Terrain, pour tourner le quai du port vers l'eau. */
   terrain?: Uint8Array;
+  /** Port fluvial, quai au nord, à l'est, au sud, à l'ouest (planche fret.png). */
+  port?: Texture[];
 }
 
 /** Une étape de chantier : construction d'un bâtiment, ou sa déconstruction (`reverse`). */
@@ -872,7 +876,12 @@ export class BuildingRenderer {
     const kind = landmarkKindOf(civic.structures[i] ?? 0);
     const info = LANDMARKS[kind];
     const office = kind === TOURISM_OFFICE;
-    const cell = office ? TOURISM_CELLS[this.tourismLevel - 1] : LANDMARK_CELLS[kind];
+    const port = kind === RIVER_PORT;
+    const cell = office
+      ? TOURISM_CELLS[this.tourismLevel - 1]
+      : port
+        ? PORT_CELL
+        : LANDMARK_CELLS[kind];
     if (kind < 0 || !info || !cell) return [];
     const { w, h } = info;
     let at = this.landmarkAt.get(kind);
@@ -889,7 +898,13 @@ export class BuildingRenderer {
     if (cols.length === 0) return [];
     const bigger =
       kind === 0 && this.hallLevel > 1 ? civic.hallLevels?.[this.hallLevel - 2] : undefined;
-    const tex = bigger ?? (office ? civic.tourism?.[this.tourismLevel - 1] : civic.landmarks[kind]);
+    const portTex =
+      port && civic.terrain
+        ? civic.port?.[Math.max(0, quaySide(civic.terrain, at, this.size))]
+        : undefined;
+    const tex =
+      bigger ??
+      (office ? civic.tourism?.[this.tourismLevel - 1] : port ? portTex : civic.landmarks[kind]);
     const { ox, oy } = bigger ? HALL_CELL : cell;
     if (!tex) return [];
     const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));

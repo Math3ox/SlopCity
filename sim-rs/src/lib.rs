@@ -20,6 +20,7 @@ pub mod cityhall;
 pub mod civic;
 pub mod consts;
 pub mod districts;
+pub mod freight;
 pub mod grand;
 pub mod growth;
 pub mod js;

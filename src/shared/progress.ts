@@ -1,4 +1,5 @@
 import type { Tile } from './roads';
+import { RIVER_PORT, portPlacementProblem } from './freight';
 import { MAP_SIZE, Terrain, inBounds, tileIndex } from './world';
 
 /**
@@ -79,6 +80,15 @@ export const LANDMARKS: readonly LandmarkInfo[] = [
     cost: 2000,
     pitch: 'Accueille les visiteurs ; s’agrandit en 5 niveaux (hôtels, publicité, festivals…).',
   },
+  {
+    key: 'port-fluvial',
+    name: 'Port fluvial',
+    w: 3,
+    h: 3,
+    cost: 6000,
+    pitch:
+      'Quai, grue et silos au bord de la rivière : les péniches emportent la production des usines.',
+  },
 ];
 
 export function encodeLandmark(kind: number): number {
@@ -122,6 +132,7 @@ export function landmarkPlacementProblem(
     if (roads[i]) return 'Une route est sur le passage';
     if (structures[i]) return 'Un bâtiment est déjà là';
   }
+  if (kind === RIVER_PORT) return portPlacementProblem(terrain, x, y, size);
   return undefined;
 }
 
