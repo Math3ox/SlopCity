@@ -820,12 +820,51 @@ I['info'] = [
 "......kddk......",
 ".....kkkkkk....."]
 
+# Centrale nucléaire régionale : tour de refroidissement et son panache de vapeur.
+I['cooling'] = [
+"......wwww......",
+"....wwwwwwww....",
+"...wwwggwwwww...",
+"....wwwwwwww....",
+"....kkkkkkk.....",
+"....kgggwsk.....",
+".....kggwk......",
+".....kggwk......",
+".....kggwsk.....",
+"....kgggwssk....",
+"....kggggwsk....",
+"...kgggggwssk...",
+"...kggggggwsk...",
+"..kggggggggwsk..",
+"..kkkkkkkkkkkk..",
+"................"]
+
+# Centrale solaire à miroirs : tour au foyer éclatant, rangées de miroirs.
+I['solar'] = [
+"......yyyy......",
+".....yywwyy.....",
+".....yywwyy.....",
+"......yyyy......",
+".......kk.......",
+".......gk.......",
+".......gk.......",
+".......gk.......",
+"..kkk..gk..kkk..",
+".klllk.gk.klllk.",
+"kbbbbk.gk.kbbbbk",
+".kkk...gk...kkk.",
+"...kkk.gk.kkk...",
+"..klllkgkklllk..",
+".kbbbbkggkbbbbk.",
+"................"]
+
 # Ordre des icônes dans la planche : l'index sert de --i dans le CSS de index.html.
 ORDER = ['select', 'road', 'zones', 'services', 'dozer', 'undo', 'bolt', 'pump', 'coin', 'disk',
          'folder', 'menu', 'pause', 'play', 'ff', 'fff', 'people', 'res', 'com', 'ind', 'line',
          'plant', 'pipe', 'traffic', 'civic', 'police', 'fire', 'health', 'school',
          'coverage', 'avenue', 'highway', 'ramp', 'district', 'brush', 'eraser', 'decree',
-         'plane', 'anchor', 'univ', 'dam', 'news', 'advisor', 'trophy', 'hall', 'info']
+         'plane', 'anchor', 'univ', 'dam', 'news', 'advisor', 'trophy', 'hall', 'info',
+         'cooling', 'solar']
 
 if __name__ == '__main__':
     import sys

@@ -62,7 +62,6 @@ type Building =
 
 const STRUCTURE_KEYS: Record<string, Exclude<Structure, 0>> = {
   centrale_charbon: Structure.CoalPlant,
-  centrale_nucleaire: Structure.NuclearPlant,
   eolienne: Structure.WindTurbine,
   barrage: Structure.Dam,
   pompe_eau: Structure.WaterPump,

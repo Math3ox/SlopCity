@@ -145,8 +145,14 @@ export interface RegionEffect {
 }
 
 /** Genres de grands projets, dans l'ordre des genres de la simulation (sim-rs/src/grand.rs). */
-export type GrandKey = 'aeroport' | 'port' | 'universite';
-export const GRAND_KEYS: readonly GrandKey[] = ['aeroport', 'port', 'universite'];
+export type GrandKey = 'aeroport' | 'port' | 'universite' | 'nucleaire' | 'solaire';
+export const GRAND_KEYS: readonly GrandKey[] = [
+  'aeroport',
+  'port',
+  'universite',
+  'nucleaire',
+  'solaire',
+];
 
 /** Fiche d'un grand projet, pour l'affichage (les règles sont dans sim-rs/src/grand.rs). */
 export interface GrandInfo {
@@ -177,6 +183,20 @@ export const GRAND_PROJECTS: Record<GrandKey, GrandInfo> = {
     pitch: 'Attire des habitants dans les villes proches, frais d’inscription pour les voisines.',
     rule: 'Une case avec au moins 40 % de terrain à bâtir.',
     minPopulation: 3000,
+  },
+  nucleaire: {
+    name: 'Centrale nucléaire',
+    pitch:
+      'Deux réacteurs et leurs tours de refroidissement : 20 000 cases d’électricité partagées entre les villes, selon ce que chacune a versé.',
+    rule: 'Une case avec de l’eau (rivière ou lac) pour le refroidissement.',
+    minPopulation: 10_000,
+  },
+  solaire: {
+    name: 'Centrale solaire à miroirs',
+    pitch:
+      'Des milliers de miroirs renvoient le soleil vers une tour : 6 000 cases d’électricité propre, partagées selon les versements.',
+    rule: 'Une case presque toute à bâtir (au moins 80 %).',
+    minPopulation: 5000,
   },
 };
 
@@ -212,6 +232,9 @@ export interface GrandStatus {
   effect: { r: number; c: number; i: number; monthly: number };
   minPopulation: number;
   regionPopulation: number;
+  /** Centrales : électricité produite en tout, et part qui revient à la ville jouée (cases). */
+  plantPower: number;
+  power: number;
 }
 
 /** Contributions mensuelles proposées (§ par mois). */
@@ -476,6 +499,8 @@ export const GRAND_COSTS: Record<GrandKey, number> = {
   aeroport: 80_000,
   port: 60_000,
   universite: 50_000,
+  nucleaire: 120_000,
+  solaire: 70_000,
 };
 
 /** Grand projet qui occupe une case de la région, s'il y en a un. */
@@ -524,6 +549,10 @@ export function siteProblem(
   }
   if (type === 'aeroport' && land.buildable < 0.7) return 'Trop d’eau pour les pistes';
   if (type === 'port' && land.water < 150) return 'Pas assez d’eau pour les quais';
+  if (type === 'nucleaire' && land.water < 150)
+    return 'Pas assez d’eau pour refroidir les réacteurs';
+  if (type === 'nucleaire' && land.buildable < 0.4) return 'Pas assez de terrain à bâtir';
+  if (type === 'solaire' && land.buildable < 0.8) return 'Trop d’eau ou de relief pour les miroirs';
   if (type === 'universite' && land.buildable < 0.4) return 'Pas assez de terrain à bâtir';
   return undefined;
 }

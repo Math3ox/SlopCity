@@ -71,7 +71,15 @@ fn sans_assez_de_production_les_cases_eloignees_restent_dans_le_noir() {
             z[i] = zone::RESIDENTIAL;
         }
     }
-    let r = compute_services(&vec![0; big * big], &z, &s, big, &vec![0; big * big], None);
+    let r = compute_services(
+        &vec![0; big * big],
+        &z,
+        &s,
+        &vec![0; big * big],
+        big,
+        &vec![0; big * big],
+        None,
+    );
     let lit = (0..big * big)
         .filter(|&i| z[i] != 0 && r.service[i] != 0)
         .count();
@@ -171,4 +179,14 @@ fn le_barrage_se_pose_en_travers_de_la_riviere_et_produit_de_l_electricite() {
     deep.funds = 100_000.0;
     deep.terrain.fill(terrain::WATER);
     assert!(!deep.place_structure(st::DAM, (2, 2)).ok);
+}
+
+#[test]
+fn l_incinerateur_produit_un_peu_d_electricite() {
+    let mut sim = flat_sim(32);
+    sim.funds = 100_000.0;
+    assert!(sim.place_structure(st::LANDFILL, (4, 4)).ok);
+    assert_eq!(sim.power.capacity, 0.0);
+    assert!(sim.add_module((4, 4), 0).ok);
+    assert_eq!(sim.power.capacity, INCINERATOR_POWER);
 }

@@ -7,6 +7,13 @@ import { type GrandKey, THUMB } from '../shared/region';
  * l'emprise est en terre et les bâtiments apparaissent au fil des contributions.
  */
 
+/** Tour de refroidissement : rayon (cases) et décalage du repère (case avant de l'emprise). */
+export const TOWER_R = 7.5;
+export const TOWER_ANCHOR = 6;
+/** Bâtiment réacteur. */
+export const REACTOR_R = 4;
+export const REACTOR_ANCHOR = 3;
+
 const level = (k: number, l: number) => k | (l << 4);
 /** Enrobé (pistes, tarmac) : grand projet de niveau 0. */
 const TARMAC = level(THUMB.Grand, 0);
@@ -14,6 +21,14 @@ const TARMAC = level(THUMB.Grand, 0);
 const CONTAINERS = level(THUMB.Grand, 1);
 /** Pierre et ardoise (aérogare, facultés) : grand projet de niveau 2. */
 const STONE = level(THUMB.Grand, 2);
+/** Dalle de béton (emprise des tours et des réacteurs). */
+const CONCRETE = level(THUMB.Grand, 3);
+/** Miroirs (héliostats), à plat. */
+const MIRROR = level(THUMB.Grand, 5);
+/** Repères des grands volumes dessinés d'un bloc par la carte (regionMap.ts drawLandmark). */
+const SUN_TOWER = level(THUMB.Grand, 6);
+const COOLING = level(THUMB.Grand, 7);
+const REACTOR = level(THUMB.Grand, 8);
 
 function hash(x: number, y: number, salt: number): number {
   let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(salt, 0x9e3779b1);
@@ -71,7 +86,12 @@ export function grandSiteThumb(
   /** Pose une case du projet ; en chantier, terre battue tant que l'argent manque. */
   const put = (x: number, y: number, v: number) => {
     if (x < 0 || y < 0 || x >= n || y >= n || isWater(x, y)) return;
-    const flat = v === TARMAC || (v & 15) === THUMB.Road || (v & 15) === THUMB.Highway;
+    const flat =
+      v === TARMAC ||
+      v === MIRROR ||
+      v === CONCRETE ||
+      (v & 15) === THUMB.Road ||
+      (v & 15) === THUMB.Highway;
     out[y * n + x] =
       done || (flat ? hash(x, y, 7) < progress : hash(x, y, 9) < progress * 0.8) ? v : THUMB.Sand;
   };
@@ -156,6 +176,109 @@ export function grandSiteThumb(
         else put(x, y, THUMB.Road);
       }
     }
+  } else if (type === 'nucleaire') {
+    // Palier N4 : deux réacteurs sous dôme, leurs salles des machines et deux grandes tours
+    // de refroidissement, le tout au bord de l'eau (prise d'eau), dans une enceinte.
+    const d = waterDistance(natural, n, 40);
+    let best = { score: -Infinity, cx: 64, cy: 64 };
+    for (let cy = 26; cy <= 102; cy += 4) {
+      for (let cx = 32; cx <= 96; cx += 4) {
+        let water = 0;
+        let near = 40;
+        for (let y = cy - 22; y < cy + 22; y += 2)
+          for (let x = cx - 30; x < cx + 30; x += 2) {
+            const tx = S(x);
+            const ty = S(y);
+            if (isWater(tx, ty)) water++;
+            near = Math.min(near, d[ty * n + tx] ?? 40);
+          }
+        // Peu d'eau sous l'enceinte, mais l'eau tout près.
+        const score = -water * 4 - Math.max(0, near - 3) * 10;
+        if (score > best.score) best = { score, cx, cy };
+      }
+    }
+    const { cx, cy } = best;
+    const disc = (x0: number, y0: number, r: number, v: number) => {
+      for (let y = Math.floor(y0 - r); y <= y0 + r; y++)
+        for (let x = Math.floor(x0 - r); x <= x0 + r; x++)
+          if ((x - x0) ** 2 + (y - y0) ** 2 <= r * r) put(S(x), S(y), v);
+    };
+    rect(cx - 30, cy - 22, cx + 30, cy + 22, THUMB.Grass);
+    // Enceinte et voirie intérieure.
+    rect(cx - 30, cy - 22, cx + 30, cy - 21, THUMB.Road);
+    rect(cx - 30, cy + 21, cx + 30, cy + 22, THUMB.Road);
+    rect(cx - 30, cy - 22, cx - 29, cy + 22, THUMB.Road);
+    rect(cx + 29, cy - 22, cx + 30, cy + 22, THUMB.Road);
+    rect(cx - 30, cy - 1, cx + 30, cy + 1, THUMB.Road);
+    // Tours de refroidissement, réacteurs, salles des machines, bureaux.
+    // Chaque volume : dalle sur l'emprise, repère sur la case la plus en avant.
+    const round = (x0: number, y0: number, r: number, anchor: number, v: number) => {
+      disc(x0, y0, r, CONCRETE);
+      put(S(x0 + anchor), S(y0 + anchor), done ? v : CONCRETE);
+    };
+    round(cx - 15, cy - 11, TOWER_R, TOWER_ANCHOR, COOLING);
+    round(cx - 15, cy + 11, TOWER_R, TOWER_ANCHOR, COOLING);
+    round(cx + 6, cy - 10, REACTOR_R, REACTOR_ANCHOR, REACTOR);
+    round(cx + 6, cy + 11, REACTOR_R, REACTOR_ANCHOR, REACTOR);
+    rect(cx + 12, cy - 14, cx + 26, cy - 6, level(THUMB.Industrial, 3));
+    rect(cx + 12, cy + 7, cx + 26, cy + 15, level(THUMB.Industrial, 3));
+    rect(cx - 4, cy + 3, cx + 2, cy + 7, STONE);
+    // Poste électrique et lignes qui partent.
+    rect(cx + 18, cy - 4, cx + 28, cy + 4, level(THUMB.Industrial, 1));
+    // Prise d'eau : canal de la centrale jusqu'à l'eau la plus proche.
+    let wx = cx;
+    let wy = cy;
+    let wd = Infinity;
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++)
+        if (isWater(x, y)) {
+          const dd = (x - S(cx)) ** 2 + (y - S(cy)) ** 2;
+          if (dd < wd) {
+            wd = dd;
+            wx = x;
+            wy = y;
+          }
+        }
+    const steps = Math.ceil(Math.sqrt(wd));
+    for (let k = 0; k <= steps; k++) {
+      const x = Math.round(S(cx) + ((wx - S(cx)) * k) / Math.max(1, steps));
+      const y = Math.round(S(cy) + ((wy - S(cy)) * k) / Math.max(1, steps));
+      put(x, y, THUMB.Road);
+    }
+    for (let y = S(cy + 22); y < n; y++) put(S(cx), y, level(THUMB.Highway, 0));
+  } else if (type === 'solaire') {
+    // Champ d'héliostats en anneaux autour de la tour, bloc électrique au pied ; le champ
+    // se décale là où il y a le moins d'eau.
+    let best = { water: Infinity, cx: 64, cy: 64 };
+    for (let cy = 52; cy <= 76; cy += 4)
+      for (let cx = 52; cx <= 76; cx += 4) {
+        let water = 0;
+        for (let y = cy - 46; y <= cy + 46; y += 3)
+          for (let x = cx - 46; x <= cx + 46; x += 3)
+            if (Math.hypot(x - cx, y - cy) <= 46 && isWater(S(x), S(y))) water++;
+        if (water < best.water) best = { water, cx, cy };
+      }
+    const c = best.cx;
+    const cyc = best.cy;
+    for (let y = 0; y < 128; y++) {
+      for (let x = 0; x < 128; x++) {
+        const r = Math.hypot(x - c, y - cyc);
+        if (r > 52) continue;
+        if (r < 6) put(S(x), S(y), THUMB.Grass);
+        else put(S(x), S(y), Math.floor(r) % 3 === 0 ? THUMB.Grass : MIRROR);
+      }
+    }
+    rect(c - 2, cyc - 2, c + 2, cyc + 2, CONCRETE);
+    put(S(c), S(cyc), done ? SUN_TOWER : CONCRETE);
+    rect(c + 2, cyc - 4, c + 5, cyc + 2, level(THUMB.Industrial, 2));
+    // Allées radiales pour l'entretien des miroirs.
+    for (let k = 6; k < 52; k++) {
+      put(S(c + k), S(cyc), THUMB.Road);
+      put(S(c - k), S(cyc), THUMB.Road);
+      put(S(c), S(cyc + k), THUMB.Road);
+      put(S(c), S(cyc - k), THUMB.Road);
+    }
+    for (let y = S(cyc + 52); y < n; y++) put(S(c), y, level(THUMB.Highway, 0));
   } else {
     // Campus : îlots de facultés autour de pelouses, allées, grande bibliothèque au centre.
     const c = 64;

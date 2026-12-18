@@ -354,7 +354,14 @@ impl RegionLink {
     }
 
     /// Électricité et eau achetées ou vendues, pour `compute_services`.
-    pub fn extra_supply(&self, roads: &[u8], nets: &[u8]) -> Option<(ExtraSupply, ExtraSupply)> {
+    /// `grand_power` : courant des centrales régionales, reçu par toute ligne (ou rue) qui
+    /// touche un bord de la carte.
+    pub fn extra_supply(
+        &self,
+        roads: &[u8],
+        nets: &[u8],
+        grand_power: f64,
+    ) -> Option<(ExtraSupply, ExtraSupply)> {
         self.ctx.as_ref()?;
         let net_at = |i: usize| {
             nets[i]
@@ -384,6 +391,18 @@ impl RegionLink {
                     if net_at(i) & bit != 0 {
                         sources.push(i);
                     }
+                }
+            }
+            if resource == "power" && grand_power > 0.0 {
+                for side in 0..4 {
+                    for i in border_tiles(side, self.size) {
+                        if net_at(i) & bit != 0 && !sources.contains(&i) {
+                            sources.push(i);
+                        }
+                    }
+                }
+                if !sources.is_empty() {
+                    imported += grand_power;
                 }
             }
             let mut exported = 0.0;

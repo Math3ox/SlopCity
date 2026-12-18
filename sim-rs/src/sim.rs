@@ -420,11 +420,15 @@ impl Simulation {
     /// Recalcule l'électricité et l'eau de toute la carte.
     fn update_services(&mut self) {
         self.region.scan_borders(&self.roads, &self.nets);
-        let extra = self.region.extra_supply(&self.roads, &self.nets);
+        let grand_power = crate::grand::power_share(self);
+        let extra = self
+            .region
+            .extra_supply(&self.roads, &self.nets, grand_power);
         let r = compute_services(
             &self.nets,
             &self.zones,
             &self.structures,
+            &self.modules,
             self.size,
             &self.roads,
             extra.as_ref(),
@@ -608,8 +612,13 @@ impl Simulation {
     fn close_month(&mut self) {
         let report = self.budget.report(self);
         let pay = crate::grand::monthly_costs(self);
+        let power_before = crate::grand::power_share(self);
         for (k, p) in pay.iter().enumerate() {
             self.grand.paid[k] += p;
+        }
+        // Une centrale régionale vient d'être terminée : son courant arrive.
+        if crate::grand::power_share(self) != power_before {
+            self.update_services();
         }
         self.funds += report.net;
         self.budget.last_report = Some(report);

@@ -115,6 +115,7 @@ pub fn compute_services(
     nets: &[u8],
     zones: &[u8],
     structures: &[u8],
+    modules: &[u8],
     size: usize,
     roads: &[u8],
     extra: Option<&(ExtraSupply, ExtraSupply)>,
@@ -128,7 +129,17 @@ pub fn compute_services(
             if v == 0 || (v & 15) != 0 {
                 continue;
             }
-            let Some(spec) = structure_spec(structure_type(v)) else {
+            let t = structure_type(v);
+            // Une décharge avec incinérateur produit un peu d'électricité en brûlant les ordures.
+            if t == st::LANDFILL {
+                if svc == service::POWER && modules.get(i).copied().unwrap_or(0) & INCINERATOR != 0
+                {
+                    capacity += INCINERATOR_POWER;
+                    sources.push(i);
+                }
+                continue;
+            }
+            let Some(spec) = structure_spec(t) else {
                 continue;
             };
             if spec.service != svc {

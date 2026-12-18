@@ -44,7 +44,6 @@ export type ToolName =
   | 'powerLine'
   | 'waterPipe'
   | 'coalPlant'
-  | 'nuclearPlant'
   | 'windTurbine'
   | 'dam'
   | 'waterPump'
@@ -82,7 +81,6 @@ const NET_TOOLS: Partial<Record<ToolName, number>> = {
 /** Bâtiment posé par les outils de centrale et de pompe. */
 const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
   coalPlant: Structure.CoalPlant,
-  nuclearPlant: Structure.NuclearPlant,
   windTurbine: Structure.WindTurbine,
   dam: Structure.Dam,
   waterPump: Structure.WaterPump,
@@ -100,7 +98,6 @@ const STRUCTURE_TOOLS: Partial<Record<ToolName, Exclude<Structure, 0>>> = {
 const TOOL_VIEWS: Partial<Record<ToolName, 'power' | 'water'>> = {
   powerLine: 'power',
   coalPlant: 'power',
-  nuclearPlant: 'power',
   windTurbine: 'power',
   dam: 'power',
   waterPipe: 'water',
@@ -224,7 +221,6 @@ export class ToolController {
       else if (key === 't') this.setTool('waterPipe');
       else if (key === 'c') this.setTool('coalPlant');
       else if (key === 'p') this.setTool('waterPump');
-      else if (key === 'n') this.setTool('nuclearPlant');
       else if (key === 'y') this.setTool('windTurbine');
       else if (key === 'e') this.toggleView('power');
       else if (key === 'o') this.toggleView('water');
@@ -419,7 +415,6 @@ export class ToolController {
     if (
       this.tool === 'powerLine' ||
       this.tool === 'coalPlant' ||
-      this.tool === 'nuclearPlant' ||
       this.tool === 'windTurbine' ||
       this.tool === 'dam'
     )
