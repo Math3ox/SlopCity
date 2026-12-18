@@ -34,6 +34,10 @@ export interface WeatherInfo {
   rain: number;
   /** Vent (0 à 1). */
   wind: number;
+  /** D'où vient le vent : 0 nord, 1 nord-est, 2 est… 7 nord-ouest (le nord est vers -y). */
+  windDir: number;
+  /** Production des éoliennes cette semaine (1 = normale). */
+  windPower: number;
   /** Neige au sol (0 à 1). */
   snow: number;
   /** Hauteur de la crue en cours, en cases depuis la berge (0 = pas de crue). */
@@ -45,6 +49,37 @@ export interface WeatherInfo {
 
 /** Catastrophes qu'on peut déclencher depuis le menu. */
 export type DisasterKind = 'flood' | 'storm';
+
+/** Noms des vents selon d'où ils viennent (0 nord… 7 nord-ouest). */
+export const WIND_FROM = [
+  'du nord',
+  'du nord-est',
+  'd’est',
+  'du sud-est',
+  'du sud',
+  'du sud-ouest',
+  'd’ouest',
+  'du nord-ouest',
+] as const;
+
+/** Vitesse du vent en km/h (0 à 1 → 0 à 110 km/h). */
+export function windKmh(wind: number): number {
+  return Math.round(wind * 110);
+}
+
+/** Vent en mots, pour le HUD : « vent d’ouest, 25 km/h ». */
+export function windText(w: Pick<WeatherInfo, 'wind' | 'windDir'>): string {
+  const kmh = windKmh(w.wind);
+  if (kmh < 5) return 'vent calme';
+  return `vent ${WIND_FROM[w.windDir & 7]}, ${kmh} km/h`;
+}
+
+/** Vecteur (x, y) de la carte vers lequel va l'air quand le vent vient de `from`. */
+export function windVector(from: number): { x: number; y: number } {
+  const a = ((from & 7) * Math.PI) / 4;
+  // 0 = nord = -y ; le vent venu du nord va vers +y.
+  return { x: -Math.sin(a), y: Math.cos(a) };
+}
 
 /** Nom du temps, pour le HUD. */
 export function weatherName(w: Pick<WeatherInfo, 'kind' | 'season'>): string {
@@ -71,6 +106,8 @@ export const CLEAR_WEATHER: WeatherInfo = {
   temp: 5,
   rain: 0,
   wind: 0,
+  windDir: 6,
+  windPower: 1,
   snow: 0,
   flood: 0,
   floodTiles: 0,

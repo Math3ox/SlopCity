@@ -79,6 +79,7 @@ fn sans_assez_de_production_les_cases_eloignees_restent_dans_le_noir() {
         big,
         &vec![0; big * big],
         None,
+        1.0,
     );
     let lit = (0..big * big)
         .filter(|&i| z[i] != 0 && r.service[i] != 0)

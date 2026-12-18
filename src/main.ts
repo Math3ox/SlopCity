@@ -134,8 +134,11 @@ async function boot(): Promise<void> {
       `${l.crimes} délit${l.crimes > 1 ? 's' : ''}` + (l.arrests ? ` (${l.arrests} arrêtés)` : ''),
       l.garbageTiles ? `ordures ${l.garbageTiles}` : '',
       `pollution ${l.pollution}`,
+      l.tapWater >= 10 ? `eau du robinet ${l.tapWater}` : '',
     ].filter(Boolean);
     lifeEl.textContent = parts.join(' · ');
+    lifeEl.title = `Pollution de l’air des logements : ${l.pollution} / 100 · eau des rivières : ${l.waterPollution} / 100 · eau du robinet : ${l.tapWater} / 100 · eaux usées traitées : ${l.sewageTreated} %`;
+    utilityLayer.setWind(l.windTo, l.windForce);
     lifeEl.classList.toggle('short', l.fires > 0 || l.garbageTiles > 0);
   };
   const costEl = byId('cost');
@@ -287,6 +290,7 @@ async function boot(): Promise<void> {
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   utilityLayer.setCoverage(coverage, landValue);
   utilityLayer.setLife(life);
+  utilityLayer.terrain = terrain;
   const freightTextures = await loadFreightTextures();
   const buildingLayer = new BuildingRenderer(
     buildings,
@@ -459,6 +463,8 @@ async function boot(): Promise<void> {
       services: () => utilityLayer.services,
       funds: () => funds,
       stock,
+      terrain,
+      waterPollution: () => lifeGrids.waterPollution,
     },
     (at, m) => tools.addModule(at, m),
   );
@@ -829,6 +835,10 @@ async function boot(): Promise<void> {
         utilityLayer.setLife(s.life);
         lifeGrids = s.life;
       }
+      if (s.services) {
+        utilityLayer.setServices(s.services);
+        civicPanel.refresh();
+      }
       if (s.coverage && s.landValue) utilityLayer.setCoverage(s.coverage, s.landValue);
       announce(s.events);
       showLife(s.lifeStats);
@@ -896,7 +906,8 @@ async function boot(): Promise<void> {
       const value = utilityLayer.landValue[i] ?? 0;
       const crime = lifeGrids.crime[i] ?? 0;
       const smog = lifeGrids.pollution[i] ?? 0;
-      const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}`;
+      const dirty = lifeGrids.waterPollution[i] ?? 0;
+      const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}${dirty ? `, eau polluée ${dirty}` : ''}`;
       setTileText(
         `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`,
       );

@@ -13,6 +13,7 @@ mod grand;
 mod growth;
 mod industry;
 mod life;
+mod pollution;
 mod population;
 mod progress;
 mod simulation;

@@ -18,6 +18,8 @@ export interface MapLayers {
   landValue: Uint8Array;
   crime: Uint8Array;
   pollution: Uint8Array;
+  /** Pollution de l'eau (cases d'eau), 0 à 100. */
+  waterPollution?: Uint8Array;
   traffic: Uint8Array;
   ruins: Uint8Array;
   fires: readonly number[];
@@ -28,6 +30,7 @@ export const MAP_VIEWS = [
   'carte',
   'valeur',
   'pollution',
+  'eau-polluee',
   'delinquance',
   'trafic',
   'electricite',
@@ -110,6 +113,8 @@ function viewChar(view: MapView, l: MapLayers, i: number, fires: ReadonlySet<num
       return digit(l.landValue[i] ?? 0, 255);
     case 'pollution':
       return digit(l.pollution[i] ?? 0, 100);
+    case 'eau-polluee':
+      return l.terrain[i] === 1 ? digit(l.waterPollution?.[i] ?? 0, 100) : ' ';
     case 'delinquance':
       return digit(l.crime[i] ?? 0, 100);
     case 'trafic':

@@ -219,6 +219,22 @@ impl Budget {
             "Contributions aux grands projets",
             pay.iter().fold(0.0, |a, b| a + b),
         ));
+        let mut plants = 0.0;
+        for (i, &v) in sim.structures.iter().enumerate() {
+            if v == 0 || v & 15 != 0 {
+                continue;
+            }
+            for (k, m) in utility_modules(structure_type(v)).iter().enumerate() {
+                if sim.modules[i] & (1 << k) != 0 {
+                    plants += m.upkeep;
+                }
+            }
+        }
+        expenses.push(line(
+            "eau-air",
+            "Épuration, potabilisation et filtres",
+            plants,
+        ));
         let civic = civic_buildings(&sim.structures, &sim.modules, sim.size);
         for t in CIVIC_STRUCTURES {
             let total: f64 = civic

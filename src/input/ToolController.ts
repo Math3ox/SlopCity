@@ -28,6 +28,7 @@ import {
   placementProblem,
   structureOrigin,
   structureType,
+  utilityModules,
 } from '../shared/utilities';
 import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
 import { grandKindOf } from '../shared/grand';
@@ -346,7 +347,10 @@ export class ToolController {
       this.ui.inspectLandmark?.(landmark);
       return;
     }
-    this.ui.inspect?.(t && isCivic(structureType(v)) ? t : undefined);
+    const type = structureType(v);
+    // Services publics, et pompes ou centrales au charbon qu'on peut équiper.
+    const panel = isCivic(type) || utilityModules(type).length > 0;
+    this.ui.inspect?.(t && panel ? t : undefined);
   }
 
   /** Fait défiler les vues de couverture (touche U), puis revient à la vue normale. */

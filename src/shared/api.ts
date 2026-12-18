@@ -57,6 +57,8 @@ export interface SimSnapshot {
   transitVersion: number;
   /** Délinquance, pollution, ordures et ruines, présentes quand elles viennent de changer. */
   life?: LifeLayers;
+  /** Électricité et eau par tuile, quand elles viennent de changer (vent sur les éoliennes). */
+  services?: Uint8Array;
   /** Nouvelle couverture des services publics, quand elle vient de changer. */
   coverage?: Uint8Array;
   /** Nouvelle valeur du terrain, quand elle vient de changer. */

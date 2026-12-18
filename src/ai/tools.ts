@@ -1,6 +1,7 @@
 import type { Remote } from 'comlink';
 import type { ActionResult, SimApi, SimSnapshot } from '../shared/api';
 import { type Speed, formatDate } from '../shared/calendar';
+import { windText } from '../shared/weather';
 import { GRAND_STRUCTURE, grandKindOf } from '../shared/grand';
 import { LANDMARKS, LANDMARK_STRUCTURE, TIER_NAMES, landmarkKindOf } from '../shared/progress';
 import {
@@ -207,6 +208,7 @@ export function describeSnapshot(s: SimSnapshot): string {
     `Eau : ${net(s.water)}`,
     `Trajets : ${t.commuters} actifs, ${Math.round(t.averageMinutes)} min en moyenne, ${t.stranded} sans trajet possible, ${t.jammedTiles} cases bouchées ; ${s.transitRiders} en transports en commun`,
     `Vie de la ville : ${l.fires} feux, ${l.burned} bâtiments brûlés ce mois, ${l.crimes} délits (${l.arrests} arrêtés), ${l.garbageTiles} cases d’ordures, pollution ${l.pollution}/100`,
+    `Eau : rivières ${l.waterPollution}/100, robinet ${l.tapWater}/100, eaux usées traitées ${l.sewageTreated} % ; ${windText(s.weather)}, éoliennes à ${Math.round(s.weather.windPower * 100)} %`,
   ].join('\n');
 }
 
@@ -384,7 +386,7 @@ export function gameTools(host: GameHost): McpTool[] {
       name: 'voir_carte',
       title: 'Voir la carte',
       readOnly: true,
-      description: `Carte de la ville en texte, une lettre par case (x = colonne, y = rangée, de 0 à ${MAP_SIZE - 1}). Fenêtre de ${MAX_MAP_SIDE}×${MAX_MAP_SIDE} cases au plus. Vues : carte (légende renvoyée avec), ou un chiffre 0-9 par case pour valeur (du terrain), pollution, delinquance, trafic (sur les voies) ; electricite et eau montrent + (desservi) ou - (privé) sur les zones et bâtiments.`,
+      description: `Carte de la ville en texte, une lettre par case (x = colonne, y = rangée, de 0 à ${MAP_SIZE - 1}). Fenêtre de ${MAX_MAP_SIDE}×${MAX_MAP_SIDE} cases au plus. Vues : carte (légende renvoyée avec), ou un chiffre 0-9 par case pour valeur (du terrain), pollution (de l’air), eau-polluee (sur les cases d’eau ; la rivière coule vers les y croissants), delinquance, trafic (sur les voies) ; electricite et eau montrent + (desservi) ou - (privé) sur les zones et bâtiments.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -443,6 +445,7 @@ export function gameTools(host: GameHost): McpTool[] {
             landValue,
             crime: life.crime,
             pollution: life.pollution,
+            waterPollution: life.waterPollution,
             ruins: life.ruins,
             traffic,
             fires: snap.fires,
