@@ -194,16 +194,11 @@ impl Budget {
             "Transports en commun",
             sim.transit.monthly_upkeep(),
         ));
-        let (pay, grand_upkeep) = crate::grand::monthly_costs(sim);
+        let pay = crate::grand::monthly_costs(sim);
         expenses.push(line(
             "grands-projets-contributions",
             "Contributions aux grands projets",
             pay.iter().fold(0.0, |a, b| a + b),
-        ));
-        expenses.push(line(
-            "grands-projets-entretien",
-            "Entretien des grands projets",
-            grand_upkeep,
         ));
         let civic = civic_buildings(&sim.structures, &sim.modules, sim.size);
         for t in CIVIC_STRUCTURES {

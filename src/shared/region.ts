@@ -8,14 +8,15 @@ import type { NetworkStats } from './utilities';
  * routes qui franchissent la frontière (travailleurs, commerce).
  *
  * Les grands projets partagés (aéroport, port, université) sont dans `RegionData.projects` :
- * une ville les accueille, toutes les financent, et la simulation calcule leurs effets
- * selon la distance (sim-rs/src/grand.rs).
+ * chacun occupe une case entière de la région (à la place d'une ville), choisie par le
+ * joueur sur l'écran de la région ; toutes les villes les financent, et la simulation
+ * calcule leurs effets selon la distance au site (sim-rs/src/grand.rs).
  */
 
 /** Villes par côté de la région (4 × 4 = 16 villes). */
 export const REGION_SIZE = 4;
 /** Version du fichier de région, à augmenter (avec une conversion) si un champ change de sens. */
-export const REGION_VERSION = 1;
+export const REGION_VERSION = 2;
 
 /** Côtés d'une carte : n = ligne y = 0, s = dernière ligne, o = colonne x = 0, e = dernière colonne. */
 export type Side = 'n' | 'e' | 's' | 'o';
@@ -120,13 +121,13 @@ export interface RegionCity {
   thumb: string | null;
 }
 
-/** Grand projet partagé (aéroport régional…), accueilli par une ville et financé par toutes. */
+/** Grand projet partagé (aéroport régional…) : il occupe une case de la région, toutes les villes le financent. */
 export interface GrandProject {
   /** Une seule construction de chaque genre par région : l'identifiant est le genre. */
   id: string;
   /** Genre : clé de GRAND_PROJECTS. */
   type: GrandKey;
-  /** Ville qui l'accueille. */
+  /** Case de la région qu'il occupe (aucune ville ne peut y être fondée). */
   slot: number;
   /** Avancement du chantier, de 0 à 1 (contributions / coût). */
   progress: number;
@@ -150,34 +151,32 @@ export const GRAND_KEYS: readonly GrandKey[] = ['aeroport', 'port', 'universite'
 /** Fiche d'un grand projet, pour l'affichage (les règles sont dans sim-rs/src/grand.rs). */
 export interface GrandInfo {
   name: string;
-  /** Emprise : w tuiles le long de x, h le long de y. */
-  w: number;
-  h: number;
   /** Ce qu'il apporte, en une phrase. */
   pitch: string;
-  /** Condition de pose en plus de la place libre. */
-  rule?: string;
+  /** Condition sur la case choisie. */
+  rule: string;
+  /** Habitants qu'il faut dans toute la région (copie de sim-rs/src/grand.rs). */
+  minPopulation: number;
 }
 
 export const GRAND_PROJECTS: Record<GrandKey, GrandInfo> = {
   aeroport: {
     name: 'Grand aéroport',
-    w: 10,
-    h: 5,
-    pitch: 'Commerce et industrie dans toute la région, redevances pour la ville hôte. Bruyant.',
+    pitch: 'Commerce et industrie dans toute la région, redevances pour les villes voisines.',
+    rule: 'Une case surtout en terre ferme (au moins 70 % à bâtir).',
+    minPopulation: 6000,
   },
   port: {
     name: 'Port de commerce',
-    w: 6,
-    h: 4,
-    pitch: 'Forte demande industrielle autour de lui, droits de port pour la ville hôte.',
-    rule: 'Doit border l’eau (rivière ou lac).',
+    pitch: 'Forte demande industrielle autour de lui, droits de port pour les villes voisines.',
+    rule: 'Une case avec de l’eau (rivière ou lac) pour les quais.',
+    minPopulation: 4000,
   },
   universite: {
     name: 'Université',
-    w: 5,
-    h: 5,
-    pitch: 'Attire des habitants dans la ville hôte et ses voisines, frais d’inscription.',
+    pitch: 'Attire des habitants dans les villes proches, frais d’inscription pour les voisines.',
+    rule: 'Une case avec au moins 40 % de terrain à bâtir.',
+    minPopulation: 3000,
   },
 };
 
@@ -185,8 +184,9 @@ export const GRAND_PROJECTS: Record<GrandKey, GrandInfo> = {
 export interface ContextProject {
   type: GrandKey;
   slot: number;
+  /** Nom de la case qui accueille le projet. */
   hostName: string;
-  /** Distance en villes entre la ville jouée et l'hôte. */
+  /** Distance en cases de région entre la ville jouée et le site. */
   distance: number;
   /** Ce que les autres villes que la ville jouée ont versé. */
   fundedOthers: number;
@@ -198,7 +198,8 @@ export interface GrandStatus {
   type: GrandKey;
   name: string;
   state: 'libre' | 'chantier' | 'termine';
-  here: boolean;
+  /** Case de la région qu'il occupe, une fois lancé. */
+  slot: number | null;
   hostName: string;
   distance: number;
   cost: number;
@@ -206,16 +207,11 @@ export interface GrandStatus {
   progress: number;
   pledge: number;
   paid: number;
-  at: [number, number, number, number] | null;
-  operating: boolean;
   note: string;
+  /** Ce qu'il apporte (ou apportera) à la ville jouée ; pas encore lancé : à une voisine du site. */
   effect: { r: number; c: number; i: number; monthly: number };
   minPopulation: number;
   regionPopulation: number;
-  siteCost: number;
-  upkeep: number;
-  w: number;
-  h: number;
 }
 
 /** Contributions mensuelles proposées (§ par mois). */
@@ -419,8 +415,8 @@ export function spareOf(
 export interface RegionReport {
   summary: CitySummary;
   links: Record<Side, BorderLinks>;
-  /** Grands projets accueillis ou financés par la ville. */
-  projects: { type: GrandKey; here: boolean; paid: number }[];
+  /** Grands projets financés par la ville (total versé). */
+  projects: { type: GrandKey; paid: number }[];
   /** Vignette : une valeur par case (voir THUMB). */
   thumb: Uint8Array;
 }
@@ -482,20 +478,80 @@ export const GRAND_COSTS: Record<GrandKey, number> = {
   universite: 50_000,
 };
 
+/** Grand projet qui occupe une case de la région, s'il y en a un. */
+export function projectAt(region: RegionData, slot: number): GrandProject | undefined {
+  return region.projects.find((p) => p.slot === slot);
+}
+
+/** Habitants de toute la région, d'après les résumés des villes. */
+export function regionPopulationOf(region: RegionData): number {
+  return region.cities
+    .filter((c) => c.gameId && c.summary)
+    .reduce((a, c) => a + (c.summary?.population ?? 0), 0);
+}
+
+/** Ce que la nature offre sur une case, pour les conditions des grands projets. */
+export interface SiteLand {
+  /** Part de la case où l'on peut bâtir (0 à 1). */
+  buildable: number;
+  /** Cases d'eau. */
+  water: number;
+}
+
 /**
- * Met à jour les grands projets du fichier de région avec le rapport de la ville jouée :
- * projets qu'elle accueille (ajoutés, ou retirés s'ils ont disparu de sa carte) et ses
- * contributions. Renvoie les projets qui viennent de se terminer.
+ * Pourquoi on ne peut pas lancer ce grand projet sur cette case, ou undefined.
+ * `played` : case de la ville en cours (même vide, elle est réservée).
+ */
+export function siteProblem(
+  region: RegionData,
+  type: GrandKey,
+  slot: number,
+  land: SiteLand,
+  played: number | null,
+): string | undefined {
+  const info = GRAND_PROJECTS[type];
+  const other = region.projects.find((p) => p.type === type);
+  if (other) {
+    const where = region.cities[other.slot]?.name ?? `case ${other.slot + 1}`;
+    return `Déjà lancé à ${where}`;
+  }
+  const city = region.cities[slot];
+  if (!city || city.gameId || slot === played) return 'Il y a une ville sur cette case';
+  if (projectAt(region, slot)) return 'Un autre grand projet occupe cette case';
+  const pop = regionPopulationOf(region);
+  if (pop < info.minPopulation) {
+    return `Il faut ${info.minPopulation.toLocaleString('fr-FR')} habitants dans la région (aujourd’hui ${Math.round(pop).toLocaleString('fr-FR')})`;
+  }
+  if (type === 'aeroport' && land.buildable < 0.7) return 'Trop d’eau pour les pistes';
+  if (type === 'port' && land.water < 150) return 'Pas assez d’eau pour les quais';
+  if (type === 'universite' && land.buildable < 0.4) return 'Pas assez de terrain à bâtir';
+  return undefined;
+}
+
+/** Lance un grand projet sur une case libre de la région (chantier à 0 %). */
+export function launchProject(region: RegionData, type: GrandKey, slot: number): void {
+  region.projects.push({ id: type, type, slot, progress: 0, contributions: {} });
+}
+
+/**
+ * Anciennes régions (version 1) : les grands projets étaient posés dans une ville. Ils
+ * occupent désormais une case libre : ceux qui sont dans une ville sont retirés (les
+ * villes gardent ce qu'elles ont versé, qui comptera pour le prochain chantier du même genre).
+ */
+export function migrateRegion(region: RegionData): RegionData {
+  if (region.version < 2) {
+    region.projects = region.projects.filter((p) => !region.cities[p.slot]?.gameId);
+    region.version = 2;
+  }
+  return region;
+}
+
+/**
+ * Met à jour les grands projets du fichier de région avec les versements de la ville jouée.
+ * Renvoie les projets qui viennent de se terminer.
  */
 export function mergeProjects(region: RegionData, slot: number, report: RegionReport): GrandKey[] {
   const before = new Map(region.projects.map((p) => [p.type, p.progress]));
-  const hosted = new Set(report.projects.filter((p) => p.here).map((p) => p.type));
-  region.projects = region.projects.filter((p) => p.slot !== slot || hosted.has(p.type));
-  for (const type of hosted) {
-    if (!region.projects.some((p) => p.type === type)) {
-      region.projects.push({ id: type, type, slot, progress: 0, contributions: {} });
-    }
-  }
   for (const p of region.projects) {
     const mine = report.projects.find((r) => r.type === p.type);
     if (mine && mine.paid > 0) p.contributions[slot] = mine.paid;

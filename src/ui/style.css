@@ -1766,3 +1766,20 @@ body.paused #date {
 .hall-choice button {
   flex: 1;
 }
+
+/* Grands projets sur une case libre de la région. */
+#region-info .grand-site {
+  margin: 6px 0;
+  padding: 4px 6px;
+  border: var(--px) solid var(--dark);
+}
+#region-info .grand-site small {
+  display: block;
+  color: var(--ink-soft);
+}
+#region-info .grand-site.off b {
+  color: var(--ink-soft);
+}
+#region-info .grand-bar {
+  margin: 4px 0;
+}

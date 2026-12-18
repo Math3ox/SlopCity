@@ -607,7 +607,7 @@ impl Simulation {
 
     fn close_month(&mut self) {
         let report = self.budget.report(self);
-        let (pay, _) = crate::grand::monthly_costs(self);
+        let pay = crate::grand::monthly_costs(self);
         for (k, p) in pay.iter().enumerate() {
             self.grand.paid[k] += p;
         }
@@ -765,6 +765,7 @@ impl Simulation {
                 }
             }
         }
+        crate::grand::clear_legacy_sites(&mut sim.structures);
         for (name, grid) in layers {
             sim.life.load_layer(name, grid);
         }
@@ -856,28 +857,6 @@ impl Simulation {
             let v = self.structures[self.idx(x, y)];
             let t = structure_type(v);
             if t == st::NONE {
-                continue;
-            }
-            if t == st::GRAND {
-                let kind = v & 15;
-                let Some(o) = crate::grand::grand_origin(&self.structures, self.size, kind) else {
-                    continue;
-                };
-                let oi = self.idx(o.0, o.1);
-                if buildings.iter().any(|b| b.0 == oi) {
-                    continue;
-                }
-                let status = &crate::grand::statuses(self)[kind as usize];
-                if status.funded > 0.0 {
-                    return self.refuse(
-                        &format!("{} : déjà financé, il ne se démolit plus", status.name),
-                        0.0,
-                    );
-                }
-                grand_cost += crate::grand::grand_spec(kind)
-                    .map(|s| s.site_cost / 10.0)
-                    .unwrap_or(0.0);
-                buildings.push((oi, crate::grand::grand_footprint(kind, o.0, o.1)));
                 continue;
             }
             if t == st::LANDMARK {
@@ -1076,37 +1055,6 @@ impl Simulation {
         let mut e = Self::edits();
         self.set(&mut e, Layer::Modules, i, bits | (1 << module));
         self.commit(e, m.cost, false)
-    }
-
-    /// Lance un grand projet régional, coin haut de son emprise en `at`.
-    pub fn place_grand(&mut self, kind: u8, at: (i64, i64)) -> ActionResult {
-        let Some(spec) = crate::grand::grand_spec(kind) else {
-            return self.refuse("Grand projet inconnu", 0.0);
-        };
-        if let Some(p) = crate::grand::placement_problem(self, kind, at.0, at.1) {
-            return self.refuse(&p, 0.0);
-        }
-        let cost = spec.site_cost;
-        if cost > self.funds {
-            return self.refuse("Pas assez d’argent", cost);
-        }
-        let mut e = Self::edits();
-        for y in at.1 - 1..=at.1 + spec.h {
-            for x in at.0 - 1..=at.0 + spec.w {
-                if in_bounds(x, y, self.size) {
-                    let i = self.idx(x, y);
-                    self.set(&mut e, Layer::Trees, i, 0);
-                }
-            }
-        }
-        let v = crate::grand::encode_grand(kind);
-        for (x, y) in crate::grand::grand_footprint(kind, at.0, at.1) {
-            let i = self.idx(x, y);
-            self.set(&mut e, Layer::Structures, i, v);
-            self.set(&mut e, Layer::Zones, i, 0);
-            self.set(&mut e, Layer::Nets, i, 0);
-        }
-        self.commit(e, cost, false)
     }
 
     /// Construit le monument de ce genre (débloqué par un palier), coin haut en `at`.

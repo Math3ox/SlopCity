@@ -199,8 +199,6 @@ export interface SimApi {
   ): { info: DistrictInfo; landValue: Uint8Array };
   /** Peint un quartier (0 = retirer) sur le rectangle entre deux tuiles. Gratuit, annulable. */
   paintDistrict(from: Tile, to: Tile, id: number): ActionResult;
-  /** Lance un grand projet régional (genre 0 aéroport, 1 port, 2 université), coin haut en `at`. */
-  placeGrand(kind: number, at: Tile): ActionResult;
   /** Contribution mensuelle de la ville à un grand projet. Renvoie le nouvel état. */
   setGrandPledge(kind: number, amount: number): GrandStatus[];
   /** Grands projets vus de la ville jouée. */

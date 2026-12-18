@@ -23,13 +23,7 @@ import {
   structureType,
 } from '../shared/utilities';
 import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
-import {
-  GRAND_SITE_COST,
-  grandFootprint,
-  grandKey,
-  grandKindOf,
-  grandPlacementProblem,
-} from '../shared/grand';
+import { grandKindOf } from '../shared/grand';
 import {
   LANDMARKS,
   landmarkFootprint,
@@ -64,7 +58,6 @@ export type ToolName =
   | 'boules'
   | 'district'
   | 'undistrict'
-  | 'grand'
   /** Tracé d'une ligne de transports en commun : les clics vont au panneau des transports. */
   | 'transit'
   | 'landmark';
@@ -166,8 +159,6 @@ export class ToolController {
   private mouseY = -1;
   private funds = 0;
   private busy = false;
-  /** Genre du grand projet posé par l'outil 'grand'. */
-  grandKind = 0;
   /** Rayon d'action dessiné au sol pendant la pose (branché par main). */
   range: RangeRenderer | undefined;
   /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
@@ -269,15 +260,8 @@ export class ToolController {
     this.setTool('landmark');
   }
 
-  /** Prend l'outil de pose du grand projet de ce genre. */
-  placeGrand(kind: number): void {
-    this.grandKind = kind;
-    this.setTool('grand');
-  }
-
   /** Emprise d'un bâtiment de l'outil courant posé avec son coin en `at`, ou null. */
   private toolFootprint(at: Tile): Tile[] | null {
-    if (this.tool === 'grand') return grandFootprint(this.grandKind, at.x, at.y);
     if (this.tool === 'landmark') return landmarkFootprint(this.landmarkKind, at.x, at.y);
     const structure = STRUCTURE_TOOLS[this.tool];
     return structure !== undefined ? footprint(structure, at.x, at.y) : null;
@@ -384,10 +368,6 @@ export class ToolController {
   }
 
   private plannedCost(tiles: Tile[]): number {
-    if (this.tool === 'grand') {
-      const key = grandKey(this.grandKind);
-      return key ? GRAND_SITE_COST[key] : 0;
-    }
     if (this.tool === 'landmark') return LANDMARKS[this.landmarkKind]?.cost ?? 0;
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined) return STRUCTURES[structure].cost;
@@ -417,12 +397,6 @@ export class ToolController {
       if (this.zones.zones[i]) zoned++;
       if (this.utilities.nets[i]) nets++;
       const v = this.utilities.structures[i] ?? 0;
-      const grand = grandKindOf(v);
-      if (grand >= 0) {
-        const key = grandKey(grand);
-        buildings.set(`grand-${grand}`, key ? GRAND_SITE_COST[key] / 10 : 0);
-        continue;
-      }
       const landmark = landmarkKindOf(v);
       if (landmark >= 0) {
         buildings.set(`monument-${landmark}`, (LANDMARKS[landmark]?.cost ?? 0) / 10);
@@ -456,7 +430,6 @@ export class ToolController {
     if (structure !== undefined && isCivic(structure)) return 0x8fb0ff;
     if (this.tool === 'district') return this.ui.districtColor?.() ?? 0xffffff;
     if (this.tool === 'undistrict') return 0xd0c8b8;
-    if (this.tool === 'grand') return 0xc89cff;
     if (this.tool === 'transit') {
       const t = this.hovered();
       const road = t ? (this.roads.roads[tileIndex(t.x, t.y)] ?? 0) : 0;
@@ -487,17 +460,6 @@ export class ToolController {
         structure,
         anchor.x,
         anchor.y,
-        this.terrain,
-        this.roads.roads,
-        this.utilities.structures,
-      );
-      color = blocked ? 0xe5484d : this.toolColor();
-    }
-    if (this.tool === 'grand' && hovered && !this.start) {
-      const blocked = grandPlacementProblem(
-        this.grandKind,
-        hovered.x,
-        hovered.y,
         this.terrain,
         this.roads.roads,
         this.utilities.structures,
@@ -600,10 +562,7 @@ export class ToolController {
       if (zone !== undefined) result = await this.sim.zone(start, current, zone);
       else if (net !== undefined) result = await this.sim.layNet(net, start, current);
       else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
-      else if (this.tool === 'grand') {
-        result = await this.sim.placeGrand(this.grandKind, start);
-        if (result.ok) this.setTool('select');
-      } else if (this.tool === 'landmark') {
+      else if (this.tool === 'landmark') {
         result = await this.sim.placeLandmark(this.landmarkKind, start);
         if (result.ok) this.setTool('select');
       } else if (ROAD_TOOLS[this.tool] !== undefined) {

@@ -6,6 +6,10 @@ import {
   type RegionReport,
   createRegion,
   mergeProjects,
+  launchProject,
+  migrateRegion,
+  projectAt,
+  siteProblem,
   neighborSlot,
   regionContext,
   sideToward,
@@ -279,27 +283,66 @@ describe('grands projets', () => {
     expect(c(far)).toBeGreaterThan(c(none));
   });
 
-  it('le rapport de la ville hôte inscrit le projet et ses contributions dans la région', () => {
+  it('un projet lancé sur une case libre se finance par les villes, versements inscrits dans la région', () => {
     const r = region();
+    const land = { buildable: 1, water: 0 };
+    // Cases 6 et 7 sans ville, case 5 jouée.
+    for (const k of [6, 7]) {
+      const c = r.cities[k];
+      if (c) c.gameId = null;
+    }
+    // Ni sur une ville, ni deux fois le même genre ; assez d'habitants dans la région.
+    expect(siteProblem(r, 'universite', 0, land, 5)).toMatch(/ville/);
+    expect(siteProblem(r, 'aeroport', 6, land, 5)).toBeUndefined();
+    for (const c of r.cities) if (c.summary) c.summary.population = 100;
+    expect(siteProblem(r, 'aeroport', 6, land, 5)).toMatch(/habitants/);
+    for (const c of r.cities) if (c.summary) c.summary.population = 1000;
+    expect(siteProblem(r, 'universite', 6, land, 5)).toBeUndefined();
+    expect(siteProblem(r, 'port', 6, land, 5)).toMatch(/eau/);
+    launchProject(r, 'universite', 6);
+    expect(siteProblem(r, 'universite', 7, land, 5)).toMatch(/Déjà lancé/);
+    expect(projectAt(r, 6)?.type).toBe('universite');
+
     const sim = citySim(r, 5);
-    sim.engine.setFunds(100_000);
-    const placed = JSON.parse(sim.engine.placeGrand(2, 2, 2)) as { ok: boolean };
-    expect(placed.ok).toBe(true);
     sim.engine.setGrandPledge(2, 1000);
     for (let d = 0; d < 31; d++) sim.step();
     const report = JSON.parse(sim.engine.regionReport()) as RegionReport;
     mergeProjects(r, 5, report);
     expect(r.projects).toEqual([
-      { id: 'universite', type: 'universite', slot: 5, progress: 0.02, contributions: { 5: 1000 } },
+      { id: 'universite', type: 'universite', slot: 6, progress: 0.02, contributions: { 5: 1000 } },
     ]);
-    // Une voisine voit le chantier et ce qui a déjà été versé.
-    const ctx = regionContext(r, 6);
+    // Une autre ville voit le chantier et ce qui a déjà été versé.
+    const ctx = regionContext(r, 7);
     expect(ctx.projects[0]).toMatchObject({
       type: 'universite',
-      hostName: r.cities[5]?.name,
+      hostName: r.cities[6]?.name,
       distance: 1,
       fundedOthers: 1000,
     });
+  });
+
+  it('une ancienne région perd les projets posés dans une ville', () => {
+    const r = region();
+    const free = r.cities[9];
+    if (free) free.gameId = null;
+    r.version = 1;
+    r.projects.push({
+      id: 'port',
+      type: 'port',
+      slot: 5,
+      progress: 0.3,
+      contributions: { 5: 18_000 },
+    });
+    r.projects.push({
+      id: 'universite',
+      type: 'universite',
+      slot: 9,
+      progress: 0,
+      contributions: {},
+    });
+    migrateRegion(r);
+    expect(r.version).toBe(2);
+    expect(r.projects.map((p) => p.type)).toEqual(['universite']);
   });
 
   it('les bords de carte font la bonne longueur', () => {

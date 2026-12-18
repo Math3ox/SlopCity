@@ -345,7 +345,7 @@ pub fn visitors(sim: &Simulation) -> Visitors {
             });
         }
         for s in crate::grand::statuses(sim) {
-            if s.state != "termine" || !(s.here && s.operating || !s.here && s.distance <= 2.0) {
+            if s.state != "termine" || s.distance > 2.0 {
                 continue;
             }
             let n = match s.kind {

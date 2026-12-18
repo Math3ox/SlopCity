@@ -14,8 +14,15 @@ import {
   sideToward,
   slotXY,
   spareOf,
+  GRAND_KEYS,
   GRAND_PROJECTS,
+  GRAND_COSTS,
+  type GrandKey,
+  launchProject,
   mergeProjects,
+  projectAt,
+  siteProblem,
+  slotDistance,
 } from '../shared/region';
 import { newGameId, toBase64 } from '../shared/save';
 import { newRegion, rememberHomeRegion } from './homeRegion';
@@ -56,6 +63,8 @@ interface RegionHost {
   saveCurrent(): Promise<boolean>;
   /** La ville jouée vient de changer d'accords : nouveaux services à afficher. */
   onServices(services: Uint8Array): void;
+  /** Un grand projet vient d'être lancé ou retiré : le panneau des grands projets suit. */
+  onProjects(): void;
   /** On zoome dans la ville jouée depuis la carte : retour en ville, centré sur cette case. */
   enterCity(tileX: number, tileY: number): void;
 }
@@ -225,6 +234,22 @@ export class RegionScreen {
     if (firstVisit && this.played) this.focus(this.played.slot, OPEN_S);
   }
 
+  /** Ouvre la région, sur une case choisie (la case d'un grand projet) ou la vue d'ensemble. */
+  async openAt(slot: number | null): Promise<void> {
+    await this.toggle(true);
+    if (!this.region) return;
+    if (slot === null) {
+      this.selected = null;
+      this.zoom = 1;
+      this.pan = { x: 0, y: 0 };
+      this.draw();
+    } else {
+      this.selected = slot;
+      this.focus(slot, OPEN_S);
+    }
+    this.renderInfo();
+  }
+
   /**
    * Dézoom depuis la ville : la carte de la région s'ouvre à l'échelle de la ville, centrée
    * sur la case regardée, puis recule jusqu'à montrer la ville entière et ses voisines.
@@ -392,18 +417,21 @@ export class RegionScreen {
     mark(this.hovered, '#f4e8cc', 2);
     if (this.played?.region.id === region.id) mark(this.played.slot, '#d09a1c', 2);
     mark(this.selected, '#ffffff', 3);
-    // Noms des villes construites.
+    // Noms des villes construites et des grands projets.
     ctx.font = `${16 * dpr}px 'SlopCity Pixel', monospace`;
     ctx.textAlign = 'center';
     for (const city of region.cities) {
-      if (!city.gameId) continue;
+      const project = projectAt(region, city.slot);
+      if (!city.gameId && !project) continue;
       // Au plus près, le nom cacherait la ville : il remonte vers le haut de sa case.
       const { x, y } = slotXY(city.slot);
       const n = region.citySize;
       const f = this.view.s > 4 ? 0.12 : 0.5;
       const p = tileToScreen(phys, x * n + n * f, y * n + n * f);
       if (f < 0.5) p.y += 20 * dpr;
-      const label = `${city.name} · ${fmt(city.summary?.population ?? 0)}`;
+      const label = project
+        ? `${GRAND_PROJECTS[project.type].name} · ${project.progress >= 1 ? 'en service' : `chantier ${Math.floor(project.progress * 100)} %`}`
+        : `${city.name} · ${fmt(city.summary?.population ?? 0)}`;
       ctx.lineWidth = 4 * dpr;
       ctx.strokeStyle = 'rgba(30, 20, 12, 0.85)';
       ctx.strokeText(label, p.x, p.y);
@@ -443,6 +471,11 @@ export class RegionScreen {
     const city = region.cities[slot];
     if (!city) return;
     const isPlayed = this.played?.region.id === region.id && this.played.slot === slot;
+    const project = projectAt(region, slot);
+    if (project && !city.gameId) {
+      this.info.innerHTML = this.projectCard(region, project.type, slot);
+      return;
+    }
     if (!city.gameId) {
       const here = isPlayed
         ? '<p>C’est la carte de la ville en cours : elle apparaîtra ici dès qu’elle aura une rue.</p>'
@@ -453,6 +486,7 @@ export class RegionScreen {
       this.info.innerHTML = `
         <h3>${isPlayed ? esc(city.name) : 'Terrain libre'}</h3>
         ${here}
+        ${isPlayed ? '' : this.launchText(region, slot)}
         ${this.resourcesText(slot)}`;
       return;
     }
@@ -477,14 +511,7 @@ export class RegionScreen {
           return `<span>${SIDE_NAMES[side]} : ${parts.length ? parts.join(', ') : '–'}</span>`;
         }).join('')}</p>`
       : '';
-    const hosted = region.projects
-      .filter((p) => p.slot === slot)
-      .map(
-        (p) =>
-          `${GRAND_PROJECTS[p.type].name} (${p.progress >= 1 ? 'terminé' : `${Math.floor(p.progress * 100)} %`})`,
-      );
-    const grand = hosted.length ? `<p>Accueille : ${esc(hosted.join(', '))}</p>` : '';
-    let body = `<h3>${esc(city.name)}${isPlayed ? ' <small>(ville en cours)</small>' : ''}</h3>${rows}${links}${grand}${this.resourcesText(slot)}`;
+    let body = `<h3>${esc(city.name)}${isPlayed ? ' <small>(ville en cours)</small>' : ''}</h3>${rows}${links}${this.resourcesText(slot)}`;
     if (isPlayed) body += this.playedDetails();
     else {
       body += `<button data-act="play">Jouer cette ville</button>`;
@@ -533,10 +560,53 @@ export class RegionScreen {
       <ul class="res-notes">${assets.map((a) => `<li>${a}</li>`).join('')}</ul>`;
   }
 
+  /** Construire un grand projet sur une case libre : chaque genre, et pourquoi c'est impossible. */
+  private launchText(region: RegionData, slot: number): string {
+    const r = slotResources(region, slot);
+    const land = { buildable: r.buildable / r.tiles, water: r.water };
+    const played = this.played?.region.id === region.id ? this.played.slot : null;
+    const rows = GRAND_KEYS.map((type) => {
+      const info = GRAND_PROJECTS[type];
+      const problem = siteProblem(region, type, slot, land, played);
+      return `<div class="grand-site${problem ? ' off' : ''}">
+        <b>${esc(info.name)}</b> <small>chantier ${fmt(GRAND_COSTS[type])} § financé par toute la région</small>
+        <p>${esc(info.pitch)}</p>
+        ${problem ? `<small>${esc(problem)}</small>` : `<button data-act="launch" data-type="${type}">Construire ici</button>`}
+      </div>`;
+    }).join('');
+    return `<h4>Ou y construire un grand projet</h4>
+      <p class="hint">Il occupe toute la case. Ses voisines en profitent le plus ; les villes le financent depuis leur panneau Grands projets (I).</p>
+      ${rows}`;
+  }
+
+  /** Fiche d'une case occupée par un grand projet. */
+  private projectCard(region: RegionData, type: GrandKey, slot: number): string {
+    const info = GRAND_PROJECTS[type];
+    const p = projectAt(region, slot);
+    if (!p) return '';
+    const done = p.progress >= 1;
+    const paid = Object.entries(p.contributions)
+      .filter(([, v]) => v > 0)
+      .map(([s, v]) => `<li>${esc(region.cities[Number(s)]?.name ?? '?')} : ${fmt(v)} §</li>`)
+      .join('');
+    const played = this.played?.region.id === region.id ? this.played : null;
+    const away = played ? slotDistance(played.slot, slot) : null;
+    return `
+      <h3>${esc(info.name)} <small>(case de ${esc(region.cities[slot]?.name ?? '?')})</small></h3>
+      <p>${esc(info.pitch)}</p>
+      <p>${done ? 'En service.' : `Chantier : ${Math.floor(p.progress * 100)} % de ${fmt(GRAND_COSTS[type])} §.`}</p>
+      <div class="grand-bar"><i style="width:${Math.round(p.progress * 100)}%"></i></div>
+      ${away !== null ? `<p>À ${away} case${away > 1 ? 's' : ''} de la ville en cours${away === 1 ? ' : voisine directe, elle en profite le plus' : ''}.</p>` : ''}
+      <h4>Versements</h4>
+      <ul>${paid || '<li class="off">Aucune ville n’a encore versé. Contribution : panneau Grands projets (I) de chaque ville.</li>'}</ul>
+      ${p.progress > 0 ? '' : '<button class="flat" data-act="unlaunch">Retirer le projet (rien n’est encore versé)</button>'}
+      ${this.resourcesText(slot)}`;
+  }
+
   /** Grands projets de la région : où, et où en est le chantier. */
   private projectsText(region: RegionData): string {
     if (!region.projects.length)
-      return '<p class="hint">Aucun grand projet lancé. Une ville peut en lancer un depuis son panneau Grands projets (I).</p>';
+      return '<p class="hint">Aucun grand projet lancé. Cliquez une case libre pour y construire un grand aéroport, un port ou une université.</p>';
     const items = region.projects.map((p) => {
       const host = region.cities[p.slot]?.name ?? '?';
       const state = p.progress >= 1 ? 'terminé' : `chantier ${Math.floor(p.progress * 100)} %`;
@@ -628,6 +698,8 @@ export class RegionScreen {
     else if (act === 'found') await this.found();
     else if (act === 'play') await this.play();
     else if (act === 'cancel') await this.cancelDeal(btn.dataset.id ?? '');
+    else if (act === 'launch') await this.launch(btn.dataset.type as GrandKey);
+    else if (act === 'unlaunch') await this.unlaunch();
     else if (act === 'buy' || act === 'sell') {
       await this.sign(btn.dataset.res as Resource, act === 'sell');
     }
@@ -663,6 +735,57 @@ export class RegionScreen {
     city.name = byId<HTMLInputElement>('city-new-name').value.trim() || city.name;
     await writeRegion(region);
     await this.leaveFor(slot);
+  }
+
+  /** Lance un grand projet sur la case choisie. */
+  private async launch(type: GrandKey): Promise<void> {
+    const region = this.region;
+    const slot = this.selected;
+    if (!region || slot === null || !GRAND_KEYS.includes(type)) return;
+    const r = slotResources(region, slot);
+    const played = this.played?.region.id === region.id ? this.played.slot : null;
+    const problem = siteProblem(
+      region,
+      type,
+      slot,
+      { buildable: r.buildable / r.tiles, water: r.water },
+      played,
+    );
+    if (problem) {
+      this.host.toast(problem);
+      return;
+    }
+    launchProject(region, type, slot);
+    await this.projectsChanged(region);
+    this.host.toast(
+      `${GRAND_PROJECTS[type].name} lancé sur la case de ${region.cities[slot]?.name ?? '?'} : à financer depuis le panneau Grands projets (I)`,
+    );
+  }
+
+  /** Retire un grand projet que personne n'a encore financé. */
+  private async unlaunch(): Promise<void> {
+    const region = this.region;
+    const slot = this.selected;
+    if (!region || slot === null) return;
+    const p = projectAt(region, slot);
+    if (!p || p.progress > 0) return;
+    region.projects = region.projects.filter((q) => q !== p);
+    await this.projectsChanged(region);
+    this.host.toast(`${GRAND_PROJECTS[p.type].name} retiré`);
+  }
+
+  /** Les grands projets de la région ont changé : fichier, carte, et ville jouée. */
+  private async projectsChanged(region: RegionData): Promise<void> {
+    await writeRegion(region);
+    this.painting = paintRegion(region);
+    const played = this.played;
+    if (played && played.region.id === region.id) {
+      const r = await this.sim.setRegion(regionContext(played.region, played.slot));
+      this.host.onServices(r.services);
+      this.host.onProjects();
+    }
+    this.draw();
+    this.renderInfo();
   }
 
   private async play(): Promise<void> {

@@ -275,12 +275,6 @@ impl Engine {
         json(&self.sim.add_module((x as i64, y as i64), module))
     }
 
-    /// Lance un grand projet régional (genre 0 aéroport, 1 port, 2 université).
-    #[wasm_bindgen(js_name = placeGrand)]
-    pub fn place_grand(&mut self, kind: u8, x: f64, y: f64) -> String {
-        json(&self.sim.place_grand(kind, (x as i64, y as i64)))
-    }
-
     /// Prix et tracé d'une ligne de transports (mode 0 bus, 1 tram, 2 métro ; arrêts x, y à plat).
     #[wasm_bindgen(js_name = quoteLine)]
     pub fn quote_line(&self, mode: u8, stops: Vec<i32>) -> String {

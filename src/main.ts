@@ -455,15 +455,9 @@ async function boot(): Promise<void> {
   // Grands projets de la région : même place que les quartiers et les finances.
   const grandPanel = new GrandPanel(sim, {
     toast: (m) => toast(m),
-    place: (kind) => tools.placeGrand(kind),
-    focus([x, y, w, h]) {
-      const p = tileToWorld(x + w / 2, y + h / 2);
-      camera.x = p.x;
-      camera.y = p.y;
-      camera.apply();
-    },
-    onStatus(status) {
-      for (const st of status) buildingLayer.setGrandDone(st.kind, st.state === 'termine');
+    openRegion(slot) {
+      void grandPanel.toggle(false);
+      void regionScreen.openAt(slot);
     },
     onOpen(open) {
       if (!open) return;
@@ -707,6 +701,7 @@ async function boot(): Promise<void> {
       },
       saveCurrent: () => clock.save('auto'),
       onServices: (s) => utilityLayer.setServices(s),
+      onProjects: () => void grandPanel.refresh(),
       enterCity(tx, ty) {
         // Retour de la carte de la région : la ville au zoom le plus éloigné, sur cette case.
         const p = tileToWorld(tx, ty);

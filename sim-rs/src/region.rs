@@ -196,13 +196,11 @@ pub struct CitySummary {
     pub garbage_capacity: f64,
 }
 
-/// Grand projet accueilli ou financé par la ville, pour le fichier de région.
+/// Grand projet financé par la ville, pour le fichier de région.
 #[derive(Serialize)]
 pub struct ProjectReport {
     #[serde(rename = "type")]
     pub key: &'static str,
-    /// Vrai si la ville l'accueille sur sa carte.
-    pub here: bool,
     /// Total versé par la ville.
     pub paid: f64,
 }
@@ -776,10 +774,9 @@ impl RegionLink {
             links: self.links,
             projects: crate::grand::statuses(sim)
                 .into_iter()
-                .filter(|s| s.here || s.paid > 0.0)
+                .filter(|s| s.paid > 0.0)
                 .map(|s| ProjectReport {
                     key: s.key,
-                    here: s.here,
                     paid: s.paid,
                 })
                 .collect(),
