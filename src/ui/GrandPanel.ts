@@ -12,7 +12,7 @@ const money = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} §`;
 const pct = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)} %`;
 
 /** Icône de chaque genre dans la planche icones.png. */
-const ICONS = [37, 38, 39];
+const ICONS = [37, 38, 39, 46, 47];
 
 export interface GrandPanelHost {
   toast(message: string): void;
@@ -119,7 +119,18 @@ export class GrandPanel {
         : s.state === 'termine'
           ? 'Ici'
           : 'Ici, une fois fini';
-    p(`${where} : ${parts.length ? parts.join(', ') : 'rien (trop loin)'}.`, 'grand-effect');
+    if (s.plantPower > 0) {
+      // Centrale : le courant compte plus que la demande.
+      p(
+        s.state === 'termine'
+          ? `Électricité pour votre ville : ${s.power.toLocaleString('fr-FR')} cases sur ${s.plantPower.toLocaleString('fr-FR')}, selon vos versements.`
+          : `${s.plantPower.toLocaleString('fr-FR')} cases d’électricité, partagées entre les villes selon ce que chacune a versé.`,
+        'grand-effect',
+      );
+      if (parts.length) p(`${where} : ${parts.join(', ')}.`, 'grand-effect');
+    } else {
+      p(`${where} : ${parts.length ? parts.join(', ') : 'rien (trop loin)'}.`, 'grand-effect');
+    }
 
     if (s.state !== 'libre') {
       const bar = document.createElement('div');

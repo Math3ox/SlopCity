@@ -155,7 +155,7 @@ export const CIVIC: Record<CivicStructure, CivicSpec> = {
     modules: [
       {
         name: 'Incinérateur',
-        help: 'Brûle les ordures : la décharge ne se remplit presque plus, mais pollue',
+        help: 'Brûle les ordures : la décharge ne se remplit presque plus et produit un peu d’électricité (150 cases), mais pollue',
         cost: 2500,
         upkeep: 120,
         radius: 0,

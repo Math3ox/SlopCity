@@ -114,3 +114,45 @@ fn le_rapport_de_region_donne_les_versements() {
     assert_eq!(r.projects[0].key, "aeroport");
     assert_eq!(r.projects[0].paid, 500.0);
 }
+
+#[test]
+fn une_centrale_regionale_terminee_alimente_les_villes_au_prorata_de_leurs_versements() {
+    // Les autres villes ont versé 90 000 § sur 120 000 : la ville jouée finit le chantier.
+    let projects = serde_json::json!([{ "type": "nucleaire", "slot": 6, "hostName": "Valcourt", "distance": 1, "fundedOthers": 90_000 }]);
+    let mut sim = region_sim(50_000.0, projects);
+    assert!(sim.set_grand_pledge(NUCLEAR, 40_000.0));
+    // Une rue jusqu'au bord de la carte amène le courant.
+    sim.build_road((0, 10), (12, 10), road::STREET);
+    sim.zone((1, 11), (8, 12), zone::RESIDENTIAL);
+    assert_eq!(sim.power.capacity, 0.0);
+    run_first_month(&mut sim);
+    let s = &statuses(&sim)[NUCLEAR as usize];
+    assert_eq!(s.state, "termine");
+    // 30 000 sur 120 000 : un quart de la production.
+    assert_eq!(s.power, plant_power(NUCLEAR) / 4.0);
+    assert_eq!(sim.power.capacity, plant_power(NUCLEAR) / 4.0);
+    assert!(sim.services[at(2, 11, 32)] & service::POWER != 0);
+}
+
+#[test]
+fn sans_liaison_au_bord_le_courant_regional_n_arrive_pas() {
+    let projects = serde_json::json!([{ "type": "solaire", "slot": 6, "hostName": "Valcourt", "distance": 1, "fundedOthers": 60_000 }]);
+    let mut sim = region_sim(50_000.0, projects);
+    sim.set_grand_pledge(SOLAR, 10_000.0);
+    run_first_month(&mut sim);
+    let s = &statuses(&sim)[SOLAR as usize];
+    assert_eq!(s.state, "termine");
+    assert!(s.note.contains("bord"));
+    assert_eq!(sim.power.capacity, 0.0);
+}
+
+#[test]
+fn une_ancienne_sauvegarde_a_trois_projets_se_relit() {
+    let old: GrandSave = serde_json::from_value(
+        serde_json::json!({ "paid": [1.0, 2.0, 3.0], "pledge": [0, 0, 500] }),
+    )
+    .unwrap();
+    let g = GrandProjects::load(Some(&old));
+    assert_eq!(g.paid, [1.0, 2.0, 3.0, 0.0, 0.0]);
+    assert_eq!(g.pledge[2], 500.0);
+}

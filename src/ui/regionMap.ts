@@ -1,5 +1,5 @@
 import { REGION_SIZE, type RegionData, THUMB, citySeed, projectAt, slotXY } from '../shared/region';
-import { grandSiteThumb } from './grandSites';
+import { REACTOR_ANCHOR, REACTOR_R, TOWER_ANCHOR, TOWER_R, grandSiteThumb } from './grandSites';
 import { fromBase64 } from '../shared/save';
 import { Terrain } from '../shared/world';
 import { generateRegionTerrain, generateTrees, regionRiver } from '../sim/mapgen';
@@ -237,14 +237,114 @@ function blockOf(v: number): Block | null {
     case THUMB.Plant:
       return { h: 8, wall: [160, 156, 150], roof: [118, 114, 110], hw: 4 };
     case THUMB.Grand:
-      // Aéroport : pistes plates ; port : quais bas ; université : pierre et ardoise.
-      return level === 0
-        ? null
-        : level === 1
-          ? { h: 1, wall: [150, 120, 88], roof: [176, 160, 120], hw: 4 }
-          : { h: 4, wall: STONE, roof: [96, 104, 122], hw: 4 };
+      // Aéroport : pistes plates ; port : quais bas ; université : pierre et ardoise ;
+      // centrales : tours de refroidissement, réacteurs, miroirs (plats), tour solaire.
+      switch (level) {
+        case 0:
+        case 5:
+          return null;
+        case 1:
+          return { h: 1, wall: [150, 120, 88], roof: [176, 160, 120], hw: 4 };
+        case 3:
+        case 6:
+        case 7:
+        case 8:
+          // Béton au sol ; tours et réacteurs sont dessinés en entier sur leur case de repère.
+          return null;
+        default:
+          return { h: 4, wall: STONE, roof: [96, 104, 122], hw: 4 };
+      }
     default:
       return null;
+  }
+}
+
+type Put = (px: number, py: number, c: Rgb, k?: number) => void;
+
+/**
+ * Grands volumes ronds dessinés d'un bloc depuis leur case de repère (la plus en avant de
+ * l'emprise, peinte en dernier) : tour de refroidissement en hyperboloïde avec son panache,
+ * réacteur sous dôme, tour solaire et son foyer. (px, by) : sol au centre de la case repère.
+ */
+function drawLandmark(put: Put, lvl: number, px: number, by: number, shade: number): void {
+  const S = PAINT_S;
+  const ellipse = (cx: number, cy: number, hw: number, f: (dx: number, dy: number) => void) => {
+    for (let dy = -Math.ceil(hw / 2); dy <= Math.ceil(hw / 2); dy++)
+      for (let dx = -Math.ceil(hw); dx <= Math.ceil(hw); dx++)
+        if ((dx / hw) ** 2 + (dy / (hw / 2)) ** 2 <= 1) f(dx, dy);
+  };
+  const body = (
+    cx: number,
+    base: number,
+    height: number,
+    radius: (t: number) => number,
+    col: Rgb,
+  ) => {
+    // Colonnes verticales, éclairées à gauche ; le pied suit le bas de l'ellipse.
+    for (let yy = 0; yy < height; yy++) {
+      const t = yy / height;
+      const w = radius(t);
+      for (let dx = -Math.floor(w); dx <= Math.floor(w); dx++) {
+        const u = dx / Math.max(1, w);
+        const light = 1.08 - 0.42 * ((u + 1) / 2) ** 1.4;
+        const foot = Math.sqrt(Math.max(0, 1 - u * u)) * (w / 2);
+        put(cx + dx, Math.round(base + foot - yy), col, light * shade);
+      }
+    }
+  };
+  if (lvl === 7) {
+    // Centre de la tour : TOWER_ANCHOR cases en arrière en x et en y (même colonne d'écran).
+    const cy = by - TOWER_ANCHOR * S;
+    const R = TOWER_R * S * 1.41;
+    const H = Math.round(R * 2.3);
+    const concrete: Rgb = [218, 214, 204];
+    // Hyperboloïde : large au pied, étranglé aux trois quarts, évasé au sommet.
+    const radius = (t: number) => R * Math.sqrt(0.36 + ((t - 0.78) / 0.78) ** 2 * 0.64);
+    body(px, cy, H, radius, concrete);
+    // Ouverture au sommet, intérieur sombre, bord clair.
+    const top = cy - H;
+    const rt = radius(1);
+    ellipse(px, top, rt, (dx, dy) => put(px + dx, top + dy, [96, 94, 90]));
+    ellipse(px, top, rt, (dx, dy) => {
+      if ((dx / rt) ** 2 + (dy / (rt / 2)) ** 2 > 0.72) put(px + dx, top + dy, concrete, 1.1);
+    });
+    // Panache de vapeur qui monte et s'étale.
+    for (let k = 0; k < 9; k++) {
+      const pr = rt * (0.8 + k * 0.18);
+      const ox = Math.round(k * k * 0.5);
+      const oy = top - 4 - k * 6;
+      ellipse(px + ox, oy, pr, (dx, dy) => {
+        if (hash(dx + k * 31, dy, 40) < 0.85 - k * 0.07)
+          put(px + ox + dx, oy + dy, [240, 242, 244], dy < 0 ? 1 : 0.9);
+      });
+    }
+  } else if (lvl === 8) {
+    const cy = by - REACTOR_ANCHOR * S;
+    const R = REACTOR_R * S * 1.41;
+    const H = Math.round(R * 1.2);
+    const col: Rgb = [232, 228, 220];
+    body(px, cy, H, () => R, col);
+    // Dôme.
+    const top = cy - H;
+    for (let yy = 0; yy < R * 0.7; yy++) {
+      const w = R * Math.sqrt(Math.max(0, 1 - (yy / (R * 0.7)) ** 2));
+      for (let dx = -Math.floor(w); dx <= Math.floor(w); dx++) {
+        const u = dx / Math.max(1, R);
+        put(px + dx, Math.round(top + (w / 2) * 0 - yy), col, (1.1 - 0.35 * ((u + 1) / 2)) * shade);
+      }
+    }
+    ellipse(px, top, R, (dx, dy) => put(px + dx, top + dy, col, 1.04 * shade));
+  } else if (lvl === 6) {
+    // Tour solaire : fût élancé, récepteur éblouissant, halo.
+    const H = 92;
+    body(px, by, H, () => 2.5, [206, 202, 194]);
+    const top = by - H;
+    for (let yy = -6; yy < 4; yy++)
+      for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.hypot(dx, yy + 1);
+        if (d < 4.5) put(px + dx, top + yy, [255, 248, 200], 1);
+        else if (d < 7 && hash(dx, yy, 50) < 0.5) put(px + dx, top + yy, [255, 226, 120], 0.95);
+      }
   }
 }
 
@@ -449,6 +549,11 @@ export function paintRegion(region: RegionData): RegionPainting {
       let base: Rgb = pair?.[hash(x, y, 1) < 0.5 ? 0 : 1] ?? [0, 0, 0];
       // Pistes de l'aéroport : enrobé sombre.
       if (k === THUMB.Grand && v >> 4 === 0) base = [84, 86, 92];
+      // Dalles de béton sous les tours et les réacteurs.
+      if (k === THUMB.Grand && v >> 4 >= 6 && v >> 4 !== 5) base = [176, 174, 166];
+      if (k === THUMB.Grand && v >> 4 === 3) base = [176, 174, 166];
+      // Miroirs : verre bleu nuit, reflets du ciel.
+      if (k === THUMB.Grand && v >> 4 === 5) base = [64, 92, 140];
       for (let r = 0; r < 4; r++) {
         const [a, b] = ROWS[r] ?? [0, 0];
         for (let c = a; c < b; c++) {
@@ -456,6 +561,8 @@ export function paintRegion(region: RegionData): RegionPainting {
           if (water) {
             // Reflets, et eau plus sombre loin des berges.
             if (hash(px + c, py + r, 2) < 0.04) f = 1.25;
+          } else if (k === THUMB.Grand && v >> 4 === 5) {
+            if ((r + c) % 3 === 0) f *= 1.35;
           } else if (k === THUMB.Road || k === THUMB.Highway) {
             if (r === 0 || r === 3) f *= 1.15;
           } else if (hash(px + c, py + r, 3) < 0.12) f *= 0.93;
@@ -481,6 +588,10 @@ export function paintRegion(region: RegionData): RegionPainting {
           put(tx + 1, ty - 2, leaf, 0.85 * shade);
           put(tx, ty - 3, leaf, 1.15 * shade);
         }
+      }
+      if (k === THUMB.Grand && v >> 4 >= 6) {
+        drawLandmark(put, v >> 4, px, py + 2, shade);
+        continue;
       }
       const block = blockOf(v);
       if (!block) continue;

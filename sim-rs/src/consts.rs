@@ -300,6 +300,8 @@ pub fn is_civic(t: u8) -> bool {
 
 /// Module de la décharge qui brûle les ordures (bit dans `modules`).
 pub const INCINERATOR: u8 = 1;
+/// Cases alimentées par l'électricité d'un incinérateur (une centrale au charbon : 800).
+pub const INCINERATOR_POWER: f64 = 150.0;
 pub const LANDFILL_FULL: u8 = 255;
 
 pub const VALUE_WEIGHTS: [f64; CIVIC_COUNT] = [0.2, 0.2, 0.2, 0.2, 0.0];

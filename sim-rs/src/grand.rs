@@ -13,9 +13,23 @@ use crate::sim::Simulation;
 pub const AIRPORT: u8 = 0;
 pub const PORT: u8 = 1;
 pub const UNIVERSITY: u8 = 2;
-pub const GRAND_COUNT: usize = 3;
+/// Centrale nucléaire régionale (façon EPR / palier N4).
+pub const NUCLEAR: u8 = 3;
+/// Centrale solaire thermique à miroirs, autour d'une tour.
+pub const SOLAR: u8 = 4;
+pub const GRAND_COUNT: usize = 5;
 /// Clés des genres, comme dans `RegionData.projects[].type` côté TypeScript.
-pub const KEYS: [&str; GRAND_COUNT] = ["aeroport", "port", "universite"];
+pub const KEYS: [&str; GRAND_COUNT] = ["aeroport", "port", "universite", "nucleaire", "solaire"];
+
+/// Électricité produite par les centrales régionales terminées, en cases desservies,
+/// partagée entre les villes au prorata de ce qu'elles ont versé.
+pub fn plant_power(kind: u8) -> f64 {
+    match kind {
+        NUCLEAR => 20_000.0,
+        SOLAR => 6_000.0,
+        _ => 0.0,
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct GrandSpec {
@@ -36,6 +50,8 @@ pub fn grand_spec(kind: u8) -> Option<GrandSpec> {
         AIRPORT => Some(s("Grand aéroport", 80_000.0, 6000.0)),
         PORT => Some(s("Port de commerce", 60_000.0, 4000.0)),
         UNIVERSITY => Some(s("Université", 50_000.0, 3000.0)),
+        NUCLEAR => Some(s("Centrale nucléaire", 120_000.0, 10_000.0)),
+        SOLAR => Some(s("Centrale solaire à miroirs", 70_000.0, 5000.0)),
         _ => None,
     }
 }
@@ -57,6 +73,9 @@ pub fn grand_effect(kind: u8, distance: f64) -> (f64, f64, f64, f64) {
         (UNIVERSITY, 1) => (0.10, 0.05, 0.0, 350.0),
         (UNIVERSITY, 2) => (0.06, 0.02, 0.0, 0.0),
         (UNIVERSITY, 3) => (0.03, 0.0, 0.0, 0.0),
+        // Les centrales apportent surtout du courant ; un peu d'emplois autour du site.
+        (NUCLEAR, 1) => (0.0, 0.0, 0.05, 0.0),
+        (SOLAR, 1) => (0.0, 0.0, 0.02, 0.0),
         _ => (0.0, 0.0, 0.0, 0.0),
     }
 }
@@ -83,13 +102,21 @@ pub struct RegionProject {
     pub funded_others: f64,
 }
 
-/// Ce que la ville garde dans sa sauvegarde.
+/// Ce que la ville garde dans sa sauvegarde (listes : les anciennes parties en ont 3).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct GrandSave {
     /// Total versé par la ville à chaque genre de projet, depuis toujours.
-    pub paid: [f64; GRAND_COUNT],
+    pub paid: Vec<f64>,
     /// Contribution mensuelle choisie.
-    pub pledge: [f64; GRAND_COUNT],
+    pub pledge: Vec<f64>,
+}
+
+fn padded(v: &[f64]) -> [f64; GRAND_COUNT] {
+    let mut out = [0.0; GRAND_COUNT];
+    for (o, x) in out.iter_mut().zip(v) {
+        *o = *x;
+    }
+    out
 }
 
 #[derive(Clone, Debug, Default)]
@@ -130,6 +157,10 @@ pub struct GrandStatus {
     pub note: String,
     /// Ce que le projet apporte (ou apportera) à la ville jouée.
     pub effect: GrandEffect,
+    /// Centrales : électricité produite en tout, et part de la ville jouée (cases desservies).
+    #[serde(rename = "plantPower")]
+    pub plant_power: f64,
+    pub power: f64,
     #[serde(rename = "minPopulation")]
     pub min_population: f64,
     #[serde(rename = "regionPopulation")]
@@ -153,8 +184,8 @@ impl GrandProjects {
     pub fn load(save: Option<&GrandSave>) -> Self {
         match save {
             Some(s) => GrandProjects {
-                paid: s.paid,
-                pledge: s.pledge,
+                paid: padded(&s.paid),
+                pledge: padded(&s.pledge),
             },
             None => GrandProjects::default(),
         }
@@ -165,8 +196,8 @@ impl GrandProjects {
             return None;
         }
         Some(GrandSave {
-            paid: self.paid,
-            pledge: self.pledge,
+            paid: self.paid.to_vec(),
+            pledge: self.pledge.to_vec(),
         })
     }
 
@@ -222,10 +253,28 @@ pub fn statuses(sim: &Simulation) -> Vec<GrandStatus> {
                     "Il faut {} habitants dans la région",
                     crate::js::fr_one_decimal(spec.min_population)
                 )
+            } else if complete
+                && plant_power(kind) > 0.0
+                && sim.grand.paid[k] > 0.0
+                && !(0..4).any(|side| sim.region.links.get(side).power)
+            {
+                "Pour recevoir le courant, tirez une ligne électrique ou une rue jusqu’au bord de la carte"
+                    .to_string()
             } else {
                 String::new()
             };
+            let share = if funded > 0.0 {
+                sim.grand.paid[k] / funded.max(spec.cost)
+            } else {
+                0.0
+            };
             GrandStatus {
+                plant_power: plant_power(kind),
+                power: if complete {
+                    plant_power(kind) * share
+                } else {
+                    0.0
+                },
                 kind,
                 key: KEYS[k],
                 name: spec.name,
@@ -269,6 +318,11 @@ pub fn active_effects(sim: &Simulation) -> GrandEffect {
         out.monthly += s.effect.monthly;
     }
     out
+}
+
+/// Électricité que les centrales régionales terminées fournissent à la ville jouée.
+pub fn power_share(sim: &Simulation) -> f64 {
+    statuses(sim).iter().map(|s| s.power).sum::<f64>().floor()
 }
 
 /// Contributions de la ville à chaque genre de projet pour le mois.
