@@ -1,5 +1,6 @@
 import { Assets, Rectangle, Texture } from 'pixi.js';
 import chantierUrl from '../assets/chantier.png';
+import { pixelSharp } from './pixelSampling';
 
 /**
  * Animation de construction des bâtiments des zones (rendu seulement, la simulation n'en sait rien).
@@ -48,11 +49,7 @@ export interface ConstructionTextures {
 export async function loadConstructionTextures(): Promise<ConstructionTextures> {
   const atlas = await Assets.load<Texture>(chantierUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   const cell = (col: number) =>
     new Texture({ source, frame: new Rectangle(col * CELL_W, 0, CELL_W, CELL_H) });
   return {
