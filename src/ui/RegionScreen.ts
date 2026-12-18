@@ -76,6 +76,13 @@ interface RegionHost {
 const CITY_S = 14;
 /** Demi-largeur d'une case quand la région s'ouvre depuis la ville : la ville entière et ses voisines. */
 const OPEN_S = 3;
+/**
+ * Demi-largeur d'une case où arrive le dézoom depuis la ville : à peine plus loin que la
+ * ville au plus éloigné, pour que le joueur continue à reculer cran par cran sur la carte.
+ */
+const LAND_S = 9;
+/** Facteur d'un cran de zoom sur la carte (molette, + / −) : petit pour avoir beaucoup de crans. */
+const STEP = 1.15;
 
 /** Ville de région en cours de jeu. */
 export interface PlayedCity {
@@ -142,7 +149,7 @@ export class RegionScreen {
         clearTimeout(wheelReset);
         wheelReset = setTimeout(() => (wheel = 0), 250);
         if (Math.abs(wheel) < 50) return;
-        this.zoomAt(e.offsetX, e.offsetY, wheel < 0 ? 1.25 : 0.8);
+        this.zoomAt(e.offsetX, e.offsetY, wheel < 0 ? STEP : 1 / STEP);
         wheel = 0;
       },
       { passive: false },
@@ -151,8 +158,8 @@ export class RegionScreen {
       if (this.el.hidden || e.target instanceof HTMLInputElement) return;
       const w = this.viewWidth() / 2;
       const h = this.canvas.clientHeight / 2;
-      if (e.key === '+' || e.key === '=' || e.key === 'PageUp') this.zoomAt(w, h, 1.25);
-      else if (e.key === '-' || e.key === 'PageDown') this.zoomAt(w, h, 0.8);
+      if (e.key === '+' || e.key === '=' || e.key === 'PageUp') this.zoomAt(w, h, STEP);
+      else if (e.key === '-' || e.key === 'PageDown') this.zoomAt(w, h, 1 / STEP);
     });
     this.canvas.addEventListener('mousemove', (e) => {
       if (this.drag && e.buttons) {
@@ -185,6 +192,19 @@ export class RegionScreen {
       this.selected = slot;
       this.draw();
       this.renderInfo();
+    });
+    // Double-clic sur une case : la ville jouée y ramène (sur l'endroit cliqué),
+    // une autre ville construite s'ouvre.
+    this.canvas.addEventListener('dblclick', (e) => {
+      const slot = this.slotAt(e.offsetX, e.offsetY);
+      if (slot === null || !this.region) return;
+      const played = this.played;
+      if (played && played.region.id === this.region.id && slot === played.slot) {
+        this.enterPlayed(e.offsetX, e.offsetY);
+      } else if (this.region.cities[slot]?.gameId) {
+        this.selected = slot;
+        void this.play();
+      }
     });
     this.info.addEventListener('click', (e) => void this.onAction(e));
     this.updateCityLabel();
@@ -250,6 +270,33 @@ export class RegionScreen {
     this.renderInfo();
   }
 
+  /** Touche Tab : la carte de toute la région d'un coup, ou retour en ville si elle est ouverte. */
+  async toggleOverview(): Promise<void> {
+    if (!this.el.hidden) {
+      await this.toggle(false);
+      return;
+    }
+    await this.toggle(true);
+    if (!this.region) return;
+    cancelAnimationFrame(this.animation);
+    this.zoom = 1;
+    this.pan = { x: 0, y: 0 };
+    this.draw();
+  }
+
+  /** Retour dans la ville jouée, centrée sur le point de la carte (px, py). */
+  private enterPlayed(px: number, py: number): void {
+    const played = this.played;
+    const region = this.region;
+    if (!played || !region || !this.view) return;
+    const t = screenToTile(this.view, px, py);
+    const n = region.citySize;
+    const { x, y } = slotXY(played.slot);
+    const clamp = (v: number) => Math.max(0, Math.min(n - 1, v));
+    void this.toggle(false);
+    this.host.enterCity(clamp(t.x - x * n), clamp(t.y - y * n));
+  }
+
   /**
    * Dézoom depuis la ville : la carte de la région s'ouvre à l'échelle de la ville, centrée
    * sur la case regardée, puis recule jusqu'à montrer la ville entière et ses voisines.
@@ -267,10 +314,16 @@ export class RegionScreen {
     this.selected = played.slot;
     this.renderInfo();
     const from = { x: tx, y: ty, s: CITY_S };
-    const to = { x: x * n + n / 2, y: y * n + n / 2, s: OPEN_S };
+    // On recule d'un cran ou deux seulement, en glissant un peu vers le centre de la ville :
+    // la suite du dézoom se fait cran par cran, à la molette ou au clavier.
+    const to = {
+      x: tx + (x * n + n / 2 - tx) * 0.3,
+      y: ty + (y * n + n / 2 - ty) * 0.3,
+      s: LAND_S,
+    };
     const start = performance.now();
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / 650);
+      const t = Math.min(1, (now - start) / 350);
       // Recul rapide puis doux, comme une caméra qui s'élève.
       const e = 1 - (1 - t) ** 3;
       const s = from.s * (to.s / from.s) ** e;
@@ -465,7 +518,8 @@ export class RegionScreen {
         <p>${founded.length} ville${founded.length > 1 ? 's' : ''} construite${founded.length > 1 ? 's' : ''} sur ${region.cities.length} cartes · ${fmt(people)} habitants</p>
         ${this.projectsText(region)}
         <p class="hint">Cliquez une carte pour voir ses ressources, sa ville ou en fonder une.
-        Molette ou + / − pour zoomer ; zoomer dans la ville en cours y ramène.</p>`;
+        Molette ou + / − pour zoomer ; double-clic (ou zoomer au plus près) sur la ville en cours
+        pour y revenir. Tab : carte entière ou retour en ville.</p>`;
       return;
     }
     const city = region.cities[slot];

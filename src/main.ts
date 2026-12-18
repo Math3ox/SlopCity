@@ -624,6 +624,11 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === 'v') toggleTraffic();
+    // Tab : la carte de la région d'un coup (et retour en ville).
+    if (e.key === 'Tab' && !(e.target as Element | null)?.closest('input, textarea, select')) {
+      e.preventDefault();
+      void regionScreen.toggleOverview();
+    }
   });
   showServices(snapshot);
 
