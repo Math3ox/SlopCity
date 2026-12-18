@@ -112,6 +112,7 @@ pub struct ServiceResult {
 }
 
 /// Propage l'électricité et l'eau depuis les bâtiments producteurs (voir `computeServices`).
+#[allow(clippy::too_many_arguments)]
 pub fn compute_services(
     nets: &[u8],
     zones: &[u8],

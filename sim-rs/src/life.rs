@@ -33,6 +33,9 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     v.max(lo).min(hi)
 }
 
+/// Décalages (dx, dy, poids) autour d'une source.
+type Kernel = Vec<(i64, i64, f32)>;
+
 /// Panache de fumée de rayon r poussé par le vent : le cône s'allonge et glisse vers où va
 /// l'air. `dir` = 0 à 7 (direction vers où va l'air, comme `wind_vector`), `force` = 0 (calme)
 /// à 3 (grand vent). La fumée totale reste la même : un panache étiré est moins concentré.
@@ -153,7 +156,7 @@ pub struct CityLife {
     rng: Rng,
     size: usize,
     n: usize,
-    kernels: HashMap<(i64, u8, u8), Vec<(i64, i64, f32)>>,
+    kernels: HashMap<(i64, u8, u8), Kernel>,
 }
 
 impl Default for CityLife {
