@@ -5,6 +5,7 @@ import { Engine } from './engine/engine';
 export const SAVED_LAYERS = [
   'terrain',
   'roads',
+  'bridges',
   'trees',
   'zones',
   'nets',

@@ -46,6 +46,8 @@ export type ToolName =
   | 'highway'
   | 'ramp'
   | 'regional'
+  /** Pont ou viaduc en ligne droite, au-dessus de l'eau comme de la terre. */
+  | 'bridge'
   | 'bulldoze'
   | 'zoneR'
   | 'zoneC'
@@ -138,6 +140,7 @@ interface ToolUi {
   setActiveTool(tool: ToolName): void;
   /** Mise à jour des boutons de vue. */
   setView?(view: ServiceView): void;
+
   /** Clic avec l'outil de sélection sur un bâtiment de service (ou ailleurs : undefined). */
   inspect?(tile: Tile | undefined): void;
   /** Quartier que peint le pinceau (créé au besoin), ou 0 si impossible. */
@@ -170,6 +173,12 @@ export class ToolController {
   range: RangeRenderer | undefined;
   /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
   private autoView: 'power' | 'water' | undefined;
+  /** Style des ponts posés (0 : choisi selon la longueur), voir shared/bridges. */
+  bridgeStyle = 0;
+  /** Type de voie du dernier outil de route : c'est celle que porte l'outil pont. */
+  private bridgeRoad: BuiltRoad = RoadType.Street;
+  /** Calque des ponts de l'affichage (branché par main). */
+  bridgeLayer: DataLayer | undefined;
 
   constructor(
     private readonly sim: Remote<SimApi>,
@@ -220,6 +229,10 @@ export class ToolController {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (key === 'w') {
+        this.setTool('bridge');
+        return;
+      }
       if (key === 'r') this.setTool('road');
       else if (key === 'a') this.setTool('avenue');
       else if (key === 'h') this.setTool('highway');
@@ -276,6 +289,8 @@ export class ToolController {
   }
 
   setTool(tool: ToolName): void {
+    const road = ROAD_TOOLS[tool];
+    if (road !== undefined) this.bridgeRoad = road;
     this.tool = tool;
     this.utilities.setShowPipes(tool === 'waterPipe' || tool === 'waterPump');
     this.followToolView(tool);
@@ -380,6 +395,12 @@ export class ToolController {
     if (!this.start || !this.current) return [];
     const placed = this.toolFootprint(this.start);
     if (placed) return placed;
+    if (this.tool === 'bridge') {
+      // Le pont reste droit : on suit l'axe où la souris s'est le plus éloignée.
+      const { start, current } = this;
+      const alongX = Math.abs(current.x - start.x) >= Math.abs(current.y - start.y);
+      return planLine(start, alongX ? { x: current.x, y: start.y } : { x: start.x, y: current.y });
+    }
     if (ROAD_TOOLS[this.tool] === RoadType.Regional) {
       // Deux cases de large (une chaussée par sens) : la simulation élargit de la même façon.
       return widenPath(planLine(this.start, this.current));
@@ -404,9 +425,17 @@ export class ToolController {
     if (zone !== undefined) {
       return zoneCost(tiles, zone, this.terrain, this.roads.roads, this.zones.zones);
     }
-    const road = ROAD_TOOLS[this.tool];
+    const road = this.tool === 'bridge' ? this.bridgeRoad : ROAD_TOOLS[this.tool];
     if (road !== undefined) {
-      return roadPathCost(tiles, this.terrain, this.roads.roads, undefined, road);
+      return roadPathCost(
+        tiles,
+        this.terrain,
+        this.roads.roads,
+        undefined,
+        road,
+        this.bridgeStyle,
+        this.tool === 'bridge',
+      );
     }
     if (DISTRICT_TOOLS.includes(this.tool)) return 0;
     // Même calcul que la simulation : zones, lignes et tuyaux, bâtiments touchés.
@@ -586,8 +615,21 @@ export class ToolController {
       else if (this.tool === 'landmark') {
         result = await this.sim.placeLandmark(this.landmarkKind, start);
         if (result.ok) this.setTool('select');
-      } else if (ROAD_TOOLS[this.tool] !== undefined) {
+      } else if (this.tool === 'bridge') {
+        result = await this.sim.buildRoadPath(
+          this.plannedTiles(),
+          this.bridgeRoad,
+          this.bridgeStyle,
+          true,
+        );
+      } else if (ROAD_TOOLS[this.tool] === RoadType.Regional) {
         result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);
+      } else if (ROAD_TOOLS[this.tool] !== undefined) {
+        result = await this.sim.buildRoadPath(
+          planLine(start, current),
+          ROAD_TOOLS[this.tool],
+          this.bridgeStyle,
+        );
       } else if (this.tool === 'district') {
         const id = (await this.ui.districtBrush?.()) ?? 0;
         if (!id) return;
@@ -613,6 +655,7 @@ export class ToolController {
       return;
     }
     this.roads.applyChanges(result.roadChanges);
+    this.bridgeLayer?.applyChanges(result.bridgeChanges);
     this.trees.applyChanges(result.treeChanges);
     this.zones.applyChanges(result.zoneChanges);
     this.buildings.applyChanges(result.buildingChanges);

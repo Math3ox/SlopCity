@@ -164,3 +164,46 @@ fn envoie_les_niveaux_de_trafic_quand_un_calcul_se_termine() {
     }
     assert!(sent);
 }
+
+#[test]
+fn pose_une_route_le_long_d_un_chemin_de_cases() {
+    let mut sim = flat_sim(16);
+    let path: [(i64, i64); 5] = [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)];
+    let r = sim.build_road_path(&path, road::STREET, 0, false);
+    assert!(r.ok);
+    assert_eq!(r.cost, 5.0 * ROAD_COST);
+    for (x, y) in path {
+        assert_eq!(sim.roads[at(x as usize, y as usize, 16)], 1);
+    }
+}
+
+#[test]
+fn refuse_un_trace_discontinu() {
+    let mut sim = flat_sim(16);
+    let r = sim.build_road_path(&[(0, 0), (1, 1)], road::STREET, 0, false);
+    assert!(!r.ok);
+    assert_eq!(sim.roads[at(0, 0, 16)], 0);
+}
+
+#[test]
+fn le_viaduc_passe_au_dessus_de_la_terre_et_s_appuie_aux_bouts() {
+    let mut sim = flat_sim(16);
+    let path: Vec<(i64, i64)> = (2..=8).map(|x| (x, 3)).collect();
+    let r = sim.build_road_path(&path, road::STREET, 7, true);
+    assert!(r.ok);
+    assert_eq!(sim.bridges[at(2, 3, 16)], 0);
+    assert_eq!(sim.bridges[at(5, 3, 16)], 7 | 128);
+    assert_eq!(sim.bridges[at(8, 3, 16)], 0);
+    // 2 culées au prix d'une rue, 5 cases de pont.
+    assert_eq!(r.cost, 2.0 * ROAD_COST + 5.0 * ROAD_COST * 5.0 * 3.0);
+    let r = sim.bulldoze((5, 3), (5, 3));
+    assert!(r.ok);
+    assert_eq!(sim.bridges[at(5, 3, 16)], 0);
+}
+
+#[test]
+fn refuse_un_pont_tordu() {
+    let mut sim = flat_sim(16);
+    let path: [(i64, i64); 4] = [(2, 3), (3, 3), (3, 4), (4, 4)];
+    assert!(!sim.build_road_path(&path, road::STREET, 0, true).ok);
+}

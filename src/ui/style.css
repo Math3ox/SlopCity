@@ -1045,6 +1045,14 @@ body.paused #date {
   gap: 8px;
   margin: 10px 0;
 }
+.bridge-pick {
+  display: flex;
+  padding: 2px 4px 4px;
+}
+.bridge-pick select {
+  flex: 1;
+  font: inherit;
+}
 .region-pick select {
   flex: 1;
   font: inherit;

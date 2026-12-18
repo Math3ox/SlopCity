@@ -108,6 +108,8 @@ export interface ActionResult {
   moduleChanges: number[];
   /** Quartiers peints ou effacés, même format. */
   districtChanges: number[];
+  /** Ponts posés ou effacés (calque bridges, voir shared/bridges), même format. */
+  bridgeChanges: number[];
   /** Nouvelle carte des services (bits Service), présente quand l'action a réussi. */
   services?: Uint8Array;
   /** Nouvelle couverture des services publics (voir computeCoverage), idem. */
@@ -130,6 +132,8 @@ export interface SimApi {
   getTerrain(): Uint8Array;
   /** Renvoie une copie de la grille des routes (0 = rien). */
   getRoads(): Uint8Array;
+  /** Renvoie une copie du calque des ponts (style, 128 = au-dessus de la terre). */
+  getBridges(): Uint8Array;
   /** Renvoie une copie de la densité d'arbres par tuile (0 à 3). */
   getTrees(): Uint8Array;
   /** Renvoie une copie de la grille des zones (valeurs de Zone). */
@@ -170,6 +174,13 @@ export interface SimApi {
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
   /** Construit une voie (rue par défaut) ; poser un autre type sur une voie existante la remplace. */
   buildRoad(from: Tile, to: Tile, type?: BuiltRoad): ActionResult;
+  /** Pose une voie le long d'un chemin de cases voisines (ponts et viaducs compris). */
+  buildRoadPath(
+    path: readonly Tile[],
+    type?: BuiltRoad,
+    style?: number,
+    elevated?: boolean,
+  ): ActionResult;
   /** Démolit les routes du rectangle entre deux tuiles. */
   bulldoze(from: Tile, to: Tile): ActionResult;
   /** Trace une zone (ou l'efface avec Zone.None) sur le rectangle entre deux tuiles. */

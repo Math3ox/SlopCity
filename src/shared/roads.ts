@@ -1,5 +1,6 @@
 import { BRIDGE_FACTOR, ROAD_SPECS, RoadType, type BuiltRoad, roadsConnect } from './traffic';
 import { MAP_SIZE, Terrain, inBounds, tileIndex } from './world';
+import { BRIDGE_SPECS, type BridgeStyle } from './bridges';
 
 /** Coût par tuile d'une rue, en §. */
 export const ROAD_COST = ROAD_SPECS[RoadType.Street].cost;
@@ -73,22 +74,31 @@ export function planRect(a: Tile, b: Tile): Tile[] {
   return out;
 }
 
-/** Coût de construction d'une voie sur ce chemin (cases déjà de ce type gratuites). */
+/**
+ * Coût de construction d'une voie sur ce chemin (cases déjà de ce type gratuites), même
+ * calcul que la simulation : cases sur l'eau au prix du pont choisi, et avec l'outil pont
+ * (`elevated`), tout le tracé sauf ses deux bouts.
+ */
 export function roadPathCost(
   path: readonly Tile[],
   terrain: Uint8Array,
   roads: Uint8Array,
   size = MAP_SIZE,
   type: BuiltRoad = RoadType.Street,
+  style = 0,
+  elevated = false,
 ): number {
   const unit = ROAD_SPECS[type].cost;
+  const bridge = unit * BRIDGE_FACTOR * (BRIDGE_SPECS[(style & 15) as BridgeStyle]?.factor ?? 1);
   let cost = 0;
-  for (const { x, y } of path) {
-    if (!inBounds(x, y, size)) continue;
+  path.forEach(({ x, y }, k) => {
+    if (!inBounds(x, y, size)) return;
     const i = tileIndex(x, y, size);
-    if (roads[i] === type) continue;
-    cost += terrain[i] === Terrain.Water ? unit * BRIDGE_FACTOR : unit;
-  }
+    const end = k === 0 || k === path.length - 1;
+    const onBridge = terrain[i] === Terrain.Water || (elevated && !end);
+    if (roads[i] === type && !elevated) return;
+    cost += onBridge ? bridge : unit;
+  });
   return cost;
 }
 

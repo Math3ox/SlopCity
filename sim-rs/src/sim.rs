@@ -35,8 +35,10 @@ pub enum Layer {
     Buildings,
     Modules,
     Districts,
+    /// Ponts : style (bits 0-3, 0 = choisi d'office) et 128 = tablier au-dessus de la terre.
+    Bridges,
 }
-const LAYER_COUNT: usize = 8;
+const LAYER_COUNT: usize = 9;
 const ALL_LAYERS: [Layer; LAYER_COUNT] = [
     Layer::Roads,
     Layer::Trees,
@@ -46,12 +48,14 @@ const ALL_LAYERS: [Layer; LAYER_COUNT] = [
     Layer::Buildings,
     Layer::Modules,
     Layer::Districts,
+    Layer::Bridges,
 ];
 
 /// Grilles écrites dans les sauvegardes (avec les foyers et la vie de la ville).
-pub const SAVED_LAYERS: [&str; 9] = [
+pub const SAVED_LAYERS: [&str; 10] = [
     "terrain",
     "roads",
+    "bridges",
     "trees",
     "zones",
     "nets",
@@ -147,6 +151,8 @@ pub struct ActionResult {
     pub module_changes: Vec<i32>,
     #[serde(rename = "districtChanges")]
     pub district_changes: Vec<i32>,
+    #[serde(rename = "bridgeChanges")]
+    pub bridge_changes: Vec<i32>,
 }
 
 /// Métadonnées d'une sauvegarde (les grilles passent à part).
@@ -195,6 +201,8 @@ pub struct Simulation {
     pub size: usize,
     pub terrain: Vec<u8>,
     pub roads: Vec<u8>,
+    /// Ponts et viaducs (voir Layer::Bridges).
+    pub bridges: Vec<u8>,
     pub trees: Vec<u8>,
     pub zones: Vec<u8>,
     pub nets: Vec<u8>,
@@ -340,6 +348,7 @@ impl Simulation {
             size,
             terrain: terrain_grid,
             roads: vec![0; n],
+            bridges: vec![0; n],
             trees,
             zones: vec![0; n],
             nets: vec![0; n],
@@ -703,6 +712,7 @@ impl Simulation {
         Some(match name {
             "terrain" => &self.terrain,
             "roads" => &self.roads,
+            "bridges" => &self.bridges,
             "trees" => &self.trees,
             "zones" => &self.zones,
             "nets" => &self.nets,
@@ -739,6 +749,7 @@ impl Simulation {
         Some(match name {
             "terrain" => &mut self.terrain,
             "roads" => &mut self.roads,
+            "bridges" => &mut self.bridges,
             "trees" => &mut self.trees,
             "zones" => &mut self.zones,
             "nets" => &mut self.nets,
@@ -852,7 +863,57 @@ impl Simulation {
         if t == road::REGIONAL {
             line = widen_path(&line);
         }
-        let path: Vec<_> = line.into_iter().filter(|p| self.in_map(p)).collect();
+        self.place_road(&line, t, 0, false)
+    }
+
+    /// Pose une voie le long d’un chemin de cases voisines.
+    /// `style` : pont choisi pour les cases sur l'eau (0 = choisi d'office selon la longueur).
+    /// `elevated` : outil pont / viaduc, tout le tracé hors des deux bouts est en l'air.
+    pub fn build_road_path(
+        &mut self,
+        path: &[(i64, i64)],
+        t: u8,
+        style: u8,
+        elevated: bool,
+    ) -> ActionResult {
+        if path
+            .windows(2)
+            .any(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() != 1)
+        {
+            return self.refuse("Tracé discontinu", 0.0);
+        }
+        self.place_road(path, t, style, elevated)
+    }
+
+    fn place_road(
+        &mut self,
+        path: &[(i64, i64)],
+        t: u8,
+        style: u8,
+        elevated: bool,
+    ) -> ActionResult {
+        let path: Vec<_> = path.iter().copied().filter(|p| self.in_map(p)).collect();
+        if path.is_empty() {
+            return self.refuse("Hors de la carte", 0.0);
+        }
+        let style = style & 15;
+        if elevated {
+            let straight =
+                path.iter().all(|p| p.0 == path[0].0) || path.iter().all(|p| p.1 == path[0].1);
+            if !straight {
+                return self.refuse("Un pont doit être droit", 0.0);
+            }
+            if path.len() < 3 {
+                return self.refuse("Un pont fait au moins 3 cases", 0.0);
+            }
+            let ends = [path[0], path[path.len() - 1]];
+            if ends
+                .iter()
+                .any(|&(x, y)| self.terrain[self.idx(x, y)] == terrain::WATER)
+            {
+                return self.refuse("Un pont s’appuie sur la terre ferme aux deux bouts", 0.0);
+            }
+        }
         if path
             .iter()
             .any(|&(x, y)| self.structures[self.idx(x, y)] != 0)
@@ -860,27 +921,49 @@ impl Simulation {
             return self.refuse("Un bâtiment est sur le passage", 0.0);
         }
         let unit = road_spec(t).map(|s| s.cost).unwrap_or(0.0);
+        let factor = BRIDGE_FACTOR * bridge_style_factor(style);
+        // Valeur du calque des ponts pour chaque case (None : on n'y touche pas).
+        let last = path.len() - 1;
+        let marks: Vec<Option<u8>> = path
+            .iter()
+            .enumerate()
+            .map(|(k, &(x, y))| {
+                let wet = self.terrain[self.idx(x, y)] == terrain::WATER;
+                if elevated {
+                    Some(if k == 0 || k == last {
+                        0
+                    } else {
+                        style | if wet { 0 } else { 128 }
+                    })
+                } else if wet {
+                    Some(style)
+                } else {
+                    None
+                }
+            })
+            .collect();
         let mut cost = 0.0;
-        for &(x, y) in &path {
+        for (k, &(x, y)) in path.iter().enumerate() {
             let i = self.idx(x, y);
-            if self.roads[i] == t {
+            let mark = marks[k];
+            let bridge = mark.is_some_and(|m| m != 0 || self.terrain[i] == terrain::WATER);
+            if self.roads[i] == t && mark.is_none_or(|m| m == self.bridges[i]) {
                 continue;
             }
-            cost += if self.terrain[i] == terrain::WATER {
-                unit * BRIDGE_FACTOR
-            } else {
-                unit
-            };
+            cost += if bridge { unit * factor } else { unit };
         }
         if cost > self.funds {
             return self.refuse("Pas assez d’argent", cost);
         }
         let mut e = Self::edits();
-        for &(x, y) in &path {
+        for (k, &(x, y)) in path.iter().enumerate() {
             let i = self.idx(x, y);
             self.set(&mut e, Layer::Roads, i, t);
             self.set(&mut e, Layer::Trees, i, 0);
             self.set(&mut e, Layer::Zones, i, 0);
+            if let Some(m) = marks[k] {
+                self.set(&mut e, Layer::Bridges, i, m);
+            }
         }
         self.commit(e, cost, false)
     }
@@ -950,6 +1033,7 @@ impl Simulation {
         for &(x, y) in &area {
             let i = self.idx(x, y);
             self.set(&mut e, Layer::Roads, i, 0);
+            self.set(&mut e, Layer::Bridges, i, 0);
             self.set(&mut e, Layer::Zones, i, 0);
             self.set(&mut e, Layer::Nets, i, 0);
         }
@@ -1300,6 +1384,7 @@ impl Simulation {
             Layer::Buildings => &mut self.buildings,
             Layer::Modules => &mut self.modules,
             Layer::Districts => &mut self.districts,
+            Layer::Bridges => &mut self.bridges,
         }
     }
 
@@ -1352,7 +1437,7 @@ impl Simulation {
     }
 
     fn result(&self, cost: f64, c: Changes) -> ActionResult {
-        let [roads, trees, zones, nets, structures, buildings, modules, districts] = c;
+        let [roads, trees, zones, nets, structures, buildings, modules, districts, bridges] = c;
         ActionResult {
             ok: true,
             reason: None,
@@ -1366,6 +1451,7 @@ impl Simulation {
             building_changes: buildings,
             module_changes: modules,
             district_changes: districts,
+            bridge_changes: bridges,
         }
     }
 
@@ -1383,6 +1469,7 @@ impl Simulation {
             building_changes: Vec::new(),
             module_changes: Vec::new(),
             district_changes: Vec::new(),
+            bridge_changes: Vec::new(),
         }
     }
 }
