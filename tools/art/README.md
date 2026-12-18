@@ -67,7 +67,8 @@ python3 tools/art/monuments.py src/assets/monuments.png
 ```
 
 - `fret.py` : planche du fret fluvial (port fluvial 3 × 3 avec le quai vers l'eau des quatre côtés ; péniche
-  Freycinet chargée de sable et automoteur à conteneurs, dans les quatre caps). Les cases imprimées sont recopiées
+  Freycinet chargée de sable et automoteur à conteneurs, dans les quatre caps ; gare de fret 4 × 3 avec voies,
+  train, portique et entrepôt). Les cases imprimées sont recopiées
   dans `src/render/BargeRenderer.ts`.
 
 ```sh
@@ -80,4 +81,11 @@ python3 tools/art/fret.py src/assets/fret.png
 
 ```sh
 python3 tools/art/tech.py src/assets/tech.png
+```
+
+- `camions.py` : planche des camions de marchandises (porte-conteneurs, bâché, citerne) dans les quatre
+  directions (+x, -x, +y, -y), cases de 72 × 52 px, lues par `src/render/TruckRenderer.ts`.
+
+```sh
+python3 tools/art/camions.py src/assets/camions.png
 ```

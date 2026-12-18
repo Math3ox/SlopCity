@@ -14,6 +14,8 @@ import { SHOW_FROM, lodOf } from './lod';
 
 /** Port fluvial dans fret.png (tools/art/fret.py) : 4 cases, quai au n, e, s, o. */
 export const PORT_CELL = { w: 352, h: 306, ox: 176, oy: 130 } as const;
+/** Gare de fret dans fret.png, sous les péniches. */
+export const RAIL_CELL = { y: 509, w: 408, h: 314, ox: 176, oy: 110 } as const;
 
 interface Cell {
   x: number;
@@ -44,6 +46,7 @@ export interface FreightTextures {
   port: Texture[];
   /** [genre][cap] */
   barges: Texture[][];
+  railYard: Texture;
 }
 
 export async function loadFreightTextures(): Promise<FreightTextures> {
@@ -64,7 +67,11 @@ export async function loadFreightTextures(): Promise<FreightTextures> {
   const barges = BARGE_CELLS.map((row) =>
     row.map((c) => new Texture({ source, frame: new Rectangle(c.x, c.y, c.w, c.h) })),
   );
-  return { port, barges };
+  const railYard = new Texture({
+    source,
+    frame: new Rectangle(0, RAIL_CELL.y, RAIL_CELL.w, RAIL_CELL.h),
+  });
+  return { port, barges, railYard };
 }
 
 /** Vitesse en cases par seconde réelle, à la vitesse ×1 du temps. */

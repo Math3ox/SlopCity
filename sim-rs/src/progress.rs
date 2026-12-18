@@ -163,6 +163,20 @@ pub fn landmark_spec(kind: u8) -> Option<LandmarkSpec> {
             0.0,
             0.0,
         ),
+        crate::freight::RAIL => s(
+            "gare-fret",
+            "Gare de fret",
+            4,
+            3,
+            8000.0,
+            140.0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ),
         _ => return None,
     })
 }

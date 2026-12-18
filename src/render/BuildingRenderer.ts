@@ -18,8 +18,8 @@ import hallLevelsUrl from '../assets/mairie-niveaux.png';
 import techUrl from '../assets/tech.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { TOURISM_OFFICE } from '../shared/tourism';
-import { RIVER_PORT, quaySide } from '../shared/freight';
-import { PORT_CELL } from './BargeRenderer';
+import { RAIL_STATION, RIVER_PORT, quaySide } from '../shared/freight';
+import { PORT_CELL, RAIL_CELL } from './BargeRenderer';
 import { Terrain } from '../shared/world';
 import { GARBAGE_VISIBLE } from '../shared/life';
 import { type CivicStructure, isCivic } from '../shared/civic';
@@ -353,6 +353,8 @@ export interface CivicLayer {
   terrain?: Uint8Array;
   /** Port fluvial, quai au nord, à l'est, au sud, à l'ouest (planche fret.png). */
   port?: Texture[];
+  /** Gare de fret (planche fret.png). */
+  railYard?: Texture;
 }
 
 /** Une étape de chantier : construction d'un bâtiment, ou sa déconstruction (`reverse`). */
@@ -904,11 +906,14 @@ export class BuildingRenderer {
     const info = LANDMARKS[kind];
     const office = kind === TOURISM_OFFICE;
     const port = kind === RIVER_PORT;
+    const rail = kind === RAIL_STATION;
     const cell = office
       ? TOURISM_CELLS[this.tourismLevel - 1]
       : port
         ? PORT_CELL
-        : LANDMARK_CELLS[kind];
+        : rail
+          ? RAIL_CELL
+          : LANDMARK_CELLS[kind];
     if (kind < 0 || !info || !cell) return [];
     const { w, h } = info;
     let at = this.landmarkAt.get(kind);
@@ -931,7 +936,13 @@ export class BuildingRenderer {
         : undefined;
     const tex =
       bigger ??
-      (office ? civic.tourism?.[this.tourismLevel - 1] : port ? portTex : civic.landmarks[kind]);
+      (office
+        ? civic.tourism?.[this.tourismLevel - 1]
+        : port
+          ? portTex
+          : rail
+            ? civic.railYard
+            : civic.landmarks[kind]);
     const { ox, oy } = bigger ? HALL_CELL : cell;
     if (!tex) return [];
     const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));

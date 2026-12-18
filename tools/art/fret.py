@@ -2,6 +2,7 @@
 
 - ligne 1 : port fluvial (3 × 3 cases), quai tourné vers l'eau au nord, à l'est, au sud, à l'ouest ;
   coin nord de l'emprise en (OX, OY), comme les monuments ;
+- ligne 4 (en bas) : gare de fret (4 × 3), voies le long de x ;
 - lignes 2 et 3 : péniches vues dans les quatre caps (+x, +y, -x, -y) : péniche Freycinet de 38 m
   chargée de sable, puis automoteur de 55 m chargé de conteneurs. Chaque case est recadrée ; le
   centre du bateau, au ras de l'eau, est en (ax, ay).
@@ -18,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import batiments as B  # noqa: E402
-from batiments import P, S, Z0, C, box, cylinder, dark, nid, sbox, shadow, solid, truck, tree  # noqa: E402
+from batiments import P, S, Z0, C, box, cylinder, dark, nid, sbox, shadow, solid, truck, tree, walls  # noqa: E402
 import grands_projets as G  # noqa: E402
 from isopix import Canvas, hexc  # noqa: E402
 import numpy as np  # noqa: E402
@@ -29,6 +30,8 @@ TILE = G.TILE
 P.update({k: hexc(v) for k, v in dict(
     coque_n='2b2e33', coque_n2='3a3e44', liseret='b8322a', pont='6d6a62', sable='c9a86a', sable2='b8965a',
     timon='f0ece0', bache='35506e', vert_p='3d6b4a', silo='c8c4b8', silo_d='a8a498',
+    ballast='8a8378', ballast2='77716a', rail_fer='c4c6cb', traverse='5a4a3a', loco='b8322a', loco_t='8e2a24',
+    tremie='7a6a58', tremie_t='5e5246',
 ).items()})
 
 
@@ -115,6 +118,71 @@ def river_port(side):
     tree(x, y, 0.5)
     x, y = at(42, 44)
     tree(x, y, 0.5)
+
+
+
+# ---------------------------------------------------------------- gare de fret (4 × 3)
+def rail_yard():
+    W, H = 4 * TILE, 3 * TILE
+    tracks = (9.0, 16.0)
+
+    def sol(u, v, px, py):
+        for ty in tracks:
+            if abs(v - ty) < 1.6:
+                if abs(v - ty) > 0.55 and abs(v - ty) < 0.85:
+                    return P['rail_fer']
+                if int(u * 1.6) % 2 == 0 and abs(v - ty) < 1.25:
+                    return P['traverse']
+                return P['ballast2'] if (px + py) % 5 == 0 else P['ballast']
+        if v < 4 or v > 21:
+            return SV.asphalt(u, v, px, py) if int(u) % 16 != 0 or v < 22 else P['paint']
+        return P['ballast'] if (px * 3 + py) % 7 else P['ballast2']
+    G.ground(4, 3, sol)
+    # Butoirs en bout de voie.
+    for ty in tracks:
+        sbox(W - 3.2, ty - 1.0, Z0, 0.8, 2.0, 1.1, P['d_rouge'])
+    # Train de conteneurs sur la voie 1 : locomotive puis wagons plats.
+    ty = tracks[0]
+    oid = nid()
+    sbox(4, ty - 1.4, Z0 + 0.5, 11, 2.8, 2.8, P['loco'], top=P['loco_t'], oid=oid)
+    sbox(4.5, ty - 1.2, Z0 + 3.3, 2.0, 2.4, 0.6, P['metal_d'], oid=oid)
+    box(13.6, ty - 1.4, Z0 + 1.6, 1.4, 2.8, 1.2, solid(P['verre']), solid(P['verre']), None, oid)
+    cols = ['cont_r', 'cont_b', 'cont_v', 'cont_j', 'cont_g']
+    rnd = random.Random(5)
+    x = 16
+    for k in range(3):
+        sbox(x, ty - 1.3, Z0 + 0.5, 12.5, 2.6, 0.6, P['metal_d'])
+        for j in range(2):
+            c = P[rnd.choice(cols)]
+            box(x + 0.2 + j * 6.2, ty - 1.2, Z0 + 1.1, 6.0, 2.4, 2.5, lambda cc, rr, nn, c=c: dark(c, 0.9) if cc % 2 else c,
+                solid(dark(c, 0.78)), solid(dark(c, 1.08)))
+        x += 13.2
+    # Wagons trémies (céréales, granulats) sur la voie 2.
+    ty = tracks[1]
+    x = 8
+    for k in range(4):
+        sbox(x, ty - 1.4, Z0 + 0.5, 10, 2.8, 3.0, P['tremie'], top=P['tremie_t'])
+        x += 10.8
+    # Portique au-dessus des deux voies.
+    oid = nid()
+    gx = 34.0
+    for yy in (3.0, 21.0):
+        for dx in (-3.5, 3.5):
+            sbox(gx + dx - 0.4, yy - 0.4, Z0, 0.8, 0.8, 10, P['grue'], oid=oid)
+    sbox(gx - 4, 2.4, Z0 + 10, 8, 19.2, 1.2, P['grue_d'], top=P['grue'], oid=oid)
+    sbox(gx - 1.4, 11, Z0 + 11.2, 2.8, 3, 1.8, P['blanc'], oid=oid)
+    shadow(gx - 4, 2.4, 8, 19, 12)
+    # Conteneurs en attente et entrepôt au fond (côté +y, vers l'avant de l'image).
+    for k, xx in enumerate((4, 11, 18)):
+        for layer in range(1 + (k % 2)):
+            c = P[rnd.choice(cols)]
+            box(xx, 24, Z0 + layer * 2.6, 6, 2.4, 2.5, lambda cc, rr, nn, c=c: dark(c, 0.9) if cc % 2 else c,
+                solid(dark(c, 0.78)), solid(dark(c, 1.08)))
+    B.hall(30, 28, 26, 14, 7, 'bardage_b', roof='gable', doors=3)
+    walls(4, 31, Z0, 9, 8, 2 * B.FH, lambda s: B.facade('blanc', s, 2, bay=6), B.flat_roof(9, 8))
+    shadow(4, 31, 9, 8, 2 * B.FH)
+    truck(20, 36, True, 'cab_b')
+    truck(20, 41, True, 'cab_r')
 
 
 # ---------------------------------------------------------------- péniches
@@ -223,5 +291,11 @@ if __name__ == '__main__':
             x += img.width
         print(f"{kind}: [{', '.join(out)}]")
         y += rh
-    atlas.save(OUT)
-    print(atlas.size)
+    yard_img, (cw, ch, ox, oy) = G.render(4, 3, 110, rail_yard, 77)
+    y_yard = atlas.height
+    grown = Image.new('RGBA', (max(atlas.width, yard_img.width), y_yard + yard_img.height), (0, 0, 0, 0))
+    grown.paste(atlas, (0, 0))
+    grown.paste(yard_img, (0, y_yard))
+    print(f"gare: y={y_yard} cw={cw} ch={ch} ox={ox} oy={oy}")
+    grown.save(OUT)
+    print(grown.size)

@@ -7,6 +7,10 @@ import { MAP_SIZE, Terrain, inBounds, tileIndex } from './world';
  * des péniches sur l'eau pour l'affichage.
  */
 export const RIVER_PORT = 7;
+/** Gare de fret : monument de genre 8, 4 × 3 cases, n'importe où le long d'une route. */
+export const RAIL_STATION = 8;
+/** Rayon (cases) des usines desservies par la gare de fret. */
+export const RAIL_RADIUS = 20;
 export const PORT_SIZE = 3;
 export const MIN_QUAY_WATER = 2;
 /** Rayon (cases) des usines desservies, depuis le centre du port. */

@@ -89,6 +89,14 @@ export const LANDMARKS: readonly LandmarkInfo[] = [
     pitch:
       'Quai, grue et silos au bord de la rivière : les péniches emportent la production des usines.',
   },
+  {
+    key: 'gare-fret',
+    name: 'Gare de fret',
+    w: 4,
+    h: 3,
+    cost: 8000,
+    pitch: 'Voies, portique et entrepôt : les trains emportent la production des usines alentour.',
+  },
 ];
 
 export function encodeLandmark(kind: number): number {

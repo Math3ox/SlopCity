@@ -10,6 +10,10 @@
 //!
 //! Un seul port par ville. Les péniches sont dessinées par l'affichage (BargeRenderer), qui
 //! trouve leur chemin sur l'eau ; la simulation ne donne que leur nombre.
+//!
+//! La gare de fret (genre `RAIL`, 4 × 3) fait la même chose sans rivière : un embranchement
+//! ferroviaire relié au réseau national, posé n'importe où pourvu qu'une route le dessert. Un peu
+//! moins de capacité et de portée que le port ; les deux se cumulent.
 
 use serde::Serialize;
 
@@ -187,4 +191,67 @@ pub fn freight(sim: &Simulation) -> Freight {
     // grandit avec l'activité.
     f.demand_i = DEMAND_I * (0.5 + 0.5 * load);
     f
+}
+
+// ------------------------------------------------------------------ gare de fret
+
+/// Genre de monument de la gare de fret (hors `LANDMARK_COUNT`).
+pub const RAIL: u8 = 8;
+pub const RAIL_RADIUS: f64 = 20.0;
+pub const RAIL_CAPACITY: f64 = 2500.0;
+pub const RAIL_FEE: f64 = 0.08;
+pub const RAIL_DEMAND_I: f64 = 0.12;
+pub const RAIL_LOCAL_BIAS: f64 = 0.2;
+
+/// Centre de la gare de fret, si elle est desservie par une route.
+pub fn rail_center(sim: &Simulation) -> Option<(f64, f64)> {
+    let o = landmark_origin(&sim.structures, sim.size, RAIL)?;
+    let s = landmark_spec(RAIL)?;
+    if !reaches_road(sim, RAIL, o) {
+        return None;
+    }
+    Some((o.0 as f64 + s.w as f64 / 2.0, o.1 as f64 + s.h as f64 / 2.0))
+}
+
+#[inline]
+pub fn in_rail_reach(center: (f64, f64), size: usize, i: usize) -> bool {
+    let x = (i % size) as f64 + 0.5;
+    let y = (i / size) as f64 + 0.5;
+    let (dx, dy) = (x - center.0, y - center.1);
+    dx * dx + dy * dy <= RAIL_RADIUS * RAIL_RADIUS
+}
+
+/// État de la gare de fret (même forme que le port ; `barges` = trains par mois, pour l'affichage).
+pub fn rail(sim: &Simulation) -> Freight {
+    if landmark_origin(&sim.structures, sim.size, RAIL).is_none() {
+        return Freight::default();
+    }
+    let mut f = Freight {
+        built: true,
+        upkeep: landmark_spec(RAIL).map(|s| s.upkeep).unwrap_or(0.0),
+        ..Freight::default()
+    };
+    let Some(center) = rail_center(sim) else {
+        return f;
+    };
+    let mut jobs = 0.0;
+    for i in 0..sim.zones.len() {
+        let level = sim.buildings[i];
+        if level == 0 || sim.zones[i] != zone::INDUSTRIAL || !in_rail_reach(center, sim.size, i) {
+            continue;
+        }
+        jobs += capacity(zone::INDUSTRIAL, level);
+    }
+    let served = jobs.min(RAIL_CAPACITY);
+    f.active = true;
+    f.served_jobs = served;
+    f.barges = ((served / JOBS_PER_BARGE).ceil() as u32).clamp(1, MAX_BARGES);
+    f.income = crate::js::round(served * RAIL_FEE);
+    f.demand_i = RAIL_DEMAND_I * (0.5 + 0.5 * served / RAIL_CAPACITY);
+    f
+}
+
+/// La case est-elle expédiée par le port ou par la gare (pour les exportations des filières) ?
+pub fn shipped(port: Option<(f64, f64)>, rail: Option<(f64, f64)>, size: usize, i: usize) -> bool {
+    port.is_some_and(|c| in_reach(c, size, i)) || rail.is_some_and(|c| in_rail_reach(c, size, i))
 }

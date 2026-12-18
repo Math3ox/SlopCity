@@ -125,6 +125,8 @@ pub struct Snapshot {
     pub tourism_level: u8,
     /// Port fluvial et péniches.
     pub freight: crate::freight::Freight,
+    /// Gare de fret.
+    pub rail: crate::freight::Freight,
 }
 
 /// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
@@ -255,12 +257,19 @@ struct Rules<'a> {
     sim: &'a Simulation,
     /// Centre du port fluvial, s'il tourne : les usines proches poussent plus vite.
     port: Option<(f64, f64)>,
+    /// Centre de la gare de fret desservie, idem.
+    rail: Option<(f64, f64)>,
 }
 
 /// Conditions du high-tech sur la case `i` (pour les tests).
 #[cfg(test)]
 pub fn tech_ok_for_tests(sim: &Simulation, i: usize) -> bool {
-    Rules { sim, port: None }.tech_ok(i)
+    Rules {
+        sim,
+        port: None,
+        rail: None,
+    }
+    .tech_ok(i)
 }
 
 impl GrowthRules for Rules<'_> {
@@ -274,6 +283,14 @@ impl GrowthRules for Rules<'_> {
             }
             _ => 0.0,
         };
+        let rail = match self.rail {
+            Some(c)
+                if z == zone::INDUSTRIAL && crate::freight::in_rail_reach(c, self.sim.size, i) =>
+            {
+                crate::freight::RAIL_LOCAL_BIAS
+            }
+            _ => 0.0,
+        };
         let resource = if z == zone::INDUSTRIAL
             && crate::industry::sector_at(&self.sim.resources, self.sim.size, i)
                 != crate::industry::NONE
@@ -282,7 +299,7 @@ impl GrowthRules for Rules<'_> {
         } else {
             0.0
         };
-        self.sim.district_rules.demand_bias(self.sim, i, z) + port + resource
+        self.sim.district_rules.demand_bias(self.sim, i, z) + port + rail + resource
     }
     fn max_level(&self, i: usize) -> u8 {
         self.sim.district_rules.at(&self.sim.districts, i).max_level
@@ -491,11 +508,16 @@ impl Simulation {
         let lx = crate::progress::landmark_effects(self);
         let tx = crate::tourism::visitors(self);
         let px = crate::freight::freight(self);
+        let rx = crate::freight::rail(self);
         self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r + tx.demand_r).clamp(-1.0, 1.0);
         self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c + tx.demand_c).clamp(-1.0, 1.0);
-        self.demand.i =
-            (self.demand.i + fx.2 + gx.i + self.city_hall.industry_demand() + px.demand_i)
-                .clamp(-1.0, 1.0);
+        self.demand.i = (self.demand.i
+            + fx.2
+            + gx.i
+            + self.city_hall.industry_demand()
+            + px.demand_i
+            + rx.demand_i)
+            .clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
                 self.demand.r *= (mood / 60.0).max(0.2).min(1.0);
@@ -653,6 +675,7 @@ impl Simulation {
             let rules = Rules {
                 sim: self,
                 port: crate::freight::active_center(self),
+                rail: crate::freight::rail_center(self),
             };
             let demand = self.demand;
             let g = growth_step(
@@ -797,6 +820,7 @@ impl Simulation {
                 0
             },
             freight: crate::freight::freight(self),
+            rail: crate::freight::rail(self),
         }
     }
 
