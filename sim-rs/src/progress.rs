@@ -156,7 +156,7 @@ pub fn landmark_spec(kind: u8) -> Option<LandmarkSpec> {
             3,
             6000.0,
             120.0,
-            1,
+            0,
             0.0,
             0.0,
             0.0,

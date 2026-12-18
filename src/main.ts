@@ -31,6 +31,7 @@ import type { CityEvent, LifeStats } from './shared/life';
 import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { ServiceVehicles, loadVehicleTextures } from './render/ServiceVehicles';
+import { BargeRenderer, loadFreightTextures } from './render/BargeRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
@@ -285,6 +286,7 @@ async function boot(): Promise<void> {
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   utilityLayer.setCoverage(coverage, landValue);
   utilityLayer.setLife(life);
+  const freightTextures = await loadFreightTextures();
   const buildingLayer = new BuildingRenderer(
     buildings,
     zones,
@@ -303,6 +305,7 @@ async function boot(): Promise<void> {
       tourism: await loadTourismTextures(),
       hallLevels: await loadHallTextures(),
       terrain,
+      port: freightTextures.port,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
@@ -343,6 +346,9 @@ async function boot(): Promise<void> {
     void transitPanel.refresh();
   };
   carLayer.deckAt = (x, y) => bridges.deckAt(x, y);
+  // Péniches du port fluvial, sur la rivière.
+  const barges = new BargeRenderer(freightTextures, terrain, structures, MAP_SIZE);
+  barges.setFreight(snapshot.freight);
   // Pompiers, police, ambulances et bennes, partis des bâtiments de service.
   const vehicles = new ServiceVehicles(
     await loadVehicleTextures(),
@@ -380,6 +386,7 @@ async function boot(): Promise<void> {
   const groundCache = new GroundCache(app.renderer, ground.container);
   app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
+    barges.container,
     bridges.container,
     carLayer.container,
     transitLayer.container,
@@ -786,6 +793,7 @@ async function boot(): Promise<void> {
       }
       cityPanel.onTick(s);
       buildingLayer.setTourismLevel(s.tourismLevel);
+      barges.setFreight(s.freight);
       if (s.tick % 7 === 0) void tourismPanel.refresh();
       buildingLayer.setHallLevel(s.hallLevel);
       if (s.tick - stockDay >= 30) {
@@ -847,6 +855,8 @@ async function boot(): Promise<void> {
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     transitLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, carLayer.levels);
     vehicles.daysPerSecond = clock.daysPerSecond;
+    barges.daysPerSecond = clock.daysPerSecond;
+    barges.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     vehicles.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, lifeGrids.garbage);
     buildingLayer.animate(performance.now() / 1000);
     buildingLayer.updateSites(clock.running ? ticker.deltaMS / 1000 : 0);
@@ -915,6 +925,7 @@ async function boot(): Promise<void> {
       groundCache,
       cars: carLayer,
       vehicles,
+      barges,
       bridges,
       trees: treeLayer,
       buildings: buildingLayer,

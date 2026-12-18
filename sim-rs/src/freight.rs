@@ -17,7 +17,7 @@ use crate::consts::*;
 use crate::progress::{landmark_origin, landmark_spec, reaches_road};
 use crate::sim::Simulation;
 
-/// Genre de monument du port fluvial (hors `LANDMARK_COUNT` : pas débloqué par un palier).
+/// Genre de monument du port fluvial (hors `LANDMARK_COUNT` : disponible dès le hameau).
 pub const PORT: u8 = 7;
 /// Côté de l'emprise 3 × 3 qui doit toucher l'eau : au moins autant de tuiles d'eau.
 pub const MIN_QUAY_WATER: usize = 2;

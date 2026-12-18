@@ -124,7 +124,11 @@ impl Budget {
                 ),
                 line("tourisme", "Dépenses des visiteurs", tourism.spending),
                 line("taxe-sejour", "Taxe de séjour", tourism.tax_income),
-                line("droits-de-quai", "Droits de quai du port fluvial", freight.income),
+                line(
+                    "droits-de-quai",
+                    "Droits de quai du port fluvial",
+                    freight.income,
+                ),
                 line(
                     "taxe-pollution",
                     "Taxe pollution des usines",

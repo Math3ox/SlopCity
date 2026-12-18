@@ -1,3 +1,4 @@
+import type { FreightInfo } from './freight';
 import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
@@ -74,6 +75,8 @@ export interface SimSnapshot {
   advice?: Advice[];
   /** Niveau de l'office du tourisme (0 = pas d'office). */
   tourismLevel: number;
+  /** Port fluvial et péniches. */
+  freight: FreightInfo;
 }
 
 /** Budget affiché dans le panneau des finances. */
