@@ -8,6 +8,7 @@ mod budget;
 mod cityhall;
 mod civic;
 mod districts;
+mod freight;
 mod grand;
 mod growth;
 mod life;

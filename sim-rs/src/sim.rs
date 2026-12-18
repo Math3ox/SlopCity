@@ -123,6 +123,8 @@ pub struct Snapshot {
     /// Niveau de l'office du tourisme (0 = pas d'office) et visiteurs du mois.
     #[serde(rename = "tourismLevel")]
     pub tourism_level: u8,
+    /// Port fluvial et péniches.
+    pub freight: crate::freight::Freight,
 }
 
 /// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
@@ -249,6 +251,8 @@ pub struct Simulation {
 /// Règles des quartiers et blocages lus pendant la croissance.
 struct Rules<'a> {
     sim: &'a Simulation,
+    /// Centre du port fluvial, s'il tourne : les usines proches poussent plus vite.
+    port: Option<(f64, f64)>,
 }
 
 impl GrowthRules for Rules<'_> {
@@ -256,7 +260,13 @@ impl GrowthRules for Rules<'_> {
         self.sim.life.blocks(i) || self.sim.weather.flooded(i)
     }
     fn demand_bias(&self, i: usize, z: u8) -> f64 {
-        self.sim.district_rules.demand_bias(self.sim, i, z)
+        let port = match self.port {
+            Some(c) if z == zone::INDUSTRIAL && crate::freight::in_reach(c, self.sim.size, i) => {
+                crate::freight::LOCAL_BIAS
+            }
+            _ => 0.0,
+        };
+        self.sim.district_rules.demand_bias(self.sim, i, z) + port
     }
     fn max_level(&self, i: usize) -> u8 {
         self.sim.district_rules.at(&self.sim.districts, i).max_level
@@ -449,10 +459,12 @@ impl Simulation {
         let gx = crate::grand::active_effects(self);
         let lx = crate::progress::landmark_effects(self);
         let tx = crate::tourism::visitors(self);
+        let px = crate::freight::freight(self);
         self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r + tx.demand_r).clamp(-1.0, 1.0);
         self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c + tx.demand_c).clamp(-1.0, 1.0);
         self.demand.i =
-            (self.demand.i + fx.2 + gx.i + self.city_hall.industry_demand()).clamp(-1.0, 1.0);
+            (self.demand.i + fx.2 + gx.i + self.city_hall.industry_demand() + px.demand_i)
+                .clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
                 self.demand.r *= (mood / 60.0).max(0.2).min(1.0);
@@ -607,7 +619,10 @@ impl Simulation {
                 land_value: &self.land_value,
             };
             let mut rng = std::mem::replace(&mut self.rng, Rng::from_u32(0));
-            let rules = Rules { sim: self };
+            let rules = Rules {
+                sim: self,
+                port: crate::freight::active_center(self),
+            };
             let demand = self.demand;
             let g = growth_step(
                 &input,
@@ -750,6 +765,7 @@ impl Simulation {
             } else {
                 0
             },
+            freight: crate::freight::freight(self),
         }
     }
 
