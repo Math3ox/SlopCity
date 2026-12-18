@@ -7,6 +7,7 @@ import { STRUCTURES, Structure } from '../shared/utilities';
 import type { Heightmap } from './heightmap';
 import { TILE_M, tileToWorld } from './iso';
 import { RoutePlanner, accessRoads, covers } from './serviceRoutes';
+import { SHOW_FROM, lodOf } from './lod';
 
 /** Planche générée par tools/art/secours.py : 4 directions × 2 images, 4 véhicules. */
 const CELL_W = 48;
@@ -21,8 +22,6 @@ export type Vehicle = (typeof Vehicle)[keyof typeof Vehicle];
 export const MAX_VEHICLES = 80;
 /** Vitesse dans une rue libre, en cases par seconde réelle à la vitesse ×1. */
 const SPEED: Record<Vehicle, number> = { 0: 2.6, 1: 2.8, 2: 2.6, 3: 1.3 };
-/** En dessous de ce palier de zoom, les véhicules feraient 3 pixels : on les cache. */
-const MIN_LEVEL = 0.5;
 /** Temps passé sur place, en secondes : arrestation, soins, ramassage. */
 const STAY: Record<Vehicle, number> = { 0: 3, 1: 3.5, 2: 4, 3: 1.4 };
 /** Les flammes restent visibles jusqu'à l'arrivée du camion, puis encore le temps d'arroser. */
@@ -268,7 +267,7 @@ export class ServiceVehicles {
 
   /** Avance les véhicules de `dt` secondes (0 en pause) et les place à l'écran. */
   update(dt: number, level: number, garbage?: Uint8Array): void {
-    this.container.visible = level >= MIN_LEVEL;
+    this.container.visible = lodOf(level) >= SHOW_FROM.vehicles;
     const dtc = Math.min(dt, 0.1);
     this.time += dtc;
     this.stationAge += dtc;

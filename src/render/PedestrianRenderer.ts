@@ -4,11 +4,10 @@ import { Terrain, inBounds, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import type { Heightmap } from './heightmap';
 import { TILE_M, metresToWorld, worldToTile } from './iso';
+import { SHOW_FROM, lodOf, pedestrianDensity } from './lod';
 
 /** Piétons à l'écran au maximum, quelle que soit la taille de la ville. */
 export const MAX_PEDESTRIANS = 140;
-/** Sous ce zoom, les piétons font moins d'un pixel : on ne les montre pas. */
-const MIN_ZOOM = 0.5;
 /** Vitesse de marche, en mètres par seconde réelle. */
 const WALK_SPEED = 1.6;
 /** Distance du trottoir à l'axe de la rue, en mètres (chaussée 4 m, trottoir de 4 à 6 m). */
@@ -125,7 +124,8 @@ export class PedestrianRenderer {
   /** Animation d'une image : `dt` en secondes réelles, `view` en coordonnées du monde. */
   update(dt: number, view: Rectangle, zoom: number): void {
     const step = Math.min(dt, 0.1);
-    this.container.visible = zoom >= MIN_ZOOM;
+    const lod = lodOf(zoom);
+    this.container.visible = lod >= SHOW_FROM.pedestrians;
     if (!this.container.visible) {
       this.clear();
       return;
@@ -142,7 +142,10 @@ export class PedestrianRenderer {
       this.place(w);
     }
     // Remplit petit à petit jusqu'au nombre voulu pour la vue.
-    const target = Math.min(MAX_PEDESTRIANS, Math.round(this.demand(area) * PER_LEVEL));
+    const target = Math.min(
+      MAX_PEDESTRIANS,
+      Math.round(this.demand(area) * PER_LEVEL * pedestrianDensity(lod)),
+    );
     this.spawnBudget = Math.min(8, this.spawnBudget + step * 6);
     for (
       let tries = 0;

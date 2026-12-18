@@ -197,11 +197,11 @@ export class GroundRenderer {
   }
 
   /** Appelé après chaque modification des routes (les ponts se redessinent). */
-  onRoadsChanged: (() => void) | undefined;
+  onRoadsChanged: ((changes: readonly number[]) => void) | undefined;
 
   applyRoadChanges(changes: readonly number[]): void {
     this.applyChanges(this.roads, changes, true);
-    if (changes.length) this.onRoadsChanged?.();
+    if (changes.length) this.onRoadsChanged?.(changes);
   }
 
   /** Les arbres sont dessinés par TreeRenderer de près, et par le sol de loin. */

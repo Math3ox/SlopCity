@@ -1,7 +1,7 @@
 import { Rectangle, type Container } from 'pixi.js';
+import { DEFAULT_ZOOM_INDEX, ZOOM_LEVELS } from './lod';
 
-/** Paliers de zoom disponibles, du plus éloigné au plus proche. */
-export const ZOOM_LEVELS = [0.25, 0.5, 1, 2] as const;
+export { ZOOM_LEVELS };
 
 /**
  * Caméra 2D : un point du monde au centre de l'écran et un palier de zoom.
@@ -15,7 +15,7 @@ export class Camera {
   /** Point du monde affiché au centre de l'écran. */
   x = 0;
   y = 0;
-  zoomIndex = 2;
+  zoomIndex = DEFAULT_ZOOM_INDEX;
 
   constructor(
     private readonly world: Container,
@@ -25,7 +25,7 @@ export class Camera {
     private readonly resolution = 1,
   ) {}
 
-  /** Palier de zoom choisi (0,25 à 2). */
+  /** Palier de zoom choisi (0,25 à 3). */
   get level(): number {
     return ZOOM_LEVELS[this.zoomIndex] ?? 1;
   }

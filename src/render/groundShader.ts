@@ -6,6 +6,12 @@
  * entre deux teintes, grain en touffes de 1 à 3 px, berge de sable fine, eau à reflets,
  * routes avec trottoirs, pointillés et passages piétons. Les coordonnées de pixel
  * sont celles du monde (zoom 1), si bien que le motif ne glisse pas quand on se déplace.
+ *
+ * Niveau de détail (voir lod.ts) : en dessous du zoom 1, les rampes sont lissées sans trame
+ * ni grain (qui fourmilleraient) et les marquages fins disparaissent ; à 0,35 et moins, plus
+ * de pointillés du tout. Au zoom 2, le sol gagne des détails qu'on ne verrait pas à taille
+ * réelle : joints des pavés, bordures de trottoir, plaques d'égout, rustines d'enrobé, fleurs,
+ * cailloux, reflets ; au zoom 3, des touffes d'herbe et des grilles d'égout.
  */
 
 export const groundVertex = /* glsl */ `#version 300 es
@@ -105,6 +111,13 @@ int rampIndex(int n, float shade, ivec2 p, float f) {
   return clamp(k, 0, n - 1);
 }
 
+/** Teinte lissée (sans trame ni grain) d'une rampe : pour les zooms éloignés. */
+#define SMOOTH_RAMP(R, n, shade) mix(C(R[int(clamp(shade, 0.0, 1.0) * float(n - 1))]), \
+  C(R[min(n - 1, int(clamp(shade, 0.0, 1.0) * float(n - 1)) + 1)]), \
+  fract(clamp(shade, 0.0, 1.0) * float(n - 1)))
+/** Couleur d'une rampe : tramée au pixel de près, lissée de loin. */
+#define RAMP(R, n, shade, p, f) (uLevel < 1.0 ? SMOOTH_RAMP(R, n, shade) : C(R[rampIndex(n, shade, p, f)]))
+
 /** Bande de route de demi-largeur hw (m), avec ses bras vers les voisines. */
 bool band(vec2 c, int m, float hw) {
   if (abs(c.x) < hw && abs(c.y) < hw) return true;
@@ -115,7 +128,7 @@ bool band(vec2 c, int m, float hw) {
   return false;
 }
 
-/** Marquage au sol : 1 pointillé, 2 passage piéton, 0 rien. */
+/** Marquage au sol : 1 pointillé, 2 passage piéton, 3 passage piéton vu de loin, 0 rien. */
 int marking(vec2 c, vec2 g, int m) {
   int arms = (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
   for (int k = 0; k < 4; k++) {
@@ -126,9 +139,14 @@ int marking(vec2 c, vec2 g, int m) {
     float glob = (k == 0 || k == 2) ? g.y : g.x;
     if (abs(across) >= 4.0 || along < -4.0) continue;
     if (arms >= 3) {
-      if (along > 4.5 && along < 6.0 && mod(floor(across * 2.0), 2.0) == 0.0) return 2;
+      if (along > 4.5 && along < 6.0) {
+        // De loin, les bandes du passage piéton (0,5 m) fourmilleraient : un aplat clair.
+        if (uLevel < 1.0) return uLevel < 0.5 ? 0 : 3;
+        if (mod(floor(across * 2.0), 2.0) == 0.0) return 2;
+      }
+      if (uLevel < 0.5) continue;
       if (along > 6.5 && abs(across) < 0.25 && mod(floor(glob / 3.0), 2.0) == 0.0) return 1;
-    } else if (along > -0.25 && abs(across) < 0.25 && mod(floor(glob / 3.0), 2.0) == 0.0) {
+    } else if (uLevel >= 0.5 && along > -0.25 && abs(across) < 0.25 && mod(floor(glob / 3.0), 2.0) == 0.0) {
       return 1;
     }
   }
@@ -239,6 +257,108 @@ int zoneAt(ivec2 t) {
   return int(d.g) >= 16 ? 0 : int(d.b);
 }
 
+/** Rustine d'enrobé : un rectangle de goudron plus frais, posé au hasard sur certaines cases. */
+bool patchAt(vec2 c, ivec2 tile) {
+  float r = hash(tile, 41u);
+  if (r > 0.4) return false;
+  vec2 o = vec2(hash(tile, 42u), hash(tile, 43u)) * 5.0 - 2.5;
+  vec2 sz = vec2(0.8, 0.6) + vec2(hash(tile, 44u), hash(tile, 45u)) * 1.6;
+  vec2 d = abs(c - o);
+  return d.x < sz.x && d.y < sz.y;
+}
+
+/**
+ * Détails de près : joints des pavés et bordure des trottoirs, plaques et grilles d'égout,
+ * rustines d'enrobé, fleurs et touffes d'herbe, feuilles mortes sous les arbres, cailloux sur
+ * le sable, reflets sur l'eau. Tout reste sur la grille des pixels du monde (style pixel net).
+ */
+vec3 nearDetail(vec3 col, ivec2 ip, vec2 g, vec2 c, ivec2 tile, int mask, int rtype,
+                bool road, bool water, bool snowy, float h, int trees, float t) {
+  bool close = uLevel >= 3.0;
+  if (water) {
+    // Petits éclats de soleil qui scintillent.
+    int k = imod(ip.x * 3 + ip.y * 7 + int(t * 3.0) * 11, 211);
+    if (k == 0 && h < -0.3) return C(0xc4e2ee);
+    return col;
+  }
+  if (road && (rtype == 1 || rtype == 2)) {
+    float inner = rtype == 1 ? 4.0 : roadHalf(rtype);
+    float outer = rtype == 1 ? 6.0 : 7.9;
+    if (band(c, mask, inner)) {
+      int arms = (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
+      bool alongY = (mask & 5) != 0;
+      // Avenue : rien sur le terre-plein central ; les voies sont plus loin de l'axe.
+      float across = alongY ? c.x : c.y;
+      if (rtype == 2 && abs(across) < 1.0) return col;
+      float lane = rtype == 1 ? 1.8 : 4.8;
+      // Rustine d'enrobé (pas sur les marquages clairs).
+      vec2 pc = rtype == 1 ? c : c - (alongY ? vec2(sign(c.x) * 3.0, 0.0) : vec2(0.0, sign(c.y) * 3.0));
+      if (dot(col, vec3(0.33)) < 0.3 && patchAt(pc, tile)) col = col * 0.82 + 0.01;
+      // Plaque d'égout dans une voie, une case sur deux, hors carrefour.
+      if (arms <= 2 && hash(tile, 47u) < 0.5) {
+        float along = hash(tile, 48u) * 8.0 - 4.0;
+        float side = hash(tile, 49u) < 0.5 ? -lane : lane;
+        vec2 p0 = alongY ? vec2(side, along) : vec2(along, side);
+        float d = length(c - p0);
+        if (d < 0.62) {
+          if (d > 0.45) return C(0x1c1d20);
+          return imod(ip.x + ip.y, 2) == 0 && close ? C(0x4a4842) : C(0x5a574f);
+        }
+      }
+      return col;
+    }
+    if (band(c, mask, outer)) {
+      // Bordure de trottoir : une ligne claire au bord de la chaussée.
+      if (!band(c, mask, inner + 0.32)) col = mix(col, C(0xc2bcae), 0.75);
+      else {
+        // Joints des dalles (1,5 m).
+        float jx = fract(g.x / 1.5);
+        float jy = fract(g.y / 1.5);
+        if (jx < 0.13 || jy < 0.13) col *= 0.88;
+        // Grille d'égout au bord du trottoir, de très près.
+        if (close && hash(tile, 51u) < 0.35) {
+          vec2 q = c - vec2(-inner - 0.55, 2.0);
+          if (abs(q.x) < 0.25 && abs(q.y) < 0.5) col = imod(ip.x + ip.y, 2) == 0 ? C(0x202124) : C(0x4a4a4c);
+        }
+        // Chewing-gums et taches sur les dalles.
+        if (hash(ip, 53u) < 0.006) col *= 0.75;
+      }
+    }
+    return col;
+  }
+  if (road || snowy) return col;
+  bool sand = h < 0.12 + 0.3 * grain(ip);
+  if (sand) {
+    if (hash(ip, 61u) < 0.02) return C(hash(ip, 62u) < 0.5 ? 0x7a7466 : 0xcfc6ac);
+    return col;
+  }
+  // Herbe : des fleurs par massifs, plus nombreuses de très près.
+  ivec2 cell = ivec2(floor(g / 6.0));
+  float meadow = hash(cell, 63u);
+  if (trees > 0) {
+    // Sous-bois : feuilles mortes et fougères.
+    float r = hash(ip, 64u);
+    if (r < 0.05) return C(0x6a4a24);
+    if (r < 0.09) return C(0x2f5a22);
+    return col;
+  }
+  float flowers = meadow < 0.3 ? (close ? 0.025 : 0.015) : (close ? 0.004 : 0.002);
+  float r = hash(ip, 65u);
+  if (r < flowers) {
+    int pick = int(hash(cell, 66u) * 3.0 + hash(ip, 67u) * 1.99);
+    const int PETALS[5] = int[5](0xeee8d4, 0xe8c840, 0xe27a9a, 0xa486d8, 0xd8503c);
+    return C(PETALS[clamp(pick, 0, 4)]);
+  }
+  // Tige sous la fleur.
+  if (hash(ip - ivec2(0, 1), 65u) < flowers) return col * 0.72;
+  if (close) {
+    // Touffes d'herbe : un brin clair au-dessus d'un pied sombre.
+    if (hash(ip, 68u) < 0.05) return col * 1.18;
+    if (hash(ip - ivec2(0, 1), 68u) < 0.05) return col * 0.8;
+  }
+  return col;
+}
+
 void main() {
   vec2 ws = vWS;
   vec2 cell = floor(ws);
@@ -299,9 +419,9 @@ void main() {
     else if (k < 3 && imod(ip.y * 7 + int(floor(float(ip.x) / 6.0)), 5) == 0) col = C(0x5f93ad);
     else col = C(0x2d5d78);
   } else if (h < 0.12 + 0.3 * f) {
-    col = C(SAND[rampIndex(5, shade, ip, f)]);
+    col = RAMP(SAND, 5, shade, ip, f);
   } else {
-    col = C(GRASS[rampIndex(7, shade, ip, f)]) * uGrassTint;
+    col = RAMP(GRASS, 7, shade, ip, f) * uGrassTint;
   }
 
   bool road = roadCode >= 16;
@@ -321,7 +441,7 @@ void main() {
                  mix(hash(s0 + ivec2(0, 1), 13u), hash(s0 + ivec2(1, 1), 13u), sf.x), sf.y);
   sn = sn * 0.8 + bayer(ip) * 0.2;
   bool snowy = !water && !road && uSnow > 0.0 && sn < uSnow * 1.2 - 0.1;
-  if (snowy) col = C(SNOW[rampIndex(4, shade + 0.15, ip, f)]);
+  if (snowy) col = RAMP(SNOW, 4, shade + 0.15, ip, f);
 
   // Forêts vues de loin : taches de feuillage tramées à la place des arbres.
   if (!water && !road && trees > 0 && uLevel < 0.5) {
@@ -344,7 +464,7 @@ void main() {
 
   if (road) {
     float rs = 0.45 + (shade - 0.45) * 0.5;
-    vec3 asphalt = C(ASPHALT[rampIndex(4, rs, ip, f)]);
+    vec3 asphalt = RAMP(ASPHALT, 4, rs, ip, f);
     if (water) {
       // Pont : le tablier en arc est un sprite (BridgeRenderer) ; ici, son ombre sur l'eau.
       // En vue trafic, le pont est caché et la chaussée est peinte à plat plus bas.
@@ -360,26 +480,29 @@ void main() {
     } else if (rtype == 1) {
       if (band(c, mask, 4.0)) {
         int mk = marking(c, g, mask);
-        col = mk == 1 ? C(0xd8d2b8) : mk == 2 ? C(0xcfcab9) : asphalt;
+        col = mk == 1 ? C(0xd8d2b8) : mk == 2 ? C(0xcfcab9) : mk == 3 ? mix(asphalt, C(0xcfcab9), 0.5) : asphalt;
       } else if (band(c, mask, 6.0)) {
-        col = C(WALK[rampIndex(4, rs, ip, f)]);
+        col = RAMP(WALK, 4, rs, ip, f);
       }
     } else if (band(c, mask, rhw)) {
       int mk = bigMarking(c, g, mask, rtype);
-      if (mk == 1 || mk == 3) col = C(0xd8d2b8);
-      else if (mk == 4) col = C(GRASS[rampIndex(7, shade, ip, f)]);
-      else if (mk == 5) col = imod(ip.x, 8) == 0 ? C(0x77736c) : C(0xb3ad9f); // glissière et ses poteaux
+      if ((mk == 1 && uLevel >= 0.5) || mk == 3) col = C(0xd8d2b8);
+      else if (mk == 4) col = RAMP(GRASS, 7, shade, ip, f);
+      else if (mk == 5) col = imod(ip.x, 8) == 0 && uLevel >= 1.0 ? C(0x77736c) : C(0xb3ad9f); // glissière et ses poteaux
       else if (mk == 6) col = C(0xb3ad9f);
       else if (mk == 7) col = asphalt * 1.12; // bande d'arrêt d'urgence, enrobé plus clair
       else col = asphalt;
     } else if (rtype == 2 && band(c, mask, 7.9)) {
       // Avenue : larges trottoirs jusqu'au bord de la case.
-      col = C(WALK[rampIndex(4, rs, ip, f)]);
+      col = RAMP(WALK, 4, rs, ip, f);
     } else if (rtype != 2 && band(c, mask, rhw + 0.5)) {
       // Autoroute et bretelle : accotement gravillonné.
-      col = C(SAND[rampIndex(5, rs, ip, f)]) * 0.8;
+      col = RAMP(SAND, 5, rs, ip, f) * 0.8;
     }
   }
+
+  // De près (zoom 2 et plus) : les petits détails qu'on ne verrait pas à taille réelle.
+  if (uLevel >= 2.0) col = nearDetail(col, ip, g, c, tile, mask, rtype, road, water, snowy, h, trees, uTime);
 
   // Crue : eau boueuse sur les terres basses, bord irrégulier, rides qui avancent avec l'eau.
   float fl = floodField(g);

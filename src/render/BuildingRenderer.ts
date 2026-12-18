@@ -26,7 +26,9 @@ import { Zone } from '../shared/zones';
 import { CHUNK_SIZE } from './GroundRenderer';
 import type { Heightmap } from './heightmap';
 import type { NightLights } from './nightLights';
-import { TILE_M, TILE_W, tileToWorld } from './iso';
+import { TILE_M, TILE_W, metresToWorld, tileToWorld } from './iso';
+import { Lod, SHOW_FROM } from './lod';
+import { type StreetProps, signalState } from './streetProps';
 import {
   BUILD_SECONDS,
   CLIP_INDICES,
@@ -369,6 +371,7 @@ function hash(x: number, y: number): number {
 /** Étiquettes des sprites que la nuit traite à part : fenêtres allumées, flammes. */
 const LIGHT = 'lumiere';
 const GLOW = 'flamme';
+const PROP = 'mobilier';
 
 /** Taille maximale de la réserve de sprites (au-delà, ils sont détruits). */
 const POOL_MAX = 4096;
@@ -402,6 +405,14 @@ export class BuildingRenderer {
   /** Teinte appliquée à chaque bloc (pour ne reteindre que les blocs en retard). */
   private readonly chunkTint: number[] = [];
   private readonly chunkLight: number[] = [];
+  /** Mobilier urbain (lampadaires, bancs…), montré seulement de près. */
+  props: StreetProps | undefined;
+  /** Palier de détail du moment (voir lod.ts). */
+  private lod: Lod = Lod.Normal;
+  /** Détails avec lesquels chaque bloc a été construit (voir detailKey). */
+  private readonly chunkDetail: number[] = [];
+  /** Feux tricolores de chaque bloc, animés par `animate`. */
+  private readonly signals = new Map<number, { sprite: Sprite; group: 0 | 1 }[]>();
 
   constructor(
     readonly buildings: Uint8Array,
@@ -466,8 +477,65 @@ export class BuildingRenderer {
     this.fires = next;
   }
 
-  /** Fait danser les flammes (temps en secondes). */
+  /**
+   * Change le palier de détail. Seuls les blocs construits avec d'autres détails sont
+   * marqués, et ils ne sont reconstruits qu'en entrant à l'écran (voir cull).
+   */
+  setLod(lod: Lod): void {
+    if (lod === this.lod) return;
+    this.lod = lod;
+    const key = this.detailKey();
+    for (let i = 0; i < this.chunks.length; i++) {
+      if ((this.chunkDetail[i] ?? -1) !== key) this.dirty.add(i);
+    }
+  }
+
+  /** Ce qui change le contenu d'un bloc selon le zoom : mobilier (0, 1, 2) et sacs d'ordures. */
+  private detailKey(): number {
+    const furniture = !this.props
+      ? 0
+      : this.lod >= SHOW_FROM.fineFurniture
+        ? 2
+        : this.lod >= SHOW_FROM.streetFurniture
+          ? 1
+          : 0;
+    return furniture * 2 + (this.lod >= SHOW_FROM.litter ? 1 : 0);
+  }
+
+  /** Cases dont le voisinage a changé (routes) : le mobilier de leurs trottoirs est à refaire. */
+  markAround(changes: readonly number[]): void {
+    if (!this.props) return;
+    for (let k = 0; k < changes.length; k += 2) {
+      const i = changes[k] ?? 0;
+      const x = i % this.size;
+      const y = Math.floor(i / this.size);
+      for (const [dx, dy] of [
+        [0, 0],
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < this.size && ny < this.size)
+          this.dirty.add(this.chunkOf(tileIndex(nx, ny, this.size)));
+      }
+    }
+  }
+
+  /** Fait danser les flammes et passer les feux (temps en secondes). */
   animate(time: number): void {
+    if (this.signals.size) {
+      const heads = this.props?.textures.signal;
+      const now = [signalState(0, time), signalState(1, time)];
+      for (const list of this.signals.values()) {
+        for (const { sprite, group } of list) {
+          const tex = heads?.[now[group] ?? 0];
+          if (tex && sprite.texture !== tex) sprite.texture = tex;
+        }
+      }
+    }
     const frames = this.civic?.life?.flames;
     if (!frames || this.flames.size === 0) return;
     for (const [i, sprites] of this.flames) {
@@ -491,6 +559,8 @@ export class BuildingRenderer {
       const after = changes[k + 1] ?? 0;
       this.buildings[i] = after;
       this.dirty.add(this.chunkOf(i));
+      // Les bancs et terrasses du trottoir d'en face dépendent du bâtiment.
+      if (this.props && this.lod >= SHOW_FROM.streetFurniture) this.markAround([i, 0]);
       const running = this.sites.get(i);
       if (running) this.endSite(i, running);
       if (!animate || !after || !this.construction || this.sites.size >= MAX_SITES) continue;
@@ -908,6 +978,39 @@ export class BuildingRenderer {
     return sprite;
   }
 
+  /** Mobilier urbain d'une case de rue, posé sur le relief. */
+  private addProps(
+    chunk: Container,
+    index: number,
+    props: StreetProps,
+    x: number,
+    y: number,
+  ): void {
+    const list = props.at(x, y, this.lod);
+    if (!list.length) return;
+    const lit = props.textures.lampLit;
+    for (const prop of list) {
+      const w = prop.texture.frame.width;
+      const sprite = this.take(prop.texture, Math.floor(w / 2) / w, 1);
+      sprite.label = PROP;
+      const z = Math.max(0, this.heights.heightAt(prop.mx, prop.my));
+      const p = metresToWorld(prop.mx, prop.my, z);
+      sprite.position.set(Math.round(p.x), Math.round(p.y));
+      chunk.addChild(sprite);
+      if (prop.lamp && this.lightAlpha > 0) {
+        const glass = this.take(lit, sprite.anchor.x, 1);
+        glass.label = LIGHT;
+        glass.position.copyFrom(sprite.position);
+        chunk.addChild(glass);
+      }
+      if (prop.signal !== undefined) {
+        let signals = this.signals.get(index);
+        if (!signals) this.signals.set(index, (signals = []));
+        signals.push({ sprite, group: prop.signal });
+      }
+    }
+  }
+
   /** Fenêtres allumées par-dessus le sprite (la nuit seulement). */
   private addLight(chunk: Container, base: Sprite): void {
     if (this.lightAlpha <= 0 || !this.lights) return;
@@ -953,6 +1056,10 @@ export class BuildingRenderer {
         this.pool.push(child as Sprite);
       else child.destroy({ children: true });
     }
+    this.chunkDetail[index] = this.detailKey();
+    this.signals.delete(index);
+    const props = this.props;
+    const litter = this.lod >= SHOW_FROM.litter;
     // Les flammes du bloc sont recréées plus bas.
     for (const i of [...this.flames.keys()]) if (this.chunkOf(i) === index) this.flames.delete(i);
     const life = this.civic?.life;
@@ -967,6 +1074,7 @@ export class BuildingRenderer {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
         const y = s - x;
         const i = tileIndex(x, y, this.size);
+        if (props) this.addProps(chunk, index, props, x, y);
         for (const strip of this.civicSprites(x, y, i)) {
           chunk.addChild(strip);
           this.addLight(chunk, strip);
@@ -992,7 +1100,7 @@ export class BuildingRenderer {
           // Terrain vide : ruines d'un bâtiment brûlé.
           if (life && this.ruins[i] && this.zones[i])
             chunk.addChild(this.lifeSprite(life.ruins, x, y));
-          if (life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE && this.zones[i]) {
+          if (litter && life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE && this.zones[i]) {
             chunk.addChild(this.lifeSprite(life.bags, x, y));
           }
           continue;
@@ -1004,7 +1112,7 @@ export class BuildingRenderer {
         sprite.position.set(Math.round(p.x), Math.round(p.y));
         chunk.addChild(sprite);
         this.addLight(chunk, sprite);
-        if (life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
+        if (litter && life && (this.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
           chunk.addChild(this.lifeSprite(life.bags, x, y));
         }
         if (this.fires.has(i)) {
