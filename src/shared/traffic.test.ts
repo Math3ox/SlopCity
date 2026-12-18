@@ -4,14 +4,16 @@ import { BRIDGE_FACTOR, ROAD_SPECS, RoadType, roadsConnect, servesBuildings } fr
 import { Terrain } from './world';
 
 describe('types de voies', () => {
-  it('relie l’autoroute seulement à l’autoroute et aux bretelles', () => {
+  it('relie l’autoroute à l’autoroute, aux bretelles et aux avenues, jamais aux rues', () => {
     const { Street, Avenue, Highway, Ramp } = RoadType;
     expect(roadsConnect(Street, Avenue)).toBe(true);
     expect(roadsConnect(Highway, Highway)).toBe(true);
     expect(roadsConnect(Highway, Ramp)).toBe(true);
     expect(roadsConnect(Ramp, Street)).toBe(true);
     expect(roadsConnect(Highway, Street)).toBe(false);
-    expect(roadsConnect(Avenue, Highway)).toBe(false);
+    expect(roadsConnect(Avenue, Highway)).toBe(true);
+    expect(roadsConnect(RoadType.Regional, Avenue)).toBe(true);
+    expect(roadsConnect(RoadType.Regional, Street)).toBe(false);
     expect(roadsConnect(Street, 0)).toBe(false);
   });
 

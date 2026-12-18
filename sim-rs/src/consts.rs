@@ -103,8 +103,8 @@ pub fn is_motorway(t: u8) -> bool {
     t == road::HIGHWAY || t == road::REGIONAL
 }
 
-/// Deux cases de route voisines sont-elles reliées ? Les autoroutes ne se branchent que sur
-/// une autoroute (régionale ou non) ou une bretelle.
+/// Deux cases de route voisines sont-elles reliées ? Hiérarchie : la rue se branche sur
+/// l'avenue, l'avenue (ou une bretelle) sur l'autoroute, régionale ou non.
 #[inline]
 pub fn roads_connect(a: u8, b: u8) -> bool {
     if a == 0 || b == 0 {
@@ -115,7 +115,8 @@ pub fn roads_connect(a: u8, b: u8) -> bool {
     if ha == hb {
         return true;
     }
-    (if ha { b } else { a }) == road::RAMP
+    let other = if ha { b } else { a };
+    other == road::RAMP || other == road::AVENUE
 }
 
 pub fn traffic_level(load: f64, capacity: f64) -> u8 {

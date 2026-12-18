@@ -1,7 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import type { Tile } from '../shared/roads';
 import { CROSSING_TOLERANCE, type RegionContext, SIDES, type Side } from '../shared/region';
-import { isMotorway } from '../shared/traffic';
+import { RoadType, isMotorway } from '../shared/traffic';
 import { tileIndex } from '../shared/world';
 import { groundToWorld } from './iso';
 
@@ -71,6 +71,8 @@ const OUT: Record<Side, readonly [number, number]> = {
 export class BorderMarkers {
   readonly container = new Container();
   private readonly g = new Graphics();
+  /** Routes qui sortent de la carte : prolongées dehors, en fondu vers le noir. */
+  private readonly stubs = new Graphics();
   private readonly labels = new Container();
   private targets: BorderTarget[] = [];
 
@@ -78,7 +80,7 @@ export class BorderMarkers {
     private readonly roads: Uint8Array,
     private readonly size: number,
   ) {
-    this.container.addChild(this.g, this.labels);
+    this.container.addChild(this.stubs, this.g, this.labels);
   }
 
   get list(): readonly BorderTarget[] {
@@ -93,19 +95,23 @@ export class BorderMarkers {
   /** À appeler quand les routes changent. */
   draw(): void {
     this.g.clear();
+    this.drawStubs();
     for (const l of this.labels.removeChildren()) l.destroy();
     for (const t of this.targets) {
       const ok = targetReached(t, this.roads, this.size);
       const color = ok ? 0x46c46a : 0xffd84a;
       const [ox, oy] = OUT[t.side];
-      // Case du bord, puis flèche qui arrive de l'extérieur.
+      // Case du bord (seulement son contour une fois raccordée : la route reste visible),
+      // puis flèche qui arrive de l'extérieur.
       const cx = t.tile.x + 0.5;
       const cy = t.tile.y + 0.5;
       const a = groundToWorld(t.tile.x, t.tile.y);
       const b = groundToWorld(t.tile.x + 1, t.tile.y);
       const c = groundToWorld(t.tile.x + 1, t.tile.y + 1);
       const d = groundToWorld(t.tile.x, t.tile.y + 1);
-      this.g.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color, alpha: 0.45 });
+      const quad = [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y];
+      if (ok) this.g.poly(quad).stroke({ color, width: 3, alpha: 0.8 });
+      else this.g.poly(quad).fill({ color, alpha: 0.45 });
       const tail = groundToWorld(cx + ox * 6, cy + oy * 6);
       const neck = groundToWorld(cx + ox * 2.2, cy + oy * 2.2);
       const tip = groundToWorld(cx + ox * 0.55, cy + oy * 0.55);
@@ -136,6 +142,67 @@ export class BorderMarkers {
       text.anchor.set(0.5, 0.5);
       text.position.set(at.x, at.y);
       this.labels.addChild(text);
+    }
+  }
+
+  /**
+   * Chaque route qui touche le bord continue hors de la carte sur quelques cases et se
+   * fond dans le noir : elle part vers la ville d'à côté.
+   */
+  private drawStubs(): void {
+    const g = this.stubs;
+    g.clear();
+    const n = this.size;
+    const LEN = 5;
+    const STEPS = 10;
+    for (const side of SIDES) {
+      const [ox, oy] = OUT[side];
+      for (let k = 0; k < n; k++) {
+        const x = side === 'n' || side === 's' ? k : side === 'o' ? 0 : n - 1;
+        const y = side === 'n' || side === 's' ? (side === 'n' ? 0 : n - 1) : k;
+        const r = this.roads[tileIndex(x, y, n)] ?? 0;
+        if (!r) continue;
+        // Demi-largeur en cases (chaussée et accotements), comme le dessin du sol.
+        const hw =
+          r === RoadType.Street
+            ? 0.37
+            : r === RoadType.Ramp
+              ? 0.25
+              : r === RoadType.Regional
+                ? 0.5
+                : 0.48;
+        // Bord de la case, côté extérieur, et axe en travers.
+        const ex = x + 0.5 + ox * 0.5;
+        const ey = y + 0.5 + oy * 0.5;
+        const px = -oy;
+        const py = ox;
+        const at = (along: number, across: number) =>
+          groundToWorld(ex + ox * along + px * across, ey + oy * along + py * across);
+        for (let s = 0; s < STEPS; s++) {
+          const t0 = (s / STEPS) * LEN;
+          const t1 = ((s + 1) / STEPS) * LEN;
+          const alpha = Math.pow(1 - s / STEPS, 1.6);
+          const p0 = at(t0, -hw);
+          const p1 = at(t0, hw);
+          const p2 = at(t1, hw);
+          const p3 = at(t1, -hw);
+          g.poly([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]).fill({
+            color: r === RoadType.Street ? 0x5a5650 : 0x46464c,
+            alpha,
+          });
+          // Lignes de rive claires, puis pointillé au milieu des grandes voies.
+          for (const e of [-hw * 0.88, hw * 0.88]) {
+            const q0 = at(t0, e);
+            const q1 = at(t1, e);
+            g.moveTo(q0.x, q0.y).lineTo(q1.x, q1.y).stroke({ color: 0xb3ad9f, width: 2, alpha });
+          }
+          if (s % 2 === 0) {
+            const q0 = at(t0, 0);
+            const q1 = at(t0 + (t1 - t0) * 0.6, 0);
+            g.moveTo(q0.x, q0.y).lineTo(q1.x, q1.y).stroke({ color: 0xd8d2b8, width: 2, alpha });
+          }
+        }
+      }
     }
   }
 

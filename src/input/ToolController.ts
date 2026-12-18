@@ -8,7 +8,14 @@ import { COVERAGE_VIEWS, type ServiceView, type UtilityRenderer } from '../rende
 import { isCivic } from '../shared/civic';
 import { isPark } from '../shared/life';
 import type { ActionResult, SimApi } from '../shared/api';
-import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
+import {
+  type Tile,
+  bulldozeCost,
+  planLine,
+  planRect,
+  roadPathCost,
+  widenPath,
+} from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
 import {
   Net,
@@ -373,6 +380,10 @@ export class ToolController {
     if (!this.start || !this.current) return [];
     const placed = this.toolFootprint(this.start);
     if (placed) return placed;
+    if (ROAD_TOOLS[this.tool] === RoadType.Regional) {
+      // Deux cases de large (une chaussée par sens) : la simulation élargit de la même façon.
+      return widenPath(planLine(this.start, this.current));
+    }
     return ROAD_TOOLS[this.tool] !== undefined || NET_TOOLS[this.tool] !== undefined
       ? planLine(this.start, this.current)
       : planRect(this.start, this.current);

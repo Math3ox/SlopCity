@@ -176,6 +176,41 @@ int bigMarking(vec2 c, vec2 g, int m, int t) {
   return 0;
 }
 
+/**
+ * Chaussée d'une autoroute régionale de deux cases de large : la case est une moitié
+ * (un sens), sa jumelle est du côté p (0 N, 1 E, 2 S, 3 O). De l'extérieur vers le
+ * terre-plein : accotement, bande d'arrêt d'urgence, deux voies, double glissière béton
+ * partagée avec la jumelle. Rend -1 hors chaussée, sinon le code de bigMarking
+ * (0 enrobé, 1 pointillé, 3 ligne, 5 glissière, 6 bordure, 7 BAU, 8 accotement).
+ */
+int carriage(vec2 c, vec2 g, int m, int p) {
+  float u = p == 0 ? -c.y : p == 1 ? c.x : p == 2 ? c.y : -c.x;
+  bool alongX = p == 0 || p == 2;
+  float v = alongX ? c.x : c.y;
+  float glob = alongX ? g.x : g.y;
+  bool armP = alongX ? (m & 2) != 0 : (m & 4) != 0;
+  bool armM = alongX ? (m & 8) != 0 : (m & 1) != 0;
+  float vmax = armP ? 8.0 : 6.6;
+  float vmin = armM ? -8.0 : -6.6;
+  if (u < -7.7 || v > vmax || v < vmin) return -1;
+  if (u < -7.25) return 8;
+  // Bout de chaussée (pas de suite dans l'axe) : ligne en travers.
+  if ((!armP && v > 6.2) || (!armM && v < -6.2)) return 3;
+  if (u > 7.75) return 5;
+  if (u > 7.35) return 6;
+  if (abs(u - 7.1) < 0.2) return 3;
+  if (abs(u + 7.05) < 0.2) return 3;
+  if (abs(u + 3.75) < 0.2) return 3;
+  if (u < -3.75) return 7;
+  if (abs(u - 1.7) < 0.18 && mod(floor(glob / 4.0), 2.0) == 0.0) return 1;
+  return 0;
+}
+
+/** Sur la chaussée ? Autoroute régionale en deux cases (p ≥ 0) ou voie ordinaire. */
+bool onRoad(vec2 c, vec2 g, int m, float hw, int p) {
+  return p >= 0 ? carriage(c, g, m, p) >= 0 : band(c, m, hw);
+}
+
 const int SNOW[4] = int[4](0xa9b8c8, 0xc6d2de, 0xdfe7ee, 0xf2f5f8);
 const int FLOOD[3] = int[3](0x34566a, 0x416577, 0x557a84);
 
@@ -271,7 +306,10 @@ void main() {
 
   bool road = roadCode >= 16;
   int mask = roadCode & 15;
-  int rtype = roadCode >> 4; // 1 rue, 2 avenue, 3 autoroute, 4 bretelle
+  int rtype = roadCode >> 4; // 1 rue, 2 avenue, 3 autoroute, 4 bretelle, 5 régionale
+  // 6 à 9 : une chaussée d'autoroute régionale, jumelle au N, E, S ou O.
+  int partner = rtype >= 6 ? rtype - 6 : -1;
+  if (partner >= 0) rtype = 5;
   float rhw = roadHalf(rtype);
 
   // Neige : elle tient d'abord sur l'herbe, par touffes tramées, et laisse les routes dégagées.
@@ -310,7 +348,15 @@ void main() {
     if (water) {
       // Pont : le tablier en arc est un sprite (BridgeRenderer) ; ici, son ombre sur l'eau.
       // En vue trafic, le pont est caché et la chaussée est peinte à plat plus bas.
-      if (band(c - vec2(1.5, 0.0), mask, rhw + 0.6)) col *= 0.62;
+      if (onRoad(c - vec2(1.5, 0.0), g, mask, rhw + 0.6, partner)) col *= 0.62;
+    } else if (partner >= 0) {
+      int mk = carriage(c, g, mask, partner);
+      if (mk == 1 || mk == 3) col = C(0xd8d2b8);
+      else if (mk == 5) col = imod(ip.x, 8) == 0 ? C(0x77736c) : C(0xb3ad9f);
+      else if (mk == 6) col = C(0xb3ad9f);
+      else if (mk == 7) col = asphalt * 1.12;
+      else if (mk == 8) col = C(SAND[rampIndex(5, rs, ip, f)]) * 0.8;
+      else if (mk == 0) col = asphalt;
     } else if (rtype == 1) {
       if (band(c, mask, 4.0)) {
         int mk = marking(c, g, mask);
@@ -351,7 +397,7 @@ void main() {
 
   // Lumière du moment, puis réverbères sur les trottoirs la nuit.
   col *= uAmbient;
-  if (uLights > 0.0 && road && !water && band(c, mask, rhw + 2.5)) {
+  if (uLights > 0.0 && road && !water && partner < 0 && band(c, mask, rhw + 2.5)) {
     float L = rtype == 1 ? 5.0 : rtype == 2 ? 7.0 : 0.0;
     float d = length(c - vec2(L, L));
     float glow = clamp(1.0 - d / 7.5, 0.0, 1.0);
@@ -364,12 +410,12 @@ void main() {
     // Tout est assombri et désaturé, sauf les routes colorées selon leur charge.
     vec3 grey = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
     col = mix(col, grey, 0.7) * 0.6;
-    if (road && band(c, mask, rhw + 0.6)) {
+    if (road && onRoad(c, g, mask, rhw + 0.6, partner)) {
       int lv = int(texelFetch(uPreview, tile, 0).g * 255.0 + 0.5);
       int k = lv == 0 ? 0 : lv < 48 ? 1 : lv < 96 ? 2 : lv < 128 ? 3 : lv < 192 ? 4 : 5;
       col = C(TRAFFIC[k]);
       // Contour sombre d'un pixel au bord de la chaussée, comme le reste du style.
-      if (!band(c, mask, rhw - 0.4)) col *= 0.55;
+      if (partner < 0 && !band(c, mask, rhw - 0.4)) col *= 0.55;
     }
   }
 

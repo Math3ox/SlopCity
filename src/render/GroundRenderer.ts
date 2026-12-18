@@ -7,7 +7,7 @@ import {
   Shader,
   type UniformGroup,
 } from 'pixi.js';
-import { roadMask } from '../shared/roads';
+import { roadCode } from '../shared/roads';
 import type { Tile } from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
@@ -164,8 +164,7 @@ export class GroundRenderer {
   private writeTile(x: number, y: number): void {
     const i = tileIndex(x, y, this.size);
     // Code de route : 16 × type de voie + connexions (bits Dir).
-    const type = this.roads[i] ?? 0;
-    const road = type ? 16 * type + roadMask(this.roads, x, y, this.size) : 0;
+    const road = roadCode(this.roads, x, y, this.size);
     this.tileData.set([this.terrain[i] ?? 0, road, this.zones[i] ?? 0, this.trees[i] ?? 0], i * 4);
   }
 
@@ -177,14 +176,17 @@ export class GroundRenderer {
       const y = Math.floor(i / this.size);
       this.writeTile(x, y);
       if (neighbours) {
-        // La forme des routes voisines change aussi.
-        for (const [nx, ny] of [
-          [x + 1, y],
-          [x - 1, y],
-          [x, y + 1],
-          [x, y - 1],
-        ] as const) {
-          if (inBounds(nx, ny, this.size)) this.writeTile(nx, ny);
+        // La forme des routes voisines change aussi ; une autoroute régionale lit sa
+        // chaussée jusqu'à 4 cases dans chaque axe (roadCode).
+        for (let d = 1; d <= 5; d++) {
+          for (const [nx, ny] of [
+            [x + d, y],
+            [x - d, y],
+            [x, y + d],
+            [x, y - d],
+          ] as const) {
+            if (inBounds(nx, ny, this.size)) this.writeTile(nx, ny);
+          }
         }
       }
     }

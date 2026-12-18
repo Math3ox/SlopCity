@@ -787,6 +787,7 @@ async function boot(): Promise<void> {
     e.preventDefault();
     void toggleFullscreen();
   });
+  byId('fullscreen-toggle').addEventListener('click', () => void toggleFullscreen());
 
   // Boucle d'affichage : caméra, découpage de la vue, outils, compteur d'images/s.
   let frames = 0;
