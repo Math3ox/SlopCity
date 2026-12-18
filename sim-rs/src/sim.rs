@@ -253,6 +253,36 @@ impl GrowthRules for Rules<'_> {
     }
 }
 
+/// Autoroute régionale : deux cases de large, une chaussée par sens. Chaque case du tracé
+/// reçoit sa jumelle à droite de l'axe suivi (y + 1 le long de x, x + 1 le long de y) ;
+/// au coude d'un tracé en L, les deux. Même règle que widenPath (src/shared/roads.ts).
+pub fn widen_path(path: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    let mut out: Vec<(i64, i64)> = Vec::new();
+    let mut add = |p: (i64, i64)| {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    };
+    for (i, &t) in path.iter().enumerate() {
+        add(t);
+        let prev = if i > 0 { path.get(i - 1) } else { None };
+        let next = path.get(i + 1);
+        let along_x = |o: Option<&(i64, i64)>| o.is_some_and(|o| o.1 == t.1);
+        let along_y = |o: Option<&(i64, i64)>| o.is_some_and(|o| o.0 == t.0);
+        let lone = prev.is_none() && next.is_none();
+        if lone || along_x(prev) || along_x(next) {
+            add((t.0, t.1 + 1));
+        }
+        if along_y(prev) || along_y(next) {
+            add((t.0 + 1, t.1));
+        }
+        if (along_x(prev) && along_y(next)) || (along_y(prev) && along_x(next)) {
+            add((t.0 + 1, t.1 + 1));
+        }
+    }
+    out
+}
+
 fn plan_line(a: (i64, i64), b: (i64, i64)) -> Vec<(i64, i64)> {
     let mut path = Vec::new();
     let dx = (b.0 - a.0).signum();
@@ -818,10 +848,11 @@ impl Simulation {
     }
 
     pub fn build_road(&mut self, from: (i64, i64), to: (i64, i64), t: u8) -> ActionResult {
-        let path: Vec<_> = plan_line(from, to)
-            .into_iter()
-            .filter(|p| self.in_map(p))
-            .collect();
+        let mut line = plan_line(from, to);
+        if t == road::REGIONAL {
+            line = widen_path(&line);
+        }
+        let path: Vec<_> = line.into_iter().filter(|p| self.in_map(p)).collect();
         if path
             .iter()
             .any(|&(x, y)| self.structures[self.idx(x, y)] != 0)
