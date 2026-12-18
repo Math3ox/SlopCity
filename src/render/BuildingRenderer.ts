@@ -28,6 +28,7 @@ import type { Heightmap } from './heightmap';
 import type { NightLights } from './nightLights';
 import { TILE_M, TILE_W, metresToWorld, tileToWorld } from './iso';
 import { Lod, SHOW_FROM } from './lod';
+import { pixelSharp } from './pixelSampling';
 import { type StreetProps, signalState } from './streetProps';
 import {
   BUILD_SECONDS,
@@ -80,15 +81,11 @@ export async function loadBuildingHeights(): Promise<BuildingHeights> {
   return out;
 }
 
-/** Charge la planche des bâtiments (pixels nets au zoom 1 et plus, lissés en dézoomant). */
+/** Charge la planche des bâtiments (pixels nets à tous les zooms). */
 export async function loadBuildingTextures(): Promise<BuildingTextures> {
   const atlas = await Assets.load<Texture>(atlasUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   const out: BuildingTextures = {};
   for (const [zone, col] of Object.entries(ZONE_COLUMN)) {
     if (col === undefined) continue;
@@ -122,11 +119,7 @@ export type CivicTextures = Texture[][];
 export async function loadCivicTextures(): Promise<CivicTextures> {
   const atlas = await Assets.load<Texture>(servicesUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return [0, 1, 2, 3].map((col) =>
     [0, 1, 2, 3].map(
       (row) =>
@@ -156,11 +149,7 @@ export interface LifeTextures {
 export async function loadLifeTextures(): Promise<LifeTextures> {
   const atlas = await Assets.load<Texture>(vieUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   const cell = (col: number, row: number) =>
     new Texture({
       source,
@@ -190,11 +179,7 @@ export type UtilityTextures = Partial<Record<number, Texture>>;
 export async function loadUtilityTextures(): Promise<UtilityTextures> {
   const atlas = await Assets.load<Texture>(reseauxUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   const cell = (col: number) =>
     new Texture({ source, frame: new Rectangle(col * CIVIC_W, 0, CIVIC_W, CIVIC_H) });
   return {
@@ -244,11 +229,7 @@ export type GrandTextures = Texture[][];
 export async function loadGrandTextures(): Promise<GrandTextures> {
   const atlas = await Assets.load<Texture>(grandUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return GRAND_CELLS.map((c) =>
     Array.from(
       { length: c.frames },
@@ -286,22 +267,14 @@ export type LandmarkTextures = Texture[];
 export async function loadTourismTextures(): Promise<Texture[]> {
   const atlas = await Assets.load<Texture>(tourismeUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return TOURISM_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
 }
 
 export async function loadLandmarkTextures(): Promise<LandmarkTextures> {
   const atlas = await Assets.load<Texture>(monumentsUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return LANDMARK_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
 }
 
@@ -315,11 +288,7 @@ const HALL_CELL = { w: 352, h: 476, ox: 176, oy: 300 } as const;
 export async function loadHallTextures(): Promise<Texture[]> {
   const atlas = await Assets.load<Texture>(hallLevelsUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return [0, 1, 2, 3].map(
     (k) =>
       new Texture({

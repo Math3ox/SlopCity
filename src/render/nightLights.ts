@@ -1,4 +1,5 @@
 import { Texture, type TextureSource } from 'pixi.js';
+import { pixelSharp } from './pixelSampling';
 
 /**
  * Fenêtres allumées la nuit.
@@ -119,11 +120,7 @@ export function buildLightSource(source: TextureSource): TextureSource | null {
   ctx.putImageData(data, 0, 0);
   const tex = Texture.from(canvas);
   const s = tex.source;
-  s.style.magFilter = 'nearest';
-  s.style.minFilter = 'linear';
-  s.style.mipmapFilter = 'linear';
-  s.autoGenerateMipmaps = true;
-  s.updateMipmaps();
+  pixelSharp(s);
   return s;
 }
 
