@@ -16,6 +16,7 @@ import {
   loadCivicTextures,
   loadLifeTextures,
   loadUtilityTextures,
+  loadWindRotor,
   loadGrandTextures,
   loadHallTextures,
   loadLandmarkTextures,
@@ -296,6 +297,7 @@ async function boot(): Promise<void> {
       textures: await loadCivicTextures(),
       life: await loadLifeTextures(),
       utility: await loadUtilityTextures(),
+      windRotor: await loadWindRotor(),
       grand: await loadGrandTextures(),
       landmarks: await loadLandmarkTextures(),
       tourism: await loadTourismTextures(),
@@ -399,6 +401,7 @@ async function boot(): Promise<void> {
   const atmosphere = new Atmosphere(app.screen);
   app.stage.addChild(atmosphere.overlay);
   atmosphere.setWeather(snapshot.weather, snapshot.tick);
+  buildingLayer.wind = snapshot.weather.wind;
   const atmosphereTargets = {
     ground,
     buildings: buildingLayer,
@@ -817,6 +820,7 @@ async function boot(): Promise<void> {
       announce(s.events);
       showLife(s.lifeStats);
       atmosphere.setWeather(s.weather, s.tick);
+      buildingLayer.wind = s.weather.wind;
       weatherUi.show(s.weather);
       if (s.flood) ground.setFlood(s.flood);
     }),

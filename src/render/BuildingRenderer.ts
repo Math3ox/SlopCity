@@ -205,6 +205,25 @@ export async function loadUtilityTextures(): Promise<UtilityTextures> {
   };
 }
 
+/** Images de l'éolienne dont le rotor tourne (deuxième rangée de reseaux.png, 120° en tout). */
+export const ROTOR_FRAMES = 8;
+
+export async function loadWindRotor(): Promise<Texture[]> {
+  const source = (await Assets.load<Texture>(reseauxUrl)).source;
+  return Array.from(
+    { length: ROTOR_FRAMES },
+    (_, f) => new Texture({ source, frame: new Rectangle(f * CIVIC_W, CIVIC_H, CIVIC_W, CIVIC_H) }),
+  );
+}
+
+/**
+ * Tours de rotor par seconde selon le vent (0 à 1) : lent par temps calme, jamais arrêté.
+ * Un tour = 3 × ROTOR_FRAMES images (trois pales identiques).
+ */
+export function rotorSpeed(wind: number): number {
+  return 0.12 + 0.28 * Math.min(1, Math.max(0, wind));
+}
+
 /**
  * Planche des grands projets générée par tools/art/grands_projets.py : une ligne par genre,
  * cases de largeur `w` et hauteur `h`, coin nord de l'emprise en (ox, oy) dans chaque case.
@@ -322,6 +341,8 @@ export interface CivicLayer {
   life?: LifeTextures;
   /** Centrale et pompe à eau (planche reseaux.png). */
   utility?: UtilityTextures;
+  /** Rotor de l'éolienne en train de tourner (planche reseaux.png, deuxième rangée). */
+  windRotor?: Texture[];
   /** Grands projets (planche grands-projets.png). */
   grand?: GrandTextures;
   /** Monuments débloqués par les paliers (planche monuments.png). */
@@ -392,6 +413,13 @@ export class BuildingRenderer {
   private fires = new Set<number>();
   /** Sprites des flammes, animés par `animate`. */
   private readonly flames = new Map<number, Sprite[]>();
+  /** Colonnes des éoliennes affichées (tuile → sprites et colonne), animées par `animate`. */
+  private readonly rotors = new Map<number, { sprite: Sprite; col: number }[]>();
+  /** Vent du moment (0 à 1) : règle la vitesse des pales. */
+  wind = 0.4;
+  /** Angle du rotor, en images (fractionnaire), et dernier temps vu par `animate`. */
+  private rotorPhase = 0;
+  private lastAnimate = -1;
   /** Chantiers en cours, par tuile. */
   private readonly sites = new Map<number, Site>();
   /** Têtes de grue, au-dessus de tous les bâtiments. */
@@ -524,8 +552,11 @@ export class BuildingRenderer {
     }
   }
 
-  /** Fait danser les flammes et passer les feux (temps en secondes). */
+  /** Fait danser les flammes, passer les feux et tourner les éoliennes (temps en secondes). */
   animate(time: number): void {
+    const dt = this.lastAnimate < 0 ? 0 : Math.min(0.25, Math.max(0, time - this.lastAnimate));
+    this.lastAnimate = time;
+    this.turnRotors(dt);
     if (this.signals.size) {
       const heads = this.props?.textures.signal;
       const now = [signalState(0, time), signalState(1, time)];
@@ -544,6 +575,22 @@ export class BuildingRenderer {
         const tex = frames[f];
         if (tex && sp.texture !== tex) sp.texture = tex;
       });
+    }
+  }
+
+  /** Avance les rotors : chaque éolienne a son décalage, pour qu'un parc ne tourne pas d'un bloc. */
+  private turnRotors(dt: number): void {
+    const frames = this.civic?.windRotor;
+    if (!frames?.length || this.rotors.size === 0) return;
+    this.rotorPhase += dt * rotorSpeed(this.wind) * 3 * frames.length;
+    if (this.rotorPhase > 1e6) this.rotorPhase %= frames.length;
+    for (const [i, list] of this.rotors) {
+      const f = Math.floor(this.rotorPhase + (hash(i, 7) % frames.length)) % frames.length;
+      const strips = this.civicStrips(frames[f] as Texture, 1);
+      for (const { sprite, col } of list) {
+        const tex = strips[col]?.texture;
+        if (tex && sprite.texture !== tex) sprite.texture = tex;
+      }
     }
   }
 
@@ -766,12 +813,17 @@ export class BuildingRenderer {
     const px = Math.round(p.x);
     const py = Math.round(p.y);
     const strips = this.civicStrips(tex, n);
-    return cols.map((c) => {
+    const rotor: { sprite: Sprite; col: number }[] | undefined =
+      type === Structure.WindTurbine && civic.windRotor ? [] : undefined;
+    const sprites = cols.map((c) => {
       const strip = strips[c] as { texture: Texture; left: number };
       const sprite = this.take(strip.texture, 0, 0);
       sprite.position.set(px + strip.left - CIVIC_OX, py - CIVIC_OY);
+      rotor?.push({ sprite, col: c });
       return sprite;
     });
+    if (rotor) this.rotors.set(i, [...(this.rotors.get(i) ?? []), ...rotor]);
+    return sprites;
   }
 
   /** Barrage : planche des grands projets, mur tourné en travers de la rivière. */
@@ -1062,6 +1114,7 @@ export class BuildingRenderer {
     const litter = this.lod >= SHOW_FROM.litter;
     // Les flammes du bloc sont recréées plus bas.
     for (const i of [...this.flames.keys()]) if (this.chunkOf(i) === index) this.flames.delete(i);
+    for (const i of [...this.rotors.keys()]) if (this.chunkOf(i) === index) this.rotors.delete(i);
     const life = this.civic?.life;
     const cx = index % this.perSide;
     const cy = Math.floor(index / this.perSide);

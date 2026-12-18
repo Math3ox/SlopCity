@@ -3,7 +3,8 @@ château d'eau (2×2), centrale nucléaire (3×3) et éolienne (1×1), au pixel 
 Inspirées des vraies centrales françaises, sans logo ni marque.
 
 Cases de CELL_W × CELL_H px, coin nord du bâtiment en (OX, OY) (même format que services.png) :
-colonnes : charbon, pompe à eau, nucléaire, éolienne.
+colonnes : charbon, pompe à eau, nucléaire, éolienne. Deuxième rangée : les ROTOR_FRAMES images de
+l'éolienne dont le rotor tourne (pas de 120° / ROTOR_FRAMES, sens horaire), animées par BuildingRenderer.
 
 Usage : python3 tools/art/reseaux.py src/assets/reseaux.png  (numpy et Pillow requis)
 """
@@ -169,8 +170,11 @@ def nucleaire():
     SV.tricolore(3, 30, Z0)
 
 
-def eolienne():
-    """Éolienne : mât blanc effilé, nacelle et rotor à trois pales (dessiné à l'écran)."""
+ROTOR_FRAMES = 8
+
+
+def eolienne(turn=0.0):
+    """Éolienne : mât blanc effilé, nacelle et rotor à trois pales (dessiné à l'écran), tourné de `turn` degrés."""
     n = 1
     SV.lot(n, lambda u, v, px, py: B.grass(px, py) if (u - 8) ** 2 + (v - 8) ** 2 > 9 else P['gravel'])
     h = 30
@@ -189,13 +193,17 @@ def eolienne():
     d0 = cv.depth_of(8, 9.4, Z0 + h + 0.5) + 30
     L = 14 * 2 * B.S / 2.2
     import math as _m
-    for a in (90, 210, 330):  # pales
+    for a0 in (90, 210, 330):  # pales, sens horaire à l'écran
+        a = a0 - turn
+        # Ombre selon la direction (pale tournée vers le bas à droite plus sombre) : pas de saut d'une image à l'autre.
+        shade = 1 - 0.12 * max(0.0, _m.cos(_m.radians(a - 330)))
+        col = dark(P['blanc'], shade) if shade < 0.999 else P['blanc']
         for t in np.linspace(0, 1, 200):
             w = 2 if t < 0.3 else 1
             x = hx + _m.cos(_m.radians(a)) * L * t
             y = hy - _m.sin(_m.radians(a)) * L * t
             for dx in range(w):
-                cv.put(int(round(x)) + dx, int(round(y)), d0, P['blanc'] if a != 330 else dark(P['blanc'], 0.88), oid)
+                cv.put(int(round(x)) + dx, int(round(y)), d0, col, oid)
     cv.put(round(hx), round(hy), d0 + 1, P['metal_d'], oid)
     sbox(9.5, 9.5, Z0, 1.4, 1.0, 1.2, P['metal'])  # poste de livraison
 
@@ -254,8 +262,10 @@ def make(fn, n):
 
 if __name__ == '__main__':
     OUT = sys.argv[1]
-    atlas = Image.new('RGBA', (SV.CELL_W * 4, SV.CELL_H), (0, 0, 0, 0))
+    atlas = Image.new('RGBA', (SV.CELL_W * max(4, ROTOR_FRAMES), SV.CELL_H * 2), (0, 0, 0, 0))
     for k, (fn, n) in enumerate(((centrale, 3), (pompe, 2), (nucleaire, 3), (eolienne, 1))):
         atlas.paste(make(fn, n), (k * SV.CELL_W, 0))
+    for f in range(ROTOR_FRAMES):
+        atlas.paste(make(lambda f=f: eolienne(f * 120 / ROTOR_FRAMES), 1), (f * SV.CELL_W, SV.CELL_H))
     atlas.save(OUT)
     print(atlas.size)
