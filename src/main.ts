@@ -55,7 +55,7 @@ import { installHudFont } from './ui/hudFont';
 import { MainMenu, mainMenuNeeded, toggleFullscreen } from './ui/MainMenu';
 import { readRegion, readRegionCity, takePendingRegionCity, takePendingSave } from './ui/saves';
 import { type PlayedCity, RegionScreen } from './ui/RegionScreen';
-import { homeCitySlot } from './ui/homeRegion';
+import { newGameRegion } from './ui/homeRegion';
 import { citySeed, regionContext } from './shared/region';
 import type { SimApi, SimSnapshot } from './shared/api';
 import { MAP_SIZE, Terrain, tileIndex } from './shared/world';
@@ -191,11 +191,11 @@ async function boot(): Promise<void> {
     loadMessage = `Sauvegarde illisible, nouvelle partie (${err instanceof Error ? err.message : String(err)})`;
   }
   if (!loaded) {
-    // La région existe d'office : une nouvelle partie est une ville de la région maison
+    // Nouvelle partie = nouvelle région, terrain neuf, ville au centre
     // (sauf graine forcée dans l'adresse, pour les essais).
     const home = new URLSearchParams(location.search).has('graine')
       ? null
-      : await homeCitySlot().catch((err: unknown) => {
+      : await newGameRegion().catch((err: unknown) => {
           console.error(err);
           return null;
         });

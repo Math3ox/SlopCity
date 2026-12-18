@@ -544,8 +544,8 @@ export class RegionScreen {
     this.info.innerHTML = `
       <h3>Nouvelle région</h3>
       <p>Une autre région : ${REGION_SIZE * REGION_SIZE} cartes voisines sur un nouveau territoire
-      (la rivière et les lacs continuent d'une carte à l'autre). Les nouvelles parties
-      continuent de se poser dans la région en cours.</p>
+      (la rivière et les lacs continuent d'une carte à l'autre). Chaque nouvelle partie
+      crée aussi sa propre région.</p>
       <label>Nom <input id="region-name" maxlength="30" value="Val de Slop" /></label>
       <button data-act="create">Créer la région</button>`;
   }

@@ -254,6 +254,14 @@ export async function writeRegion(region: RegionData): Promise<void> {
   await s.write(REGION_INDEX, JSON.stringify(list));
 }
 
+/** Efface une région (fichier + entrée de la liste). Ses villes doivent déjà être vides. */
+export async function deleteRegion(id: string): Promise<void> {
+  const s = await store();
+  await s.remove(`region-${id}`);
+  const list = (await listRegions()).filter((r) => r.id !== id);
+  await s.write(REGION_INDEX, JSON.stringify(list));
+}
+
 export async function readRegionCity(id: string, slot: number): Promise<SaveData | null> {
   const text = await (await store()).read(`ville-${id}-${slot}`);
   return text ? decodeSave(text) : null;
