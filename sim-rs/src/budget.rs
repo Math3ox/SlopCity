@@ -106,6 +106,7 @@ impl Budget {
         }
         let stock = &sim.life.stock;
         let tourism = crate::tourism::visitors(sim);
+        let freight = crate::freight::freight(sim);
         let (sales, purchases) = sim.region.monthly(sim, stock);
         let line = |id: &str, label: &str, monthly: f64| BudgetLine {
             id: id.to_string(),
@@ -123,6 +124,7 @@ impl Budget {
                 ),
                 line("tourisme", "Dépenses des visiteurs", tourism.spending),
                 line("taxe-sejour", "Taxe de séjour", tourism.tax_income),
+                line("droits-de-quai", "Droits de quai du port fluvial", freight.income),
                 line(
                     "taxe-pollution",
                     "Taxe pollution des usines",
@@ -167,6 +169,7 @@ impl Budget {
                 "Monuments",
                 crate::progress::landmark_effects(sim).upkeep,
             ),
+            line("port-fluvial", "Port fluvial", freight.upkeep),
             line(
                 "office-tourisme",
                 "Office du tourisme et publicité",
