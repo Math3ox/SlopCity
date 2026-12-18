@@ -7,7 +7,16 @@ import {
   isCivic,
 } from '../shared/civic';
 import type { Tile } from '../shared/roads';
-import { STRUCTURES, Structure, structureOrigin, structureType } from '../shared/utilities';
+import {
+  DRINKING_PLANT,
+  ELECTROSTATIC,
+  STRUCTURES,
+  Service,
+  Structure,
+  structureOrigin,
+  structureType,
+  utilityModules,
+} from '../shared/utilities';
 import { MAP_SIZE, tileIndex } from '../shared/world';
 
 /** Grilles lues par la fiche (copies tenues à jour par l'affichage). */
@@ -19,6 +28,32 @@ export interface CivicPanelData {
   funds(): number;
   /** Remplissage des décharges (0 à 255 sur la tuile d'origine). */
   stock?: Uint8Array;
+  /** Terrain et pollution de l'eau, pour l'eau que puise une pompe. */
+  terrain?: Uint8Array;
+  waterPollution?(): Uint8Array | undefined;
+}
+
+/** Bâtiment qui a une fiche : service public, pompe ou centrale au charbon. */
+function hasPanel(type: number): boolean {
+  return isCivic(type) || utilityModules(type).length > 0;
+}
+
+/** Pollution de l'eau que puise la pompe dont le coin haut est `at` (la pire au contact). */
+export function pumpIntake(
+  at: Tile,
+  terrain: Uint8Array,
+  water: Uint8Array,
+  size = MAP_SIZE,
+): number {
+  let worst = 0;
+  for (let y = at.y - 1; y <= at.y + 2; y++) {
+    for (let x = at.x - 1; x <= at.x + 2; x++) {
+      if (x < 0 || y < 0 || x >= size || y >= size) continue;
+      const i = tileIndex(x, y, size);
+      if (terrain[i] === 1) worst = Math.max(worst, water[i] ?? 0);
+    }
+  }
+  return worst;
 }
 
 function byId(id: string): HTMLElement {
@@ -55,7 +90,7 @@ export class CivicPanel {
   /** Affiche la fiche du bâtiment qui occupe la tuile, ou la ferme. */
   show(tile: Tile | undefined): void {
     const v = tile ? (this.data.structures[tileIndex(tile.x, tile.y)] ?? 0) : 0;
-    if (!tile || !isCivic(structureType(v))) {
+    if (!tile || !hasPanel(structureType(v))) {
       this.at = undefined;
       this.el.hidden = true;
       return;
@@ -70,8 +105,12 @@ export class CivicPanel {
     const at = this.at;
     if (!at || this.el.hidden) return;
     const type = structureType(this.data.structures[tileIndex(at.x, at.y)] ?? 0);
-    if (!isCivic(type)) {
+    if (!hasPanel(type)) {
       this.show(undefined); // démoli entre-temps
+      return;
+    }
+    if (!isCivic(type)) {
+      this.refreshUtility(at, type as Structure);
       return;
     }
     const t = type as CivicStructure;
@@ -90,30 +129,20 @@ export class CivicPanel {
     this.name.textContent = STRUCTURES[t].name;
     this.status.textContent = problem ? `À l’arrêt : ${problem.toLowerCase()}` : 'En service';
     this.status.classList.toggle('off', Boolean(problem));
-    this.stats.replaceChildren(
-      ...[
-        ['Service', spec.label],
-        ['Rayon', `${s.radius} cases`],
-        ['Force', `${s.strength} / 100`],
-        ['Entretien', `${money(s.upkeep)} par mois`],
-        ...(t === Structure.Landfill
-          ? [
-              [
-                'Remplissage',
-                `${Math.round(((this.data.stock?.[tileIndex(at.x, at.y)] ?? 0) / LANDFILL_FULL) * 100)} %`,
-              ],
-            ]
-          : []),
-      ].map(([k, v]) => {
-        const tr = document.createElement('tr');
-        for (const text of [k, v]) {
-          const td = document.createElement('td');
-          td.textContent = text ?? '';
-          tr.append(td);
-        }
-        return tr;
-      }),
-    );
+    this.setRows([
+      ['Service', spec.label],
+      ['Rayon', `${s.radius} cases`],
+      ['Force', `${s.strength} / 100`],
+      ['Entretien', `${money(s.upkeep)} par mois`],
+      ...(t === Structure.Landfill
+        ? [
+            [
+              'Remplissage',
+              `${Math.round(((this.data.stock?.[tileIndex(at.x, at.y)] ?? 0) / LANDFILL_FULL) * 100)} %`,
+            ],
+          ]
+        : []),
+    ]);
     const funds = this.data.funds();
     this.list.replaceChildren(
       ...spec.modules.map((m, k) => {
@@ -130,6 +159,77 @@ export class CivicPanel {
           .filter(Boolean)
           .join(', ');
         help.textContent = `${m.help}. ${effect}, ${money(m.upkeep)}/mois`;
+        const button = document.createElement('button');
+        button.textContent = installed ? 'Installé' : money(m.cost);
+        button.disabled = installed || m.cost > funds;
+        button.addEventListener('click', () => {
+          button.disabled = true;
+          void this.addModule(at, k).then(() => this.refresh());
+        });
+        row.append(name, button, help);
+        return row;
+      }),
+    );
+  }
+
+  private setRows(rows: readonly (readonly string[])[]): void {
+    this.stats.replaceChildren(
+      ...rows.map(([k, v]) => {
+        const tr = document.createElement('tr');
+        for (const text of [k, v]) {
+          const td = document.createElement('td');
+          td.textContent = text ?? '';
+          tr.append(td);
+        }
+        return tr;
+      }),
+    );
+  }
+
+  /** Fiche d'une pompe ou d'une centrale au charbon : production, pollution et modules. */
+  private refreshUtility(at: Tile, t: Structure): void {
+    if (t === 0) return;
+    const spec = STRUCTURES[t];
+    const bits = this.data.modules[tileIndex(at.x, at.y)] ?? 0;
+    const list = utilityModules(t);
+    const extra = list.reduce((sum, m, k) => sum + (bits & (1 << k) ? m.upkeep : 0), 0);
+    const bit = spec.service === Service.Water ? Service.Water : Service.Power;
+    const on = ((this.data.services()[tileIndex(at.x, at.y)] ?? 0) & bit) !== 0;
+    this.name.textContent = spec.name;
+    this.status.textContent = on ? 'En service' : 'À l’arrêt : pas relié au réseau';
+    this.status.classList.toggle('off', !on);
+    const rows: string[][] = [
+      [
+        'Production',
+        `${spec.capacity.toLocaleString('fr-FR')} cases ${spec.service === Service.Water ? 'en eau' : 'en courant'}`,
+      ],
+      ['Entretien', `${money(spec.upkeep + extra)} par mois`],
+    ];
+    if (t === Structure.WaterPump) {
+      const water = this.data.waterPollution?.();
+      const intake = water && this.data.terrain ? pumpIntake(at, this.data.terrain, water) : 0;
+      const filtered = (bits & DRINKING_PLANT) !== 0;
+      rows.push(['Eau puisée', `pollution ${intake} / 100`]);
+      rows.push([
+        'Eau du robinet',
+        filtered
+          ? `pollution ${Math.round(intake * 0.15)} / 100 (filtrée)`
+          : `pollution ${intake} / 100`,
+      ]);
+    } else if (t === Structure.CoalPlant) {
+      rows.push(['Fumées', bits & ELECTROSTATIC ? 'filtrées (−60 %)' : 'sans filtre']);
+    }
+    this.setRows(rows);
+    const funds = this.data.funds();
+    this.list.replaceChildren(
+      ...list.map((m, k) => {
+        const installed = (bits & (1 << k)) !== 0;
+        const row = document.createElement('div');
+        row.className = installed ? 'module installed' : 'module';
+        const name = document.createElement('span');
+        name.textContent = m.name;
+        const help = document.createElement('small');
+        help.textContent = `${m.help}. ${money(m.upkeep)}/mois`;
         const button = document.createElement('button');
         button.textContent = installed ? 'Installé' : money(m.cost);
         button.disabled = installed || m.cost > funds;

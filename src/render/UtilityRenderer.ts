@@ -21,6 +21,7 @@ export type ServiceView =
   | 'garbage'
   | 'crime'
   | 'pollution'
+  | 'waterPollution'
   | 'value';
 
 /** Vues de couverture, dans l'ordre où la touche U les fait défiler. */
@@ -32,14 +33,18 @@ export const COVERAGE_VIEWS = [
   'garbage',
   'crime',
   'pollution',
+  'waterPollution',
   'value',
 ] as const;
 /** Vues tirées des seules grilles de la vie de la ville. */
-const LIFE_ONLY_VIEWS: readonly ServiceView[] = ['crime', 'pollution'];
+const LIFE_ONLY_VIEWS: readonly ServiceView[] = ['crime', 'pollution', 'waterPollution'];
 
 export type CoverageView = (typeof COVERAGE_VIEWS)[number];
 
-type ServiceCoverageView = Exclude<CoverageView, 'value' | 'crime' | 'pollution'>;
+type ServiceCoverageView = Exclude<
+  CoverageView,
+  'value' | 'crime' | 'pollution' | 'waterPollution'
+>;
 
 const COVERAGE_SERVICE: Record<ServiceCoverageView, Civic> = {
   police: Civic.Police,
@@ -63,6 +68,12 @@ export function nuisanceColor(v: number): number {
   return steps[Math.min(steps.length - 1, Math.floor(v / 20))] ?? 0;
 }
 
+/** Couleur de l'eau selon sa pollution : bleu propre, vert d'algues, brun, noirâtre. */
+export function waterColor(v: number): number {
+  const steps = [0x4aa8e8, 0x7cb050, 0x9a9038, 0x7a5a2c, 0x4a3020];
+  return steps[Math.min(steps.length - 1, Math.floor(v / 20))] ?? 0;
+}
+
 /** Couleur des sacs-poubelle entassés dans la vue des ordures. */
 const GARBAGE_PILE = 0x6b4a2e;
 
@@ -71,6 +82,9 @@ export function valueColor(v: number): number {
   const steps = [0xc8413a, 0xd8803a, 0xe0c040, 0x9ccc48, 0x4cbc5a];
   return steps[Math.min(steps.length - 1, Math.floor(v / 20))] ?? 0;
 }
+
+/** Écart (cases) entre deux flèches du vent dans la vue de la pollution de l'air. */
+const WIND_STEP = 16;
 
 const WIRE = 0x2a2522;
 /** Poteau en béton et traverse sombre, comme le long des routes de campagne. */
@@ -117,6 +131,10 @@ export class UtilityRenderer {
   landValue: Uint8Array;
   /** Délinquance, pollution et ordures (vie de la ville). */
   private life: LifeLayers | undefined;
+  /** Terrain (pour la vue de l'eau). */
+  terrain: Uint8Array | undefined;
+  /** Vent de la semaine qui pousse les fumées : vers où (0 nord… 7) et force (0 à 3). */
+  private wind = { to: 2, force: 0 };
 
   constructor(
     readonly nets: Uint8Array,
@@ -201,6 +219,13 @@ export class UtilityRenderer {
     if (this.readsLife()) this.redrawAll();
   }
 
+  /** Vent de la semaine, montré par des flèches dans la vue de la pollution de l'air. */
+  setWind(to: number, force: number): void {
+    if (to === this.wind.to && force === this.wind.force) return;
+    this.wind = { to, force };
+    if (this.view === 'pollution') this.redrawAll();
+  }
+
   /** Vues qui lisent la couverture ou la valeur du terrain (pas délinquance ni pollution). */
   private readsCoverage(): boolean {
     return this.isCoverageView() && !LIFE_ONLY_VIEWS.includes(this.view);
@@ -271,6 +296,12 @@ export class UtilityRenderer {
             if (this.view === 'garbage' && (this.life?.garbage[i] ?? 0) >= GARBAGE_VISIBLE) {
               diamond(o, x, y).fill({ color: GARBAGE_PILE, alpha: 0.85 });
             }
+          } else if (this.view === 'waterPollution') {
+            // Eau : toutes les cases d'eau sont teintées, de bleu (propre) à brun (sale).
+            if (this.terrain?.[i] === 1) {
+              const v = this.life?.waterPollution[i] ?? 0;
+              diamond(o, x, y).fill({ color: waterColor(v), alpha: 0.55 + v / 300 });
+            }
           } else if (this.view === 'crime' || this.view === 'pollution') {
             const grid = this.view === 'crime' ? this.life?.crime : this.life?.pollution;
             let v = grid?.[i] ?? 0;
@@ -298,6 +329,7 @@ export class UtilityRenderer {
         if (pipes && n & Net.WaterPipe) this.drawLink(g, x, y, Net.WaterPipe, PIPE, 4);
       }
     }
+    if (this.view === 'pollution' && this.wind.force > 0) this.drawWind(o, x0, y0, x1, y1);
     // Lignes électriques, du fond vers l'avant (centrale et pompe : planche reseaux.png).
     for (let s = x0 + y0; s <= x1 + y1 - 2; s++) {
       for (let x = Math.max(x0, s - y1 + 1); x <= Math.min(x1 - 1, s - y0); x++) {
@@ -309,6 +341,31 @@ export class UtilityRenderer {
           g.rect(c.x - 1, c.y - 18 * K, 2, 18 * K).fill(POLE);
           g.rect(c.x - 5 * K, c.y - 18 * K, 10 * K, 2).fill(ARM);
         }
+      }
+    }
+  }
+
+  /** Flèches du vent sur la carte, une toutes les WIND_STEP cases, plus longues s'il souffle fort. */
+  private drawWind(g: Graphics, x0: number, y0: number, x1: number, y1: number): void {
+    const a = (((this.wind.to & 7) * Math.PI) / 4) as number;
+    const vx = Math.sin(a);
+    const vy = -Math.cos(a);
+    const len = 2 + this.wind.force;
+    for (let y = y0 + WIND_STEP / 2; y < y1; y += WIND_STEP) {
+      for (let x = x0 + WIND_STEP / 2; x < x1; x += WIND_STEP) {
+        const tail = groundToWorld(x - (vx * len) / 2, y - (vy * len) / 2);
+        const head = groundToWorld(x + (vx * len) / 2, y + (vy * len) / 2);
+        const wing = (s: number) =>
+          groundToWorld(
+            x + (vx * len) / 2 - vx * 0.9 + s * vy * 0.6,
+            y + (vy * len) / 2 - vy * 0.9 - s * vx * 0.6,
+          );
+        const l = wing(1);
+        const r = wing(-1);
+        g.moveTo(tail.x, tail.y)
+          .lineTo(head.x, head.y)
+          .stroke({ width: 4 * K, color: 0xf4f0e0, alpha: 0.85 });
+        g.poly([head.x, head.y, l.x, l.y, r.x, r.y]).fill({ color: 0xf4f0e0, alpha: 0.85 });
       }
     }
   }

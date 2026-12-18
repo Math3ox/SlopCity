@@ -598,7 +598,9 @@ impl CityLife {
 
     /// Vent de la semaine pour les panaches : direction (0 à 7, vers où va l'air) et force (0 à 3).
     fn plume_wind(sim: &Simulation) -> (u8, u8, crate::weather::WeekAir) {
-        let air = sim.weather.week_air(sim.tick_count);
+        // Semaine du dernier recalcul (tous les 7 jours), pour retrouver la même après un chargement.
+        let week = sim.tick_count - sim.tick_count.rem_euclid(WEEK);
+        let air = sim.weather.week_air(week);
         let m = hypot(air.vx, air.vy);
         let force = if m < 0.06 {
             0
