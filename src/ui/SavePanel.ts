@@ -124,7 +124,7 @@ export class SavePanel {
   private async newGame(): Promise<void> {
     if (
       !window.confirm(
-        'Commencer une nouvelle ville ? La partie en cours est gardée dans « Automatique ».',
+        'Commencer une nouvelle ville dans une nouvelle région ? La partie en cours est gardée dans « Automatique ».',
       )
     ) {
       return;

@@ -220,7 +220,7 @@ export class MainMenu {
       this.button(
         'Nouvelle ville',
         () => this.start('Fondation de la ville…'),
-        'Une nouvelle ville dans votre région',
+        'Une nouvelle région, avec un terrain neuf',
       ),
       this.button('Retour', () => this.showHome()),
     );
