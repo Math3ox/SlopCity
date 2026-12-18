@@ -1,4 +1,5 @@
 import type { Remote } from 'comlink';
+import type { RegionAiInfo } from '../ai/tools';
 import type { SimApi } from '../shared/api';
 import {
   type Deal,
@@ -845,47 +846,162 @@ export class RegionScreen {
     await this.leaveFor(slot);
   }
 
-  /** Lance un grand projet sur la case choisie. */
+  /** Lance un grand projet sur la case choisie (bouton de la fiche, région affichée). */
   private async launch(type: GrandKey): Promise<void> {
     const region = this.region;
     const slot = this.selected;
-    if (!region || slot === null || !GRAND_KEYS.includes(type)) return;
-    const r = slotResources(region, slot);
+    if (!region || slot === null) return;
     const played = this.played?.region.id === region.id ? this.played.slot : null;
+    try {
+      this.host.toast(await this.launchInRegion(region, type, slot, played));
+    } catch (err) {
+      this.host.toast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** Retire un grand projet que personne n'a encore financé (bouton de la fiche). */
+  private async unlaunch(): Promise<void> {
+    const region = this.region;
+    const slot = this.selected;
+    if (!region || slot === null) return;
+    try {
+      this.host.toast(await this.removeInRegion(region, slot));
+    } catch (err) {
+      this.host.toast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** Contrôle commun (fiche et MCP) avant de lancer un grand projet sur une région donnée. */
+  private async launchInRegion(
+    region: RegionData,
+    type: GrandKey,
+    slot: number,
+    playedSlot: number | null,
+  ): Promise<string> {
+    if (!GRAND_KEYS.includes(type)) {
+      throw new Error(`Type de grand projet inconnu : ${String(type)}`);
+    }
+    if (!Number.isInteger(slot) || slot < 0 || slot >= REGION_SIZE * REGION_SIZE) {
+      throw new Error(
+        `Case de région invalide : ${slot} (attendu de 0 à ${REGION_SIZE * REGION_SIZE - 1})`,
+      );
+    }
+    const r = slotResources(region, slot);
     const problem = siteProblem(
       region,
       type,
       slot,
       { buildable: r.buildable / r.tiles, water: r.water },
-      played,
+      playedSlot,
     );
-    if (problem) {
-      this.host.toast(problem);
-      return;
-    }
+    if (problem) throw new Error(problem);
     launchProject(region, type, slot);
     await this.projectsChanged(region);
-    this.host.toast(
-      `${GRAND_PROJECTS[type].name} lancé sur la case de ${region.cities[slot]?.name ?? '?'} : à financer depuis le panneau Grands projets (I)`,
-    );
+    return `${GRAND_PROJECTS[type].name} lancé sur la case ${slot} (${region.cities[slot]?.name ?? '?'}) : à financer depuis le panneau Grands projets (I) ou avec financer_grand_projet.`;
   }
 
-  /** Retire un grand projet que personne n'a encore financé. */
-  private async unlaunch(): Promise<void> {
-    const region = this.region;
-    const slot = this.selected;
-    if (!region || slot === null) return;
-    const p = projectAt(region, slot);
-    if (!p || p.progress > 0) return;
-    region.projects = region.projects.filter((q) => q !== p);
+  /** Contrôle commun (fiche et MCP) avant de retirer un grand projet encore vierge. */
+  private async removeInRegion(region: RegionData, slot: number): Promise<string> {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= REGION_SIZE * REGION_SIZE) {
+      throw new Error(
+        `Case de région invalide : ${slot} (attendu de 0 à ${REGION_SIZE * REGION_SIZE - 1})`,
+      );
+    }
+    const project = projectAt(region, slot);
+    if (!project) throw new Error(`Aucun grand projet sur la case ${slot}.`);
+    const paid = Object.values(project.contributions).reduce((sum, v) => sum + v, 0);
+    if (project.progress > 0 || paid > 0) {
+      throw new Error(
+        `${GRAND_PROJECTS[project.type].name} a déjà reçu des versements : il ne peut plus être retiré.`,
+      );
+    }
+    region.projects = region.projects.filter((q) => q !== project);
     await this.projectsChanged(region);
-    this.host.toast(`${GRAND_PROJECTS[p.type].name} retiré`);
+    return `${GRAND_PROJECTS[project.type].name} retiré de la case ${slot} : la case est de nouveau libre.`;
+  }
+
+  // ------------------------------------------------------------------ contrôle MCP
+
+  /** Photographie de la région pour les outils MCP : fiche de la ville synchronisée d'abord. */
+  async aiInfo(): Promise<RegionAiInfo | null> {
+    const played = this.played;
+    if (!played) return null;
+    await this.sync();
+    const region = played.region;
+    const slots = region.cities.map((city) => {
+      const r = slotResources(region, city.slot);
+      const project = projectAt(region, city.slot);
+      const isPlayed = city.slot === played.slot;
+      const land = { buildable: r.buildable / r.tiles, water: r.water };
+      const possible =
+        !project && !city.gameId && !isPlayed
+          ? GRAND_KEYS.filter((type) => !siteProblem(region, type, city.slot, land, played.slot))
+          : [];
+      const { x, y } = slotXY(city.slot);
+      return {
+        slot: city.slot,
+        x,
+        y,
+        name: city.name,
+        founded: Boolean(city.gameId),
+        played: isPlayed,
+        population: city.summary?.population ?? 0,
+        jobs: city.summary?.jobs ?? 0,
+        funds: city.summary?.funds ?? 0,
+        project: project
+          ? {
+              type: project.type,
+              name: GRAND_PROJECTS[project.type].name,
+              progress: project.progress,
+              cost: GRAND_COSTS[project.type],
+            }
+          : null,
+        possible,
+        resources: {
+          tiles: r.tiles,
+          buildable: r.buildable,
+          water: r.water,
+          forest: r.forest,
+          shore: r.shore,
+          river: r.river,
+          lake: r.lake,
+          waterSides: r.waterSides,
+        },
+      };
+    });
+    return {
+      id: region.id,
+      name: region.name,
+      playedSlot: played.slot,
+      population: slots.reduce((sum, s) => sum + s.population, 0),
+      slots,
+      projects: region.projects,
+    };
+  }
+
+  /**
+   * Lance un grand projet régional sur une case libre de la région de la ville jouée (MCP).
+   * Contrôle les conditions comme la fiche, puis met à jour le fichier, la carte et la simulation.
+   */
+  async launchGrandProject(type: GrandKey, slot: number): Promise<string> {
+    const played = this.played;
+    if (!played) throw new Error('Cette partie n’est rattachée à aucune région.');
+    await this.sync();
+    return this.launchInRegion(played.region, type, slot, played.slot);
+  }
+
+  /** Retire un grand projet d'une case de la région de la ville jouée si personne n'a versé (MCP). */
+  async removeGrandProject(slot: number): Promise<string> {
+    const played = this.played;
+    if (!played) throw new Error('Cette partie n’est rattachée à aucune région.');
+    await this.sync();
+    return this.removeInRegion(played.region, slot);
   }
 
   /** Les grands projets de la région ont changé : fichier, carte, et ville jouée. */
   private async projectsChanged(region: RegionData): Promise<void> {
     await writeRegion(region);
-    this.painting = paintRegion(region);
+    if (!this.region || this.region.id === region.id) this.painting = paintRegion(region);
     const played = this.played;
     if (played && played.region.id === region.id) {
       const ctx = regionContext(played.region, played.slot);

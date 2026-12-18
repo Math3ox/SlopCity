@@ -949,6 +949,22 @@ async function boot(): Promise<void> {
     speed: () => clock.currentSpeed,
     setSpeed: (s) => clock.setSpeed(s),
     save: (slot) => clock.save(slot),
+    region: {
+      info: () => regionScreen.aiInfo(),
+      async launch(type, slot) {
+        const message = await regionScreen.launchGrandProject(type, slot);
+        toast(`IA : ${message}`);
+        return message;
+      },
+      async remove(slot) {
+        const message = await regionScreen.removeGrandProject(slot);
+        toast(`IA : ${message}`);
+        return message;
+      },
+    },
+    async grandChanged() {
+      await grandPanel.refresh();
+    },
     lookAt(x, y, zoomIndex) {
       if (zoomIndex !== undefined) {
         camera.zoomIndex = Math.max(0, Math.min(ZOOM_LEVELS.length - 1, zoomIndex));

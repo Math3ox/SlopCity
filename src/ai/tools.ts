@@ -3,7 +3,15 @@ import type { ActionResult, SimApi, SimSnapshot } from '../shared/api';
 import { type Speed, formatDate } from '../shared/calendar';
 import { GRAND_STRUCTURE, grandKindOf } from '../shared/grand';
 import { LANDMARKS, LANDMARK_STRUCTURE, TIER_NAMES, landmarkKindOf } from '../shared/progress';
-import { GRAND_KEYS, GRAND_PROJECTS } from '../shared/region';
+import {
+  GRAND_KEYS,
+  GRAND_PLEDGES,
+  GRAND_PROJECTS,
+  REGION_SIZE,
+  type GrandKey,
+  type GrandProject,
+  type GrandStatus,
+} from '../shared/region';
 import { type Tile, planLine } from '../shared/roads';
 import { BRIDGE_SPECS, BRIDGE_STYLES, type BridgeStyle } from '../shared/bridges';
 import type { TileReport } from '../shared/population';
@@ -35,6 +43,61 @@ export interface GameHost {
   lookAt(x: number, y: number, zoomIndex?: number): void;
   /** Image de la vue (PNG base64), réduite à `maxWidth` pixels de large au plus. */
   screenshot(maxWidth: number): Promise<string>;
+  /** Région de la ville jouée : carte régionale et grands projets (outils MCP dédiés). */
+  region?: RegionAiHost;
+  /** Après un changement de contribution aux grands projets : panneau et HUD à rafraîchir. */
+  grandChanged?(): Promise<void> | void;
+}
+
+/** Ressources naturelles d'une case de la région, utiles pour choisir un site de grand projet. */
+export interface RegionAiSlotResources {
+  tiles: number;
+  buildable: number;
+  water: number;
+  forest: number;
+  shore: number;
+  river: boolean;
+  lake: number;
+  waterSides: number;
+}
+
+/** Une case (0 à 15) de la carte régionale, vue par les outils MCP. */
+export interface RegionAiSlot {
+  slot: number;
+  x: number;
+  y: number;
+  name: string;
+  /** Une ville a été fondée ici (son fichier existe). */
+  founded: boolean;
+  /** C'est la case de la ville en cours de jeu. */
+  played: boolean;
+  population: number;
+  jobs: number;
+  funds: number;
+  project: { type: GrandKey; name: string; progress: number; cost: number } | null;
+  /** Projets lançables ici tout de suite (population et terrain suffisants). */
+  possible: GrandKey[];
+  resources: RegionAiSlotResources;
+}
+
+/** État de la région de la ville jouée, renvoyé au serveur MCP. */
+export interface RegionAiInfo {
+  id: string;
+  name: string;
+  playedSlot: number | null;
+  population: number;
+  slots: RegionAiSlot[];
+  projects: GrandProject[];
+}
+
+/** Ce que le serveur MCP peut demander à la carte régionale. */
+export interface RegionAiHost {
+  /** Synchronise la fiche de la ville jouée et lit la région. */
+  info(): Promise<RegionAiInfo | null>;
+  /** Lance un grand projet sur une case libre. Renvoie le message de confirmation. */
+  launch(type: GrandKey, slot: number): Promise<string>;
+  /** Retire un grand projet qui n'a encore reçu aucun versement. Renvoie le message de confirmation. */
+  remove(slot: number): Promise<string>;
 }
 
 const COORD = { type: 'integer', minimum: 0, maximum: MAP_SIZE - 1 };
@@ -161,6 +224,138 @@ function describeReport(r: TileReport): string[] {
 function actionText(r: ActionResult, what: string): string {
   if (!r.ok) throw new ToolError(`Refusé : ${r.reason ?? 'action impossible'}`);
   return `${what} : fait pour ${money(r.cost)}. Reste ${money(r.funds)}.`;
+}
+
+const integerFr = (n: number) => Math.round(n).toLocaleString('fr-FR');
+const percentFr = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)} %`;
+
+/** Effet d'un grand projet sur la ville jouée (ou sur une voisine du site s'il est libre). */
+function grandEffectText(s: GrandStatus): string {
+  const e = s.effect;
+  const parts = [
+    e.r ? `demande résidentielle ${percentFr(e.r)}` : '',
+    e.c ? `demande commerciale ${percentFr(e.c)}` : '',
+    e.i ? `demande industrielle ${percentFr(e.i)}` : '',
+    e.monthly ? `${money(e.monthly)}/mois de redevances` : '',
+  ].filter(Boolean);
+  let text = parts.length ? parts.join(', ') : '';
+  if (s.plantPower > 0) {
+    const power =
+      s.state === 'termine'
+        ? `électricité ${integerFr(s.power)} cases sur ${integerFr(s.plantPower)} selon les versements`
+        : `${integerFr(s.plantPower)} cases d’électricité partagées entre les villes selon les versements`;
+    text = text ? `${text}, ${power}` : power;
+  }
+  return text || 'aucun effet';
+}
+
+/** Une ligne de l'état des grands projets régionaux. */
+function describeGrandStatus(s: GrandStatus): string {
+  const info = GRAND_PROJECTS[s.type];
+  if (s.state === 'libre') {
+    return `- ${s.type} — ${s.name} : LIBRE (non lancé). Coût ${money(s.cost)}, ${integerFr(s.minPopulation)} habitants dans la région requis (${integerFr(s.regionPopulation)} actuellement). Règle du site : ${info.rule} Effet pour une ville voisine du site : ${grandEffectText(s)}.`;
+  }
+  const state =
+    s.state === 'termine' ? 'TERMINÉ (en service)' : `CHANTIER ${Math.floor(s.progress * 100)} %`;
+  return `- ${s.type} — ${s.name} : ${state}, ${money(s.funded)} sur ${money(s.cost)}. Site : case ${s.slot} (${s.hostName}), à ${s.distance} case${s.distance > 1 ? 's' : ''} de ta ville${s.linked ? ' (relié par autoroute régionale, effets ×1,5)' : ''}. Ta contribution : ${money(s.pledge)}/mois ; ta ville a versé ${money(s.paid)}. Effet : ${grandEffectText(s)}.${s.note ? ` Note : ${s.note}` : ''}`;
+}
+
+/** Résumé lisible de la région et de ses grands projets pour une IA. */
+export function describeRegion(info: RegionAiInfo, statuses: readonly GrandStatus[]): string {
+  const activeCities = info.slots.filter((s) => s.played || s.founded);
+  const lines = [
+    `Région « ${info.name} » : ${activeCities.length} ville${activeCities.length > 1 ? 's' : ''} sur ${info.slots.length} cases, ${integerFr(info.population)} habitants.`,
+  ];
+  const mine = info.slots.find((s) => s.played);
+  if (mine) {
+    lines.push(
+      `Ville jouée : case ${mine.slot} (x=${mine.x}, y=${mine.y}) ${mine.name}${mine.founded ? ` — ${integerFr(mine.population)} hab., ${integerFr(mine.jobs)} emplois, caisse ${money(mine.funds)}` : ''}.`,
+    );
+  }
+  lines.push('Cases de la région (numéro = y × 4 + x ; x = colonne 0 à 3, y = ligne 0 à 3) :');
+  for (const s of info.slots) {
+    const head = `- case ${s.slot} (x=${s.x}, y=${s.y}) ${s.name}`;
+    if (s.project) {
+      const state =
+        s.project.progress >= 1
+          ? 'en service'
+          : `chantier ${Math.floor(s.project.progress * 100)} %`;
+      lines.push(`${head} — grand projet : ${s.project.name} (${state}).`);
+    } else if (s.played) {
+      lines.push(
+        `${head} — VILLE EN COURS${s.founded ? ` : ${integerFr(s.population)} hab., ${integerFr(s.jobs)} emplois, caisse ${money(s.funds)}` : ' (pas encore assez construite pour figurer dans la région)'}.`,
+      );
+    } else if (s.founded) {
+      lines.push(
+        `${head} — ville : ${integerFr(s.population)} hab., ${integerFr(s.jobs)} emplois, caisse ${money(s.funds)}.`,
+      );
+    } else {
+      const buildablePct = Math.round((s.resources.buildable / s.resources.tiles) * 100);
+      const waterPct = Math.round((s.resources.water / s.resources.tiles) * 100);
+      const possible = s.possible.length ? s.possible.join(', ') : 'aucun pour l’instant';
+      lines.push(
+        `${head} — terrain libre : à bâtir ${buildablePct} %, eau ${waterPct} % (${integerFr(s.resources.water)} cases) ; lancements possibles : ${possible}.`,
+      );
+    }
+  }
+  lines.push('', 'Grands projets régionaux :');
+  for (const s of statuses) lines.push(describeGrandStatus(s));
+  lines.push(
+    '',
+    'Pour lancer un grand projet : lancer_grand_projet {type, slot}. Pour choisir ta contribution mensuelle : financer_grand_projet {type, montant} (montants proposés : 0, 250, 500, 1000, 2000, 4000 §/mois ; 0 arrête). retirer_grand_projet {slot} annule un projet qui n’a reçu aucun versement.',
+  );
+  return lines.join('\n');
+}
+
+const REGION_PROJECT_SYMBOL: Record<GrandKey, string> = {
+  aeroport: 'A',
+  port: 'P',
+  universite: 'U',
+  nucleaire: 'N',
+  solaire: 'S',
+};
+
+/** Carte texte 4×4 de la région, avec une légende des cases occupées. */
+export function renderRegionMap(info: RegionAiInfo): string {
+  const grid = Array.from({ length: REGION_SIZE }, () =>
+    Array.from({ length: REGION_SIZE }, () => '.'),
+  );
+  for (const s of info.slots) {
+    let mark = '.';
+    if (s.project) mark = REGION_PROJECT_SYMBOL[s.project.type];
+    else if (s.played) mark = '*';
+    else if (s.founded) mark = 'B';
+    const row = grid[s.y];
+    if (row) row[s.x] = mark;
+  }
+  const lines = [
+    `Carte de la région « ${info.name} » (x = colonne 0 à 3, y = ligne 0 à 3 ; numéro de case = y × 4 + x) :`,
+    '        x=0  x=1  x=2  x=3',
+    ...grid.map((row, y) => `y=${y}     ${row.join('    ')}`),
+    '',
+    'Légende : * ville en cours, B autre ville, A aéroport, P port, U université, N centrale nucléaire, S centrale solaire, . terrain libre.',
+  ];
+  const free: number[] = [];
+  for (const s of info.slots) {
+    const where = `case ${s.slot} (x=${s.x}, y=${s.y})`;
+    if (s.project) {
+      const state =
+        s.project.progress >= 1 ? 'terminé' : `chantier ${Math.floor(s.project.progress * 100)} %`;
+      lines.push(
+        `- ${REGION_PROJECT_SYMBOL[s.project.type]} ${where} ${s.name} : ${s.project.name} (${state}).`,
+      );
+    } else if (s.played) {
+      lines.push(`- * ${where} ${s.name} : ville en cours (${integerFr(s.population)} hab.).`);
+    } else if (s.founded) {
+      lines.push(`- B ${where} ${s.name} : ville (${integerFr(s.population)} hab.).`);
+    } else {
+      free.push(s.slot);
+    }
+  }
+  lines.push(
+    `- . terrain libre : cases ${free.length ? free.join(', ') : 'aucune'} (voir etat_region pour les ressources et les projets lançables).`,
+  );
+  return lines.join('\n');
 }
 
 /** Les outils proposés à l'IA. */
@@ -627,6 +822,163 @@ export function gameTools(host: GameHost): McpTool[] {
       },
     },
     {
+      name: 'etat_region',
+      title: 'État de la région',
+      readOnly: true,
+      description:
+        'Carte politique et économique de la région de la ville jouée : les 16 cases (villes, terrains libres, ressources, grands projets lançables), puis les 5 grands projets régionaux (aéroport, port, université, centrale nucléaire, centrale solaire) avec leur état, leur coût, le financement déjà réuni, la contribution mensuelle de ta ville, leurs effets et leurs conditions. À appeler avant de lancer ou financer un grand projet.',
+      inputSchema: { type: 'object', properties: {} },
+      run: async () => {
+        if (!host.region) {
+          throw new ToolError('Le contrôle de la région n’est pas disponible dans cette partie.');
+        }
+        const info = await host.region.info();
+        if (!info) {
+          throw new ToolError(
+            'Cette partie n’est rattachée à aucune région : aucun grand projet possible.',
+          );
+        }
+        const statuses = await sim.getGrand();
+        return describeRegion(info, statuses);
+      },
+    },
+    {
+      name: 'voir_region',
+      title: 'Voir la carte de la région',
+      readOnly: true,
+      description:
+        'Carte texte 4×4 de la région (x = colonne 0 à 3, y = ligne 0 à 3). Symbole par case : * ville en cours, B autre ville, A aéroport, P port, U université, N centrale nucléaire, S centrale solaire, . terrain libre. Le numéro d’une case est y × 4 + x. Utilise etat_region pour le détail des ressources et des projets.',
+      inputSchema: { type: 'object', properties: {} },
+      run: async () => {
+        if (!host.region) {
+          throw new ToolError('Le contrôle de la région n’est pas disponible dans cette partie.');
+        }
+        const info = await host.region.info();
+        if (!info) {
+          throw new ToolError(
+            'Cette partie n’est rattachée à aucune région : aucun grand projet possible.',
+          );
+        }
+        return renderRegionMap(info);
+      },
+    },
+    {
+      name: 'lancer_grand_projet',
+      title: 'Lancer un grand projet régional',
+      description:
+        'Lance un grand projet régional sur une case libre de la carte de la région : aeroport (80 000 §, au moins 6 000 habitants dans la région, 70 % du terrain à bâtir) ; port (60 000 §, 4 000 habitants, au moins 150 cases d’eau) ; universite (50 000 §, 3 000 habitants, 40 % à bâtir) ; nucleaire (120 000 §, 10 000 habitants, eau et 40 % à bâtir) ; solaire (70 000 §, 5 000 habitants, 80 % à bâtir). Un seul projet de chaque type par région. La case est entièrement occupée et ne peut plus accueillir de ville. Le lancement est gratuit : le chantier est financé par les contributions mensuelles des villes, réglées avec financer_grand_projet. Les villes voisines du site profitent le plus des effets (×1,5 si reliées par autoroute régionale). Vérifie etat_region avant de choisir.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          type: {
+            type: 'string',
+            enum: [...GRAND_KEYS],
+            description: 'Genre de grand projet',
+          },
+          slot: {
+            type: 'integer',
+            minimum: 0,
+            maximum: REGION_SIZE * REGION_SIZE - 1,
+            description: 'Numéro de la case de la région (0 à 15 ; case = y × 4 + x)',
+          },
+        },
+        required: ['type', 'slot'],
+      },
+      run: async (args) => {
+        const type = choiceArg(args, 'type', GRAND_KEYS);
+        const slot = intArg(args, 'slot', 0, REGION_SIZE * REGION_SIZE - 1);
+        if (!host.region) {
+          throw new ToolError('Le contrôle de la région n’est pas disponible dans cette partie.');
+        }
+        try {
+          return await host.region.launch(type, slot);
+        } catch (e) {
+          throw new ToolError(e instanceof Error ? e.message : String(e));
+        }
+      },
+    },
+    {
+      name: 'financer_grand_projet',
+      title: 'Financer un grand projet régional',
+      description: `Fixe la contribution mensuelle de la ville jouée au chantier d’un grand projet régional déjà lancé (0 pour l’arrêter). Montants proposés : ${GRAND_PLEDGES.join(', ')} §/mois. Le montant est déduit du budget chaque mois et s’ajoute au financement régional ; le chantier est terminé quand le coût est couvert. Sans autre ville fondée, ta contribution est la seule source de financement.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          type: {
+            type: 'string',
+            enum: [...GRAND_KEYS],
+            description: 'Genre de grand projet',
+          },
+          montant: {
+            type: 'integer',
+            enum: [...GRAND_PLEDGES],
+            description: 'Contribution mensuelle en § (0 pour arrêter)',
+          },
+        },
+        required: ['type', 'montant'],
+      },
+      run: async (args) => {
+        const type = choiceArg(args, 'type', GRAND_KEYS);
+        const montant = intArg(args, 'montant', 0, 4000);
+        if (!GRAND_PLEDGES.includes(montant)) {
+          throw new ToolError(`montant doit valoir : ${GRAND_PLEDGES.join(', ')}`);
+        }
+        const before = await sim.getGrand();
+        const current = before.find((s) => s.type === type);
+        if (!current) throw new ToolError(`Grand projet inconnu : ${type}`);
+        if (current.state === 'libre') {
+          throw new ToolError(
+            `${current.name} n’est pas lancé : utilise d’abord lancer_grand_projet {type: "${type}", slot}.`,
+          );
+        }
+        if (current.state === 'termine' && montant > 0) {
+          throw new ToolError(`${current.name} est déjà terminé : aucune contribution nécessaire.`);
+        }
+        const statuses = await sim.setGrandPledge(current.kind, montant);
+        await host.grandChanged?.();
+        const s = statuses.find((x) => x.type === type) ?? current;
+        const left = Math.max(0, s.cost - s.funded);
+        const pace =
+          s.state !== 'termine' && s.pledge > 0
+            ? ` À ce rythme, sans autre ville : ${Math.ceil(left / s.pledge)} mois.`
+            : '';
+        const state =
+          s.state === 'termine'
+            ? 'Terminé, en service.'
+            : `Chantier ${Math.floor(s.progress * 100)} % : ${money(s.funded)} sur ${money(s.cost)} (ta ville a versé ${money(s.paid)}).`;
+        return `${s.name} : contribution mensuelle de ta ville fixée à ${money(s.pledge)}/mois. ${state}${pace}`;
+      },
+    },
+    {
+      name: 'retirer_grand_projet',
+      title: 'Retirer un grand projet régional',
+      description:
+        'Retire un grand projet régional de sa case. Autorisé seulement si aucun versement n’a encore été fait (chantier à 0 % et aucune contribution) ; sinon termine-le ou laisse-le en place. La case redevient libre pour un autre grand projet.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slot: {
+            type: 'integer',
+            minimum: 0,
+            maximum: REGION_SIZE * REGION_SIZE - 1,
+            description: 'Numéro de la case occupée par le projet (0 à 15)',
+          },
+        },
+        required: ['slot'],
+      },
+      run: async (args) => {
+        const slot = intArg(args, 'slot', 0, REGION_SIZE * REGION_SIZE - 1);
+        if (!host.region) {
+          throw new ToolError('Le contrôle de la région n’est pas disponible dans cette partie.');
+        }
+        try {
+          return await host.region.remove(slot);
+        } catch (e) {
+          throw new ToolError(e instanceof Error ? e.message : String(e));
+        }
+      },
+    },
+    {
       name: 'capture_ecran',
       title: 'Capture d’écran',
       readOnly: true,
@@ -678,4 +1030,5 @@ export function gameTools(host: GameHost): McpTool[] {
 /** Consignes données à l'IA quand elle se connecte. */
 export const AI_INSTRUCTIONS = `Tu pilotes une partie de SlopCity, un jeu de gestion de ville en vue isométrique (carte de ${MAP_SIZE}×${MAP_SIZE} cases, x = colonne, y = rangée).
 Pour bien démarrer : etat_ville, puis voir_carte pour repérer l'eau et la place libre. Une ville démarre avec une rue, une centrale (ou éolienne) et une pompe à eau qui touchent la rue (le courant et l'eau suivent les rues), puis des zones résidentielles, commerciales et industrielles le long des rues. Ensuite, attendre quelques semaines et lire la demande et les conseils.
-Chaque action coûte de l'argent : vérifie le budget. Le joueur voit tout ce que tu fais en direct à l'écran.`;
+Chaque action coûte de l'argent : vérifie le budget. Le joueur voit tout ce que tu fais en direct à l'écran.
+Grands projets régionaux (aéroport, port, université, centrale nucléaire, centrale solaire) : ils ne se posent pas dans la ville mais sur une case entière de la carte de la région. Utilise etat_region (ou voir_region pour la carte 4×4) pour voir les 16 cases, leurs ressources et les projets lançables, puis lancer_grand_projet {type, slot} pour lancer un chantier, financer_grand_projet {type, montant} pour fixer la contribution mensuelle de ta ville (0 à 4 000 §/mois ; c'est le budget de la ville qui paie chaque mois) et retirer_grand_projet {slot} pour annuler un projet encore vierge de tout versement. Les conditions de population régionale et de terrain sont vérifiées par le jeu ; les villes voisines du site profitent le plus des effets.`;
