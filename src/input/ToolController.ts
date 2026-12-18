@@ -8,7 +8,15 @@ import { COVERAGE_VIEWS, type ServiceView, type UtilityRenderer } from '../rende
 import { isCivic } from '../shared/civic';
 import { isPark } from '../shared/life';
 import type { ActionResult, SimApi } from '../shared/api';
-import { type Tile, bulldozeCost, planLine, planRect, roadPathCost } from '../shared/roads';
+import {
+  type Tile,
+  bulldozeCost,
+  crookedBridge,
+  planCurve,
+  planLine,
+  planRect,
+  roadPathCost,
+} from '../shared/roads';
 import { inBounds, tileIndex } from '../shared/world';
 import {
   Net,
@@ -131,6 +139,8 @@ interface ToolUi {
   setActiveTool(tool: ToolName): void;
   /** Mise à jour des boutons de vue. */
   setView?(view: ServiceView): void;
+  /** Mise à jour du bouton du tracé courbe. */
+  setCurveMode?(on: boolean): void;
   /** Clic avec l'outil de sélection sur un bâtiment de service (ou ailleurs : undefined). */
   inspect?(tile: Tile | undefined): void;
   /** Quartier que peint le pinceau (créé au besoin), ou 0 si impossible. */
@@ -163,6 +173,13 @@ export class ToolController {
   range: RangeRenderer | undefined;
   /** Vue ouverte d'office par l'outil courant, à refermer en changeant d'outil. */
   private autoView: 'power' | 'water' | undefined;
+  /**
+   * Tracé courbe des routes (touche Q) : on tire la corde de la courbe, on relâche,
+   * puis la souris plie la route ; un clic la pose.
+   */
+  curveMode = false;
+  /** Point vers lequel la courbe est tirée, pendant la phase de pliage. */
+  private bend: Tile | undefined;
 
   constructor(
     private readonly sim: Remote<SimApi>,
@@ -193,6 +210,10 @@ export class ToolController {
         return;
       }
       if (this.tool === 'transit') return;
+      if (this.bend) {
+        void this.commit();
+        return;
+      }
       const h = this.hovered();
       if (!h) return;
       const t = this.aim(h);
@@ -203,6 +224,16 @@ export class ToolController {
     });
     canvas.addEventListener('pointerup', (e) => {
       if (e.button !== 0) return;
+      if (this.curving() && this.start && this.current && !this.bend) {
+        // Fin de la corde : on passe au pliage (sans glisser, on annule).
+        if (this.start.x === this.current.x && this.start.y === this.current.y) this.cancel();
+        else {
+          this.bend = this.current;
+          this.refresh();
+        }
+        return;
+      }
+      if (this.bend) return;
       void this.commit();
     });
     window.addEventListener('keydown', (e) => {
@@ -213,6 +244,10 @@ export class ToolController {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (key === 'q') {
+        this.setCurveMode(!this.curveMode);
+        return;
+      }
       if (key === 'r') this.setTool('road');
       else if (key === 'a') this.setTool('avenue');
       else if (key === 'h') this.setTool('highway');
@@ -266,6 +301,19 @@ export class ToolController {
     if (this.tool === 'landmark') return landmarkFootprint(this.landmarkKind, at.x, at.y);
     const structure = STRUCTURE_TOOLS[this.tool];
     return structure !== undefined ? footprint(structure, at.x, at.y) : null;
+  }
+
+  /** Tracé courbe (vrai) ou droit en L (faux) pour les outils de route. */
+  setCurveMode(on: boolean): void {
+    this.curveMode = on;
+    this.cancel();
+    this.ui.setCurveMode?.(on);
+    this.ui.toast(on ? 'Tracé courbe : tirez, relâchez, pliez, cliquez' : 'Tracé droit');
+  }
+
+  /** L'outil courant pose-t-il une route en tracé courbe ? */
+  private curving(): boolean {
+    return this.curveMode && ROAD_TOOLS[this.tool] !== undefined;
   }
 
   setTool(tool: ToolName): void {
@@ -365,7 +413,8 @@ export class ToolController {
   /** À appeler quand la caméra bouge, pour garder l'aperçu sous le curseur. */
   refresh(): void {
     const t = this.hovered();
-    if (this.start && t) this.current = this.aim(t);
+    if (this.bend && t) this.bend = t;
+    else if (this.start && t) this.current = this.aim(t);
     this.drawPreview(t);
   }
 
@@ -373,6 +422,15 @@ export class ToolController {
     if (!this.start || !this.current) return [];
     const placed = this.toolFootprint(this.start);
     if (placed) return placed;
+    if (this.curving()) {
+      // Pendant le glisser : ligne droite à n'importe quel angle ; ensuite, la courbe.
+      const { start, current } = this;
+      const bend = this.bend ?? {
+        x: (start.x + current.x) / 2,
+        y: (start.y + current.y) / 2,
+      };
+      return planCurve(start, bend, current);
+    }
     return ROAD_TOOLS[this.tool] !== undefined || NET_TOOLS[this.tool] !== undefined
       ? planLine(this.start, this.current)
       : planRect(this.start, this.current);
@@ -490,7 +548,8 @@ export class ToolController {
     if (this.start) {
       const cost = this.plannedCost(tiles);
       const affordable = cost <= this.funds;
-      color = !affordable ? 0xe5484d : this.toolColor();
+      const crooked = this.curving() && crookedBridge(tiles, this.terrain) !== null;
+      color = !affordable || crooked ? 0xe5484d : this.toolColor();
       label.hidden = false;
       label.textContent = `${cost.toLocaleString('fr-FR')} §`;
       label.classList.toggle('too-expensive', !affordable);
@@ -555,6 +614,7 @@ export class ToolController {
   }
 
   private cancel(): void {
+    this.bend = undefined;
     this.start = undefined;
     this.current = undefined;
     this.refresh();
@@ -575,6 +635,14 @@ export class ToolController {
       else if (this.tool === 'landmark') {
         result = await this.sim.placeLandmark(this.landmarkKind, start);
         if (result.ok) this.setTool('select');
+      } else if (ROAD_TOOLS[this.tool] !== undefined && this.curving()) {
+        const path = this.plannedTiles();
+        const problem = crookedBridge(path, this.terrain);
+        if (problem) {
+          this.ui.toast(problem);
+          return;
+        }
+        result = await this.sim.buildRoadPath(path, ROAD_TOOLS[this.tool]);
       } else if (ROAD_TOOLS[this.tool] !== undefined) {
         result = await this.sim.buildRoad(start, current, ROAD_TOOLS[this.tool]);
       } else if (this.tool === 'district') {

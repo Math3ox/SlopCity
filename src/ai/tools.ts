@@ -4,7 +4,7 @@ import { type Speed, formatDate } from '../shared/calendar';
 import { GRAND_STRUCTURE, grandKindOf } from '../shared/grand';
 import { LANDMARKS, LANDMARK_STRUCTURE, TIER_NAMES, landmarkKindOf } from '../shared/progress';
 import { GRAND_KEYS, GRAND_PROJECTS } from '../shared/region';
-import type { Tile } from '../shared/roads';
+import { type Tile, crookedBridge, planCurve } from '../shared/roads';
 import type { TileReport } from '../shared/population';
 import { ROAD_SPECS, RoadType } from '../shared/traffic';
 import { TRANSIT_MODES, type TransitMode } from '../shared/transit';
@@ -297,16 +297,18 @@ export function gameTools(host: GameHost): McpTool[] {
     {
       name: 'construire_route',
       title: 'Construire une voie',
-      description: `Trace une voie en ligne droite ou en L entre deux cases. Types : rue (${money(ROAD_SPECS[RoadType.Street].cost)}/case, la seule qui dessert les bâtiments avec l’avenue), avenue, autoroute (pas d’accès direct), bretelle (relie autoroute et rues). Une voie posée sur l’eau devient un pont (plus cher). Les zones doivent toucher une rue ou une avenue pour se construire, et le courant et l’eau suivent les rues.`,
+      description: `Trace une voie en ligne droite ou en L entre deux cases ; avec un point de pliage (px, py), la voie suit une courbe qui tire vers ce point (route courbe, ou diagonale si le point est sur la ligne). Types : rue (${money(ROAD_SPECS[RoadType.Street].cost)}/case, la seule qui dessert les bâtiments avec l’avenue), avenue, autoroute (pas d’accès direct), bretelle (relie autoroute et rues). Une voie posée sur l’eau devient un pont (plus cher). Les zones doivent toucher une rue ou une avenue pour se construire, et le courant et l’eau suivent les rues.`,
       inputSchema: {
         type: 'object',
         properties: {
           ...RECT,
           type: { type: 'string', enum: Object.keys(ROAD_KEYS), description: 'défaut rue' },
+          px: { ...COORD, description: 'point de pliage (route courbe), facultatif' },
+          py: COORD,
         },
         required: RECT_KEYS,
       },
-      run: (args) => {
+      run: async (args) => {
         const a = tileArg(args, 'x1', 'y1');
         const b = tileArg(args, 'x2', 'y2');
         const key = choiceArg(
@@ -315,6 +317,13 @@ export function gameTools(host: GameHost): McpTool[] {
           Object.keys(ROAD_KEYS) as (keyof typeof ROAD_KEYS)[],
           'rue',
         );
+        if (args.px !== undefined || args.py !== undefined) {
+          const bend = tileArg(args, 'px', 'py');
+          const path = planCurve(a, bend, b);
+          const problem = crookedBridge(path, await sim.getTerrain());
+          if (problem) throw new ToolError(problem);
+          return act(sim.buildRoadPath(path, ROAD_KEYS[key]), `Voie courbe (${key})`, b);
+        }
         return act(sim.buildRoad(a, b, ROAD_KEYS[key]), `Voie (${key})`, b);
       },
     },

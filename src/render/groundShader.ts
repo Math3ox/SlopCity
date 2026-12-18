@@ -41,6 +41,7 @@ in float vH;
 in float vKind;
 
 uniform sampler2D uTiles;   // R terrain, G route (16 + connexions), B zone, A arbres
+uniform sampler2D uCurves;  // routes courbes : 2 texels par case (P0, P1 | P2, phase, longueur)
 uniform sampler2D uPreview; // R code de couleur de l'aperçu, G niveau de trafic, B crue (profondeur × 60)
 uniform float uLevel;       // palier de zoom (1 = taille réelle)
 uniform float uGrid;
@@ -176,6 +177,90 @@ int bigMarking(vec2 c, vec2 g, int m, int t) {
   return 0;
 }
 
+/**
+ * Distance (m) d'un point à une courbe de Bézier quadratique, et paramètre t du point le plus
+ * proche (méthode analytique d'Inigo Quilez). Repli sur le segment si la courbe est droite.
+ */
+vec2 bezierDist(vec2 pos, vec2 A, vec2 B, vec2 Cc) {
+  vec2 a = B - A;
+  vec2 b = A - 2.0 * B + Cc;
+  vec2 d = A - pos;
+  float bb = dot(b, b);
+  if (bb < 1e-3) {
+    vec2 e = Cc - A;
+    float t = clamp(dot(pos - A, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+    return vec2(length(pos - A - e * t), t);
+  }
+  vec2 c = a * 2.0;
+  float kk = 1.0 / bb;
+  float kx = kk * dot(a, b);
+  float ky = kk * (2.0 * dot(a, a) + dot(d, b)) / 3.0;
+  float kz = kk * dot(d, a);
+  float p = ky - kx * kx;
+  float p3 = p * p * p;
+  float q = kx * (2.0 * kx * kx - 3.0 * ky) + kz;
+  float h = q * q + 4.0 * p3;
+  float res;
+  float t;
+  if (h >= 0.0) {
+    h = sqrt(h);
+    vec2 x = (vec2(h, -h) - q) / 2.0;
+    vec2 uv = sign(x) * pow(abs(x), vec2(1.0 / 3.0));
+    t = clamp(uv.x + uv.y - kx, 0.0, 1.0);
+    vec2 r = d + (c + b * t) * t;
+    res = dot(r, r);
+  } else {
+    float z = sqrt(-p);
+    float v = acos(q / (p * z * 2.0)) / 3.0;
+    float m = cos(v);
+    float n = sin(v) * 1.732050808;
+    vec3 tt = clamp(vec3(m + m, -n - m, n - m) * z - kx, 0.0, 1.0);
+    vec2 r1 = d + (c + b * tt.x) * tt.x;
+    vec2 r2 = d + (c + b * tt.y) * tt.y;
+    float d1 = dot(r1, r1);
+    float d2 = dot(r2, r2);
+    if (d1 < d2) { res = d1; t = tt.x; } else { res = d2; t = tt.y; }
+  }
+  return vec2(sqrt(res), t);
+}
+
+/** Demi-largeur totale (m) d'une voie, trottoirs ou accotements compris. */
+float roadExtent(int t) {
+  return t == 1 ? 6.0 : t == 2 ? 7.9 : roadHalf(t) + 0.5;
+}
+
+/**
+ * Marquage d'une voie en courbe, à la distance a de l'axe et à l'abscisse s le long de la voie :
+ * mêmes codes que bigMarking, plus 8 trottoir, 9 accotement, 10 chaussée, 0 hors voie.
+ */
+int curveMarking(int t, float a, float s) {
+  float hw = roadHalf(t);
+  if (t == 1) {
+    if (a < 0.25 && mod(floor(s / 3.0), 2.0) == 0.0) return 1;
+    return a < 4.0 ? 10 : a < 6.0 ? 8 : 0;
+  }
+  if (a >= hw) {
+    if (t == 2) return a < 7.9 ? 8 : 0;
+    return a < hw + 0.5 ? 9 : 0;
+  }
+  if (t == 2) {
+    if (a < 0.75) return a > 0.45 ? 6 : 4;
+    if (abs(a - 3.25) < 0.25 && mod(floor(s / 3.0), 2.0) == 0.0) return 1;
+  } else if (t == 3) {
+    if (a < 0.45) return 5;
+    if (abs(a - 6.75) < 0.2) return 3;
+    if (abs(a - 3.6) < 0.2 && mod(floor(s / 4.0), 2.0) == 0.0) return 1;
+  } else if (t == 4) {
+    if (abs(a - 3.05) < 0.2) return 3;
+  } else if (t == 5) {
+    if (a < 0.7) return a > 0.35 ? 6 : 5;
+    if (abs(a - 6.45) < 0.2) return 3;
+    if (a > 6.45) return 7;
+    if (abs(a - 3.6) < 0.18 && mod(floor(s / 4.0), 2.0) == 0.0) return 1;
+  }
+  return 10;
+}
+
 const int SNOW[4] = int[4](0xa9b8c8, 0xc6d2de, 0xdfe7ee, 0xf2f5f8);
 const int FLOOD[3] = int[3](0x34566a, 0x416577, 0x557a84);
 
@@ -249,7 +334,8 @@ void main() {
   vec4 td = texelFetch(uTiles, tile, 0) * 255.0 + 0.5;
   int roadCode = int(td.g);
   int zone = int(td.b);
-  int trees = int(td.a);
+  int trees = int(td.a) & 127;
+  bool nearCurve = int(td.a) >= 128;
   vec2 uv = g - vec2(tile) * TILE;
   vec2 c = uv - 8.0;
   float edge = min(min(uv.x, TILE - uv.x), min(uv.y, TILE - uv.y));
@@ -269,10 +355,44 @@ void main() {
     col = C(GRASS[rampIndex(7, shade, ip, f)]) * uGrassTint;
   }
 
-  bool road = roadCode >= 16;
+  bool maskRoad = roadCode >= 16;
   int mask = roadCode & 15;
   int rtype = roadCode >> 4; // 1 rue, 2 avenue, 3 autoroute, 4 bretelle
   float rhw = roadHalf(rtype);
+
+  // Routes courbes : on cherche, dans les cases autour, la courbe la plus proche.
+  float cBest = 1e9;
+  float cA = 0.0;
+  float cS = 0.0;
+  int cType = 0;
+  ivec2 cTile = tile;
+  if (nearCurve) {
+    if (maskRoad && texelFetch(uCurves, ivec2(tile.x * 2 + 1, tile.y), 0).a > 0.0) maskRoad = false;
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        ivec2 t2 = tile + ivec2(dx, dy);
+        if (t2.x < 0 || t2.y < 0 || t2.x >= int(uMapTiles) || t2.y >= int(uMapTiles)) continue;
+        vec4 k1 = texelFetch(uCurves, ivec2(t2.x * 2 + 1, t2.y), 0) * 255.0;
+        if (k1.a < 0.5) continue;
+        vec4 k0 = texelFetch(uCurves, ivec2(t2.x * 2, t2.y), 0) * 255.0;
+        vec2 o = vec2(t2) * TILE - 24.0;
+        vec2 bd = bezierDist(g, k0.xy / 4.0 + o, k0.zw / 4.0 + o, k1.xy / 4.0 + o);
+        int ty = int(texelFetch(uTiles, t2, 0).g * 255.0 + 0.5) >> 4;
+        float e = bd.x - roadExtent(ty);
+        if (e < cBest) {
+          cBest = e;
+          cA = bd.x;
+          cS = k1.z / 10.0 + bd.y * k1.w / 8.0;
+          cType = ty;
+          cTile = t2;
+        }
+      }
+    }
+  }
+  // La chaussée d'une case droite ou d'un carrefour passe avant une courbe voisine.
+  bool inMask = maskRoad && (water || band(c, mask, roadExtent(rtype)));
+  bool onCurve = !water && !inMask && cBest < 0.0;
+  bool road = inMask || onCurve;
 
   // Neige : elle tient d'abord sur l'herbe, par touffes tramées, et laisse les routes dégagées.
   // Plaques de 4 m (la maille du relief) au bord tramé : la neige gagne plaque par plaque.
@@ -304,7 +424,19 @@ void main() {
     else if (edge >= 1.15 && imod(ip.x + ip.y, 4) == 0 && imod(ip.y, 2) == 0) col = mix(col, zc, 0.55);
   }
 
-  if (road) {
+  if (onCurve) {
+    float rs = 0.45 + (shade - 0.45) * 0.5;
+    vec3 asphalt = C(ASPHALT[rampIndex(4, rs, ip, f)]);
+    int mk = curveMarking(cType, cA, cS);
+    if (mk == 1 || mk == 3) col = C(0xd8d2b8);
+    else if (mk == 4) col = C(GRASS[rampIndex(7, shade, ip, f)]);
+    else if (mk == 5) col = imod(ip.x, 8) == 0 ? C(0x77736c) : C(0xb3ad9f);
+    else if (mk == 6) col = C(0xb3ad9f);
+    else if (mk == 7) col = asphalt * 1.12;
+    else if (mk == 8) col = C(WALK[rampIndex(4, rs, ip, f)]);
+    else if (mk == 9) col = C(SAND[rampIndex(5, rs, ip, f)]) * 0.8;
+    else col = asphalt;
+  } else if (inMask) {
     float rs = 0.45 + (shade - 0.45) * 0.5;
     vec3 asphalt = C(ASPHALT[rampIndex(4, rs, ip, f)]);
     if (water) {
@@ -351,7 +483,16 @@ void main() {
 
   // Lumière du moment, puis réverbères sur les trottoirs la nuit.
   col *= uAmbient;
-  if (uLights > 0.0 && road && !water && band(c, mask, rhw + 2.5)) {
+  if (uLights > 0.0 && onCurve && cType <= 2) {
+    // Réverbères le long des courbes : un tous les 16 m de chaque côté.
+    float L = cType == 1 ? 5.0 : 7.0;
+    float d = length(vec2(mod(cS, 16.0) - 8.0, cA - L));
+    float glow = clamp(1.0 - d / 7.5, 0.0, 1.0);
+    float lv = floor(glow * glow * 3.0 + bayer(ip)) / 3.0;
+    col += vec3(1.0, 0.76, 0.4) * lv * 0.32 * uLights;
+    if (d < 0.7) col = mix(col, vec3(1.0, 0.94, 0.72), uLights);
+  }
+  if (uLights > 0.0 && inMask && !water && band(c, mask, rhw + 2.5)) {
     float L = rtype == 1 ? 5.0 : rtype == 2 ? 7.0 : 0.0;
     float d = length(c - vec2(L, L));
     float glow = clamp(1.0 - d / 7.5, 0.0, 1.0);
@@ -364,7 +505,12 @@ void main() {
     // Tout est assombri et désaturé, sauf les routes colorées selon leur charge.
     vec3 grey = vec3(dot(col, vec3(0.3, 0.59, 0.11)));
     col = mix(col, grey, 0.7) * 0.6;
-    if (road && band(c, mask, rhw + 0.6)) {
+    if (onCurve && cA < roadHalf(cType) + 0.6) {
+      int lv = int(texelFetch(uPreview, cTile, 0).g * 255.0 + 0.5);
+      int k = lv == 0 ? 0 : lv < 48 ? 1 : lv < 96 ? 2 : lv < 128 ? 3 : lv < 192 ? 4 : 5;
+      col = C(TRAFFIC[k]);
+      if (cA > roadHalf(cType) - 0.4) col *= 0.55;
+    } else if (inMask && band(c, mask, rhw + 0.6)) {
       int lv = int(texelFetch(uPreview, tile, 0).g * 255.0 + 0.5);
       int k = lv == 0 ? 0 : lv < 48 ? 1 : lv < 96 ? 2 : lv < 128 ? 3 : lv < 192 ? 4 : 5;
       col = C(TRAFFIC[k]);

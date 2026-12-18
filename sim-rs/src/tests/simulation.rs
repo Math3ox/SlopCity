@@ -164,3 +164,23 @@ fn envoie_les_niveaux_de_trafic_quand_un_calcul_se_termine() {
     }
     assert!(sent);
 }
+
+#[test]
+fn pose_une_route_le_long_d_un_trace_courbe() {
+    let mut sim = flat_sim(16);
+    let path: [(i64, i64); 5] = [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)];
+    let r = sim.build_road_path(&path, road::STREET);
+    assert!(r.ok);
+    assert_eq!(r.cost, 5.0 * ROAD_COST);
+    for (x, y) in path {
+        assert_eq!(sim.roads[at(x as usize, y as usize, 16)], 1);
+    }
+}
+
+#[test]
+fn refuse_un_trace_discontinu() {
+    let mut sim = flat_sim(16);
+    let r = sim.build_road_path(&[(0, 0), (1, 1)], road::STREET);
+    assert!(!r.ok);
+    assert_eq!(sim.roads[at(0, 0, 16)], 0);
+}

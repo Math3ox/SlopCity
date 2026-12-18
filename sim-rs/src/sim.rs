@@ -818,10 +818,21 @@ impl Simulation {
     }
 
     pub fn build_road(&mut self, from: (i64, i64), to: (i64, i64), t: u8) -> ActionResult {
-        let path: Vec<_> = plan_line(from, to)
-            .into_iter()
-            .filter(|p| self.in_map(p))
-            .collect();
+        self.build_road_path(&plan_line(from, to), t)
+    }
+
+    /// Pose une voie le long d'un chemin de cases voisines (tracé courbe ou diagonal).
+    pub fn build_road_path(&mut self, path: &[(i64, i64)], t: u8) -> ActionResult {
+        if path
+            .windows(2)
+            .any(|w| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() != 1)
+        {
+            return self.refuse("Tracé discontinu", 0.0);
+        }
+        let path: Vec<_> = path.iter().copied().filter(|p| self.in_map(p)).collect();
+        if path.is_empty() {
+            return self.refuse("Hors de la carte", 0.0);
+        }
         if path
             .iter()
             .any(|&(x, y)| self.structures[self.idx(x, y)] != 0)

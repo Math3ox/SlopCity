@@ -4,6 +4,7 @@ import { Terrain, inBounds, tileIndex } from '../shared/world';
 import { Zone } from '../shared/zones';
 import type { Heightmap } from './heightmap';
 import { TILE_M, metresToWorld, worldToTile } from './iso';
+import type { RoadCurves } from './roadCurves';
 
 /** Piétons à l'écran au maximum, quelle que soit la taille de la ville. */
 export const MAX_PEDESTRIANS = 140;
@@ -183,8 +184,16 @@ export class PedestrianRenderer {
     if (!inBounds(x, y, this.size)) return false;
     const i = tileIndex(x, y, this.size);
     // Pas de trottoir le long des autoroutes et des bretelles.
-    return servesBuildings(this.roads[i] ?? 0) && this.terrain[i] !== Terrain.Water;
+    // Les piétons marchent sur les trottoirs droits : pas sur les routes courbes.
+    return (
+      servesBuildings(this.roads[i] ?? 0) &&
+      this.terrain[i] !== Terrain.Water &&
+      !this.curves?.curved[i]
+    );
   }
+
+  /** Routes courbes (les piétons les évitent). */
+  curves: RoadCurves | undefined;
 
   /** Niveau habité ou commerçant autour d'une case de route. */
   private lifeAround(x: number, y: number): number {

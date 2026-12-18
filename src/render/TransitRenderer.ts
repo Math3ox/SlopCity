@@ -4,6 +4,7 @@ import { TransitMode, type TransitLine, lineColor } from '../shared/transit';
 import { roadSpec } from '../shared/traffic';
 import type { Heightmap } from './heightmap';
 import { TILE_M, groundToWorld, tileToWorld } from './iso';
+import type { RoadCurves } from './roadCurves';
 
 /** Vitesse d'un bus en ville (30 km/h), en cases par seconde réelle (les voitures : 1,6 à 40 km/h). */
 const BUS_SPEED = 1.2;
@@ -88,6 +89,8 @@ export class TransitRenderer {
   private vehicles: Vehicle[] = [];
   /** Altitude des tabliers de pont (m), comme pour les voitures. */
   deckAt: ((xm: number, ym: number) => number | undefined) | undefined;
+  /** Axes lissés des routes courbes, suivis par les véhicules. */
+  curves: RoadCurves | undefined;
   private readonly plan = new Graphics();
   private readonly draftLayer = new Graphics();
   private lines: TransitLine[] = [];
@@ -147,6 +150,17 @@ export class TransitRenderer {
         const dx = (b % this.size) + 0.5 - ax;
         const dy = Math.floor(b / this.size) + 0.5 - ay;
         for (const side of [-0.06, 0.06]) {
+          if (this.curves) {
+            // Les rails suivent l'axe lissé des routes courbes.
+            for (let s = 0; s < 8; s++) {
+              const c0 = this.curves.travel(a, b, s / 8, side);
+              const c1 = this.curves.travel(a, b, (s + 1) / 8, side);
+              const p = groundToWorld(c0.x, c0.y);
+              const q = groundToWorld(c1.x, c1.y);
+              g.moveTo(p.x, p.y).lineTo(q.x, q.y);
+            }
+            continue;
+          }
           const p = groundToWorld(ax - dy * side, ay + dx * side);
           const q = groundToWorld(ax + dx - dy * side, ay + dy + dx * side);
           g.moveTo(p.x, p.y).lineTo(q.x, q.y);
@@ -270,14 +284,20 @@ export class TransitRenderer {
     const dy = Math.floor(b / this.size) - ay;
     // Le bus roule à droite comme les voitures ; le tram reste au milieu sur ses rails.
     const lane = v.mode === TransitMode.Bus ? (roadSpec(this.roads[a] ?? 0)?.lane ?? 0.13) : 0;
-    const x = ax + 0.5 + dx * f - dy * lane;
-    const y = ay + 0.5 + dy * f + dx * lane;
+    let x = ax + 0.5 + dx * f - dy * lane;
+    let y = ay + 0.5 + dy * f + dx * lane;
+    let dir = dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3;
+    if (this.curves && a !== b) {
+      const c = this.curves.travel(a, b, f, lane);
+      x = c.x;
+      y = c.y;
+      dir = Math.abs(c.dx) >= Math.abs(c.dy) ? (c.dx > 0 ? 0 : 1) : c.dy > 0 ? 2 : 3;
+    }
     const xm = x * TILE_M;
     const ym = y * TILE_M;
     const z = this.deckAt?.(xm, ym) ?? Math.max(0, this.heights.heightAt(xm, ym));
     const p = tileToWorld(x, y, z);
     v.sprite.position.set(Math.round(p.x), Math.round(p.y));
-    const dir = dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3;
     const tex = this.textures.vehicles[v.mode === TransitMode.Tram ? 1 : 0]?.[dir];
     if (tex && v.sprite.texture !== tex) v.sprite.texture = tex;
     v.sprite.zIndex = x + y;

@@ -170,6 +170,8 @@ export interface SimApi {
   /** Construit une route en ligne droite ou en L entre deux tuiles. */
   /** Construit une voie (rue par défaut) ; poser un autre type sur une voie existante la remplace. */
   buildRoad(from: Tile, to: Tile, type?: BuiltRoad): ActionResult;
+  /** Pose une voie le long d'un chemin de cases voisines (tracé courbe ou diagonal). */
+  buildRoadPath(path: readonly Tile[], type?: BuiltRoad): ActionResult;
   /** Démolit les routes du rectangle entre deux tuiles. */
   bulldoze(from: Tile, to: Tile): ActionResult;
   /** Trace une zone (ou l'efface avec Zone.None) sur le rectangle entre deux tuiles. */

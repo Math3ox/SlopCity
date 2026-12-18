@@ -240,6 +240,16 @@ impl Engine {
         )
     }
 
+    /// Voie le long d'un chemin de cases : x0, y0, x1, y1… (tracé courbe).
+    #[wasm_bindgen(js_name = buildRoadPath)]
+    pub fn build_road_path(&mut self, xy: &[i32], t: u8) -> String {
+        let path: Vec<(i64, i64)> = xy
+            .chunks_exact(2)
+            .map(|c| (c[0] as i64, c[1] as i64))
+            .collect();
+        json(&self.sim.build_road_path(&path, t))
+    }
+
     pub fn bulldoze(&mut self, fx: f64, fy: f64, tx: f64, ty: f64) -> String {
         json(
             &self

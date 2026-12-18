@@ -194,6 +194,11 @@ const api: SimApi = {
   buildRoad(from, to, type = 1) {
     return action(sim().buildRoad(from.x, from.y, to.x, to.y, type));
   },
+  buildRoadPath(path, type = 1) {
+    const xy = new Int32Array(path.length * 2);
+    path.forEach((t, k) => xy.set([t.x, t.y], k * 2));
+    return action(sim().buildRoadPath(xy, type));
+  },
   bulldoze(from, to) {
     return action(sim().bulldoze(from.x, from.y, to.x, to.y));
   },

@@ -14,6 +14,7 @@ import { Zone } from '../shared/zones';
 import { groundFragment, groundVertex } from './groundShader';
 import { type Heightmap, SUB, MESH_M } from './heightmap';
 import { PX_PER_M, TILE_M, pickGround } from './iso';
+import { RoadCurves } from './roadCurves';
 
 /** Côté d'un bloc de carte, en tuiles. */
 export const CHUNK_SIZE = 32;
@@ -89,6 +90,12 @@ export class GroundRenderer {
   private readonly tileSource: BufferImageSource;
   private readonly previewData: Uint8Array;
   private readonly previewSource: BufferImageSource;
+  private readonly curveData: Uint8Array;
+  private readonly curveSource: BufferImageSource;
+  /** Par case : une courbe de route passe-t-elle dans le carré 3 × 3 autour ? */
+  private readonly nearCurve: Uint8Array;
+  /** Axes lissés des routes (routes courbes), partagés avec les véhicules. */
+  readonly curves: RoadCurves;
   private readonly uniforms: GroundUniforms;
   private previewTiles: readonly Tile[] = [];
   private previewColor = -1;
@@ -109,6 +116,10 @@ export class GroundRenderer {
   ) {
     this.tileData = new Uint8Array(size * size * 4);
     this.previewData = new Uint8Array(size * size * 4);
+    this.curves = new RoadCurves(size);
+    this.curveData = new Uint8Array(size * size * 8);
+    this.nearCurve = new Uint8Array(size * size);
+    this.computeCurves();
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) this.writeTile(x, y);
     }
@@ -123,6 +134,11 @@ export class GroundRenderer {
     };
     this.tileSource = new BufferImageSource({ resource: this.tileData, ...sourceOptions });
     this.previewSource = new BufferImageSource({ resource: this.previewData, ...sourceOptions });
+    this.curveSource = new BufferImageSource({
+      resource: this.curveData,
+      ...sourceOptions,
+      width: size * 2,
+    });
 
     const shader = Shader.from({
       gl: { vertex: groundVertex, fragment: groundFragment, name: 'slop-ground' },
@@ -140,6 +156,7 @@ export class GroundRenderer {
         },
         uTiles: this.tileSource,
         uPreview: this.previewSource,
+        uCurves: this.curveSource,
       },
     });
     this.uniforms = (shader.resources.groundUniforms as UniformGroup<never>)
@@ -166,7 +183,49 @@ export class GroundRenderer {
     // Code de route : 16 × type de voie + connexions (bits Dir).
     const type = this.roads[i] ?? 0;
     const road = type ? 16 * type + roadMask(this.roads, x, y, this.size) : 0;
-    this.tileData.set([this.terrain[i] ?? 0, road, this.zones[i] ?? 0, this.trees[i] ?? 0], i * 4);
+    // Arbres sur 7 bits ; le bit de poids fort signale une route courbe tout près.
+    const trees = ((this.trees[i] ?? 0) & 127) | (this.nearCurve[i] ? 128 : 0);
+    this.tileData.set([this.terrain[i] ?? 0, road, this.zones[i] ?? 0, trees], i * 4);
+  }
+
+  /**
+   * Recalcule les routes courbes et leur texture : par case, deux texels
+   * (P0, P1 puis P2, phase des pointillés, longueur), coordonnées en quarts de mètre
+   * depuis le coin de la case, décalées de 24 m.
+   */
+  private computeCurves(): void {
+    const n = this.size;
+    const c = this.curves;
+    c.rebuild(this.roads, this.terrain);
+    this.curveData.fill(0);
+    this.nearCurve.fill(0);
+    const q = (m: number) => Math.max(0, Math.min(255, Math.round((m + 24) * 4)));
+    for (let i = 0; i < n * n; i++) {
+      if (!c.curved[i]) continue;
+      const x0 = (i % n) * TILE_M;
+      const y0 = Math.floor(i / n) * TILE_M;
+      const p = c.points.subarray(i * 6, i * 6 + 6);
+      this.curveData.set(
+        [
+          q((p[0] ?? 0) - x0),
+          q((p[1] ?? 0) - y0),
+          q((p[2] ?? 0) - x0),
+          q((p[3] ?? 0) - y0),
+          q((p[4] ?? 0) - x0),
+          q((p[5] ?? 0) - y0),
+          Math.round((c.phase[i] ?? 0) * 10),
+          Math.max(1, Math.min(255, Math.round((c.length[i] ?? 0) * 8))),
+        ],
+        i * 8,
+      );
+      const x = i % n;
+      const y = Math.floor(i / n);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (inBounds(x + dx, y + dy, n)) this.nearCurve[(y + dy) * n + x + dx] = 1;
+        }
+      }
+    }
   }
 
   private applyChanges(target: Uint8Array, changes: readonly number[], neighbours: boolean): void {
@@ -199,7 +258,20 @@ export class GroundRenderer {
 
   applyRoadChanges(changes: readonly number[]): void {
     this.applyChanges(this.roads, changes, true);
-    if (changes.length) this.onRoadsChanged?.();
+    if (!changes.length) return;
+    this.refreshCurves();
+    this.onRoadsChanged?.();
+  }
+
+  /** Après un changement des routes : courbes lissées et marques « courbe tout près ». */
+  refreshCurves(): void {
+    this.computeCurves();
+    for (let y = 0; y < this.size; y++) {
+      for (let x = 0; x < this.size; x++) this.writeTile(x, y);
+    }
+    this.curveSource.update();
+    this.tileSource.update();
+    this.changed = true;
   }
 
   /** Les arbres sont dessinés par TreeRenderer de près, et par le sol de loin. */

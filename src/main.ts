@@ -47,7 +47,7 @@ import type { District } from './shared/districts';
 import { GameClock } from './ui/GameClock';
 import { SavePanel } from './ui/SavePanel';
 import { Inspector, moodIcon } from './ui/Inspector';
-import { Toolbar } from './ui/Toolbar';
+import { Toolbar, groupOf } from './ui/Toolbar';
 import './ui/style.css';
 import { installHudFont } from './ui/hudFont';
 import { readRegion, readRegionCity, takePendingRegionCity, takePendingSave } from './ui/saves';
@@ -325,6 +325,10 @@ async function boot(): Promise<void> {
     void transitPanel.refresh();
   };
   carLayer.deckAt = (x, y) => bridges.deckAt(x, y);
+  // Routes courbes : voitures, bus, trams et secours suivent l'axe lissé des routes.
+  carLayer.curves = ground.curves;
+  transitLayer.curves = ground.curves;
+  transitLayer.roadsChanged();
   // Pompiers, police, ambulances et bennes, partis des bâtiments de service.
   const vehicles = new ServiceVehicles(
     await loadVehicleTextures(),
@@ -340,6 +344,7 @@ async function boot(): Promise<void> {
     heights,
   );
   vehicles.deckAt = carLayer.deckAt;
+  vehicles.curves = ground.curves;
   // Piétons décoratifs sur les trottoirs, sous les bâtiments.
   const pedestrians = new PedestrianRenderer(
     ground.roadLayer.roads,
@@ -349,6 +354,7 @@ async function boot(): Promise<void> {
     heights,
     MAP_SIZE,
   );
+  pedestrians.curves = ground.curves;
   // Quartiers : teinte, liseré et noms, visibles quand on les peint ou que le panneau est ouvert.
   const districtLayer = new DistrictRenderer(districtMap, MAP_SIZE, byId('district-labels'));
   districtLayer.setDistricts(districtInfo.districts);
@@ -418,6 +424,7 @@ async function boot(): Promise<void> {
   const toolbar = new Toolbar();
   const toolButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-tool]');
   const viewButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-view]');
+  const traceButtons = document.querySelectorAll<HTMLButtonElement>('#tools button[data-trace]');
   const viewsGroup = document.querySelector<HTMLButtonElement>('#tools [data-group="views"]');
   let funds = snapshot.funds;
   // Fiche des services publics ; `tools` n'est appelé qu'au clic, une fois créé.
@@ -575,6 +582,11 @@ async function boot(): Promise<void> {
         districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tool));
         if (tool !== 'transit' && transitPanel.isDrawing) transitPanel.stopDrawing();
       },
+      setCurveMode(on) {
+        traceButtons.forEach((b) =>
+          b.classList.toggle('active', (b.dataset.trace === 'curve') === on),
+        );
+      },
       setView(view) {
         // Les vues électricité/eau et la vue trafic s'excluent.
         if (view !== 'normal') ground.trafficView = false;
@@ -614,6 +626,13 @@ async function boot(): Promise<void> {
   let transitVersion = snapshot.transitVersion;
   toolButtons.forEach((b) =>
     b.addEventListener('click', () => tools.setTool((b.dataset.tool ?? 'select') as ToolName)),
+  );
+  traceButtons.forEach((b) =>
+    b.addEventListener('click', () => {
+      tools.setCurveMode(b.dataset.trace === 'curve');
+      // On garde (ou prend) un outil de route pour tracer tout de suite.
+      if (groupOf(tools.tool) !== 'roads') tools.setTool('road');
+    }),
   );
   byId('undo').addEventListener('click', () => void tools.undo());
   const toggleTraffic = () => {

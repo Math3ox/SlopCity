@@ -6,6 +6,7 @@ import { roadSpec } from '../shared/traffic';
 import { STRUCTURES, Structure } from '../shared/utilities';
 import type { Heightmap } from './heightmap';
 import { TILE_M, tileToWorld } from './iso';
+import type { RoadCurves } from './roadCurves';
 import { RoutePlanner, accessRoads, covers } from './serviceRoutes';
 
 /** Planche générée par tools/art/secours.py : 4 directions × 2 images, 4 véhicules. */
@@ -109,6 +110,8 @@ export class ServiceVehicles {
   daysPerSecond = 1;
   /** Altitude des tabliers de pont (m). */
   deckAt: ((xm: number, ym: number) => number | undefined) | undefined;
+  /** Axes lissés des routes courbes, suivis par les véhicules. */
+  curves: RoadCurves | undefined;
 
   constructor(
     private readonly textures: VehicleTextures,
@@ -369,14 +372,23 @@ export class ServiceVehicles {
     const dy = Math.floor(b / this.size) - ay;
     const spec = roadSpec(this.data.roads[a] ?? 0);
     const lane = spec?.lane ?? 0.13;
-    const x = ax + 0.5 + dx * f - dy * lane;
-    const y = ay + 0.5 + dy * f + dx * lane;
+    let x = ax + 0.5 + dx * f - dy * lane;
+    let y = ay + 0.5 + dy * f + dx * lane;
+    let hx = dx;
+    let hy = dy;
+    if (this.curves && a !== b) {
+      const c = this.curves.travel(a, b, f, lane);
+      x = c.x;
+      y = c.y;
+      hx = Math.abs(c.dx) >= Math.abs(c.dy) ? Math.sign(c.dx) : 0;
+      hy = hx ? 0 : Math.sign(c.dy);
+    }
     const xm = x * TILE_M;
     const ym = y * TILE_M;
     const z = this.deckAt?.(xm, ym) ?? Math.max(0, this.heights.heightAt(xm, ym));
     const p = tileToWorld(x, y, z);
     u.sprite.position.set(Math.round(p.x), Math.round(p.y));
-    if (dx || dy) u.dir = dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3;
+    if (hx || hy) u.dir = hx > 0 ? 0 : hx < 0 ? 1 : hy > 0 ? 2 : 3;
     // Gyrophare : urgence à l'aller et sur place ; la benne clignote quand elle ramasse.
     const flashing = (u.urgent && !back) || (u.kind === Vehicle.Garbage && u.phase === 'stay');
     const frame = flashing ? blink : 1;

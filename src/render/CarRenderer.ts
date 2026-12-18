@@ -3,6 +3,7 @@ import atlasUrl from '../assets/voitures.png';
 import { type CarPaths, roadSpec } from '../shared/traffic';
 import type { Heightmap } from './heightmap';
 import { TILE_M, tileToWorld } from './iso';
+import type { RoadCurves } from './roadCurves';
 
 /** Planche générée par tools/art/voitures.py : 4 directions (+x, -x, +y, -y) × 6 couleurs. */
 const CELL_W = 32;
@@ -62,6 +63,8 @@ export class CarRenderer {
   private seed = 1;
   /** Altitude des tabliers de pont (m), pour que les voitures montent sur le dos d'âne. */
   deckAt: ((xm: number, ym: number) => number | undefined) | undefined;
+  /** Axes lissés des routes courbes : les voitures suivent la courbe au lieu des cases. */
+  curves: RoadCurves | undefined;
 
   constructor(
     private readonly textures: CarTextures,
@@ -151,20 +154,30 @@ export class CarRenderer {
         continue;
       }
       const f = car.t - k;
-      const ax = a % this.size;
-      const ay = (a - ax) / this.size;
-      const dx = (b % this.size) - ax;
-      const dy = Math.floor(b / this.size) - ay;
-      // Voie de droite : perpendiculaire à droite du sens de marche (y vers le bas).
       const lane = spec?.lane ?? 0.13;
-      const x = ax + 0.5 + dx * f - dy * lane;
-      const y = ay + 0.5 + dy * f + dx * lane;
+      let x: number;
+      let y: number;
+      let dir: number;
+      if (this.curves) {
+        const p = this.curves.travel(a, b, f, lane);
+        x = p.x;
+        y = p.y;
+        dir = Math.abs(p.dx) >= Math.abs(p.dy) ? (p.dx > 0 ? 0 : 1) : p.dy > 0 ? 2 : 3;
+      } else {
+        const ax = a % this.size;
+        const ay = (a - ax) / this.size;
+        const dx = (b % this.size) - ax;
+        const dy = Math.floor(b / this.size) - ay;
+        // Voie de droite : perpendiculaire à droite du sens de marche (y vers le bas).
+        x = ax + 0.5 + dx * f - dy * lane;
+        y = ay + 0.5 + dy * f + dx * lane;
+        dir = dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3;
+      }
       const xm = x * TILE_M;
       const ym = y * TILE_M;
       const z = this.deckAt?.(xm, ym) ?? Math.max(0, this.heights.heightAt(xm, ym));
       const p = tileToWorld(x, y, z);
       car.sprite.position.set(Math.round(p.x), Math.round(p.y));
-      const dir = dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3;
       const tex = this.textures[car.color]?.[dir];
       if (tex && car.sprite.texture !== tex) car.sprite.texture = tex;
       car.sprite.zIndex = x + y;
