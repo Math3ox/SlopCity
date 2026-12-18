@@ -206,6 +206,8 @@ pub struct Simulation {
     /// Ponts et viaducs (voir Layer::Bridges).
     pub bridges: Vec<u8>,
     pub trees: Vec<u8>,
+    /// Ressources des filières industrielles (voir industry.rs), tirées de la graine et du terrain.
+    pub resources: Vec<u8>,
     pub zones: Vec<u8>,
     pub nets: Vec<u8>,
     pub structures: Vec<u8>,
@@ -258,7 +260,15 @@ impl GrowthRules for Rules<'_> {
             }
             _ => 0.0,
         };
-        self.sim.district_rules.demand_bias(self.sim, i, z) + port
+        let resource = if z == zone::INDUSTRIAL
+            && crate::industry::sector_at(&self.sim.resources, self.sim.size, i)
+                != crate::industry::NONE
+        {
+            crate::industry::RESOURCE_BIAS
+        } else {
+            0.0
+        };
+        self.sim.district_rules.demand_bias(self.sim, i, z) + port + resource
     }
     fn max_level(&self, i: usize) -> u8 {
         self.sim.district_rules.at(&self.sim.districts, i).max_level
@@ -351,6 +361,7 @@ impl Simulation {
         let n = size * size;
         let terrain_grid = terrain_grid.unwrap_or_else(|| generate_terrain(seed, size));
         let trees = generate_trees(seed, &terrain_grid, size);
+        let resources = crate::industry::resource_map(seed, &terrain_grid, size);
         let mut sim = Simulation {
             profile: [0.0; 5],
             tick_count: 0,
@@ -360,6 +371,7 @@ impl Simulation {
             roads: vec![0; n],
             bridges: vec![0; n],
             trees,
+            resources,
             zones: vec![0; n],
             nets: vec![0; n],
             structures: vec![0; n],
@@ -730,6 +742,7 @@ impl Simulation {
             "roads" => &self.roads,
             "bridges" => &self.bridges,
             "trees" => &self.trees,
+            "resources" => &self.resources,
             "zones" => &self.zones,
             "nets" => &self.nets,
             "structures" => &self.structures,
@@ -755,6 +768,9 @@ impl Simulation {
             _ => false,
         };
         if ok {
+            if name == "terrain" {
+                self.resources = crate::industry::resource_map(self.seed, &self.terrain, self.size);
+            }
             self.update_services();
             self.population.mark_roads_dirty();
         }
@@ -831,6 +847,7 @@ impl Simulation {
                 }
             }
         }
+        sim.resources = crate::industry::resource_map(sim.seed, &sim.terrain, sim.size);
         crate::grand::clear_legacy_sites(&mut sim.structures);
         for (name, grid) in layers {
             sim.life.load_layer(name, grid);

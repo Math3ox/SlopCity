@@ -52,6 +52,8 @@ export interface WorkReport {
   level: number;
   capacity: number;
   employees: number;
+  /** Filière d'une usine posée sur une ressource (scieries, agroalimentaire, carrières). */
+  sector?: string;
 }
 
 export type TileReport = HomeReport | WorkReport;

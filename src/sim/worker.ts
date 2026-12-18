@@ -154,6 +154,7 @@ const api: SimApi = {
     return Comlink.transfer(r, [r.thumb.buffer]);
   },
   getTerrain: () => sendGrid('terrain'),
+  getResources: () => sendGrid('resources'),
   getRoads: () => sendGrid('roads'),
   getBridges: () => sendGrid('bridges'),
   getTrees: () => sendGrid('trees'),
