@@ -12,6 +12,7 @@ mod freight;
 mod grand;
 mod growth;
 mod life;
+mod pollution;
 mod population;
 mod progress;
 mod simulation;
