@@ -192,6 +192,7 @@ export class RegionScreen {
       if (this.drag?.moved) return;
       const slot = this.slotAt(e.offsetX, e.offsetY);
       if (slot === null) return;
+      if (slot !== this.visiting) this.visiting = null;
       this.selected = slot;
       this.draw();
       this.renderInfo();
@@ -207,6 +208,8 @@ export class RegionScreen {
       } else if (this.region.cities[slot]?.gameId) {
         this.selected = slot;
         void this.play();
+      } else if (projectAt(this.region, slot)) {
+        this.visit(slot);
       }
     });
     this.info.addEventListener('click', (e) => void this.onAction(e));
@@ -381,6 +384,43 @@ export class RegionScreen {
     const { x, y } = slotXY(slot);
     this.centerOn(x * n + n / 2, y * n + n / 2, s);
   }
+
+  /**
+   * Visite de la case d'un grand projet (vue seule : on n'y construit pas) : la carte
+   * plonge sur la case jusqu'à la remplir, à l'échelle d'une ville dézoomée ; la molette
+   * rapproche encore.
+   */
+  private visit(slot: number): void {
+    const region = this.region;
+    if (!region) return;
+    cancelAnimationFrame(this.animation);
+    this.selected = slot;
+    this.visiting = slot;
+    this.renderInfo();
+    const w = this.viewWidth();
+    const h = this.canvas.clientHeight;
+    const tiles = region.citySize * REGION_SIZE;
+    const view = this.computeView(w, h, tiles);
+    const here = screenToTile(view, w / 2, h / 2);
+    const n = region.citySize;
+    const { x, y } = slotXY(slot);
+    const from = { x: here.x, y: here.y, s: view.s };
+    // La case entière tient dans la vue (losange de 2n demi-cases de large).
+    const fill = Math.min(CITY_S, Math.max(view.s, Math.min(w / (2.1 * n), h / (1.15 * n))));
+    const to = { x: x * n + n / 2, y: y * n + n / 2, s: fill };
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 600);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+      const sc = from.s * (to.s / from.s) ** e;
+      this.centerOn(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, sc);
+      if (t < 1) this.animation = requestAnimationFrame(step);
+    };
+    this.animation = requestAnimationFrame(step);
+  }
+
+  /** Case de grand projet visitée (double-clic), pour la fiche ; null sinon. */
+  private visiting: number | null = null;
 
   /** Centre la carte sur un point de la région (en cases), à l'échelle `s`. */
   private centerOn(tx: number, ty: number, s: number): void {
@@ -659,6 +699,11 @@ export class RegionScreen {
       <p>${esc(info.pitch)}</p>
       <p>${done ? 'En service.' : `Chantier : ${Math.floor(p.progress * 100)} % de ${fmt(GRAND_COSTS[type])} §.`}</p>
       <div class="grand-bar"><i style="width:${Math.round(p.progress * 100)}%"></i></div>
+      <p class="hint">${
+        this.visiting === slot
+          ? 'Visite de la case (vue seule) : molette pour s’approcher, Tab pour revenir en ville.'
+          : 'Double-cliquez sur la case pour la visiter.'
+      }</p>
       ${away !== null ? `<p>À ${away} case${away > 1 ? 's' : ''} de la ville en cours${away === 1 ? ' : voisine directe, elle en profite le plus' : ''}.</p>` : ''}
       <h4>Versements</h4>
       <ul>${paid || '<li class="off">Aucune ville n’a encore versé. Contribution : panneau Grands projets (I) de chaque ville.</li>'}</ul>

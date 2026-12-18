@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { THUMB, createRegion, launchProject } from '../shared/region';
+import { toBase64 } from '../shared/save';
 import { isBuilt, joinRoads, naturalThumb, slotResources, slotThumb } from './regionMap';
 
 describe('carte de la région', () => {
@@ -36,7 +37,7 @@ describe('carte de la région', () => {
     city.gameId = 'g5';
     const t = Uint8Array.from(naturalThumb(r, 5));
     for (let x = 40; x < n; x++) t[20 * n + x] = THUMB.Highway;
-    city.thumb = Buffer.from(t).toString('base64');
+    city.thumb = toBase64(t);
     launchProject(r, 'universite', 6);
     const thumbs = r.cities.map((c) => slotThumb(r, c.slot));
     const joined = joinRoads(r, thumbs);
