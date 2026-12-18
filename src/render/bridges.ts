@@ -70,7 +70,7 @@ export function deckZ(run: BridgeRun, s: number, z0: number, z1: number): number
 /** Demi-largeur du tablier (m), garde-corps compris. */
 export function deckHalfWidth(type: number): number {
   const t = roadSpec(type) ? type : 1;
-  return (t === 2 ? 6.5 : t === 3 ? 7.2 : t === 4 ? 3.5 : 4.0) + 0.6;
+  return (t === 2 ? 6.5 : t === 3 ? 7.2 : t === 4 ? 3.5 : t === 5 ? 7.8 : 4.0) + 0.6;
 }
 
 /** Bornes des arches : piles régulièrement espacées, aucune arche plus longue que MAX_SPAN. */

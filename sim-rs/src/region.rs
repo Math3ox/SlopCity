@@ -17,6 +17,9 @@ pub const NEIGHBOR_JOB_SHARE: f64 = 0.6;
 pub const NEIGHBOR_WORKER_SHARE: f64 = 0.5;
 const TRADE_STREET: (f64, f64) = (10.0, 25.0);
 const TRADE_HIGHWAY: (f64, f64) = (20.0, 50.0);
+const TRADE_REGIONAL: (f64, f64) = (30.0, 80.0);
+/// Écart toléré (en cases, le long de la frontière) entre deux autoroutes qui se raccordent.
+pub const CROSSING_TOLERANCE: i64 = 3;
 const TRADE_MAX: (f64, f64) = (40.0, 100.0);
 const LANDFILL_SPARE: f64 = 300.0;
 pub const GARBAGE_PER_TILE_DAY: f64 = 0.75;
@@ -70,6 +73,13 @@ pub struct NeighborInfo {
     pub summary: Option<NeighborSummary>,
     #[serde(rename = "availableJobs")]
     pub available_jobs: f64,
+    /// Points de passage des autoroutes de la voisine sur la frontière commune (position le
+    /// long de la frontière, même repère des deux côtés), ou accès d'un grand projet.
+    #[serde(default)]
+    pub crossings: Vec<f64>,
+    /// Grand projet qui occupe la case voisine, s'il y en a un.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -209,6 +219,8 @@ pub struct ProjectReport {
 pub struct RegionReportMeta {
     pub summary: CitySummary,
     pub links: BySide<BorderLinks>,
+    /// Points de passage des autoroutes sur chaque frontière (voir `RegionLink::crossings`).
+    pub crossings: BySide<Vec<u32>>,
     pub projects: Vec<ProjectReport>,
 }
 
@@ -249,6 +261,8 @@ impl GarbageExporter {
 pub struct RegionLink {
     pub ctx: Option<RegionContext>,
     pub links: BySide<BorderLinks>,
+    /// Positions le long de chaque frontière où passe une autoroute (régionale ou non).
+    pub crossings: BySide<Vec<u32>>,
     gates: BySide<Vec<usize>>,
     pub gate_jobs: Vec<u16>,
     size: usize,
@@ -261,10 +275,36 @@ impl Default for RegionLink {
 }
 
 impl RegionLink {
+    /// Côté de la ville jouée qui touche le grand projet de cette clé, s'il est voisin direct.
+    pub fn project_side(&self, key: &str) -> Option<usize> {
+        let ctx = self.ctx.as_ref()?;
+        (0..4).find(|&s| {
+            ctx.neighbors
+                .get(s)
+                .is_some_and(|n| n.project.as_deref() == Some(key))
+        })
+    }
+
+    /// Une autoroute régionale de la ville rejoint-elle l'accès du grand projet voisin
+    /// (milieu de la frontière commune) ?
+    pub fn reaches_project(&self, key: &str) -> bool {
+        let Some(side) = self.project_side(key) else {
+            return false;
+        };
+        let access = (self.size / 2) as i64;
+        self.links.get(side).road == 3
+            && self
+                .crossings
+                .get(side)
+                .iter()
+                .any(|&c| (c as i64 - access).abs() <= CROSSING_TOLERANCE)
+    }
+
     pub fn new(size: usize) -> Self {
         RegionLink {
             ctx: None,
             links: BySide::default(),
+            crossings: BySide::default(),
             gates: BySide::default(),
             gate_jobs: vec![0; size * size],
             size,
@@ -308,13 +348,26 @@ impl RegionLink {
         for side in 0..4 {
             let mut link = BorderLinks::default();
             let mut gates = Vec::new();
-            for i in border_tiles(side, size) {
+            let mut crossings = Vec::new();
+            let mut prev_motorway = false;
+            for (along, i) in border_tiles(side, size).into_iter().enumerate() {
                 let r = roads[i];
                 if r != 0 {
                     gates.push(i);
-                    let highway = r == road::HIGHWAY || r == road::RAMP;
-                    link.road = link.road.max(if highway { 2 } else { 1 });
+                    let kind = if r == road::REGIONAL {
+                        3
+                    } else if r == road::HIGHWAY || r == road::RAMP {
+                        2
+                    } else {
+                        1
+                    };
+                    link.road = link.road.max(kind);
                 }
+                // Un point de passage par tronçon d'autoroute qui touche la frontière.
+                if is_motorway(r) && !prev_motorway {
+                    crossings.push(along as u32);
+                }
+                prev_motorway = is_motorway(r);
                 let net_bits = nets[i]
                     | if serves_buildings(r) {
                         net::POWER_LINE | net::WATER_PIPE
@@ -330,6 +383,7 @@ impl RegionLink {
             }
             *self.links.get_mut(side) = link;
             *self.gates.get_mut(side) = gates;
+            *self.crossings.get_mut(side) = crossings;
         }
         self.update_gate_jobs();
     }
@@ -430,7 +484,11 @@ impl RegionLink {
             if r == 0 {
                 continue;
             }
-            let t = if r == 2 { TRADE_HIGHWAY } else { TRADE_STREET };
+            let t = match r {
+                3 => TRADE_REGIONAL,
+                2 => TRADE_HIGHWAY,
+                _ => TRADE_STREET,
+            };
             trade.0 += t.0;
             trade.1 += t.1;
         }
@@ -791,6 +849,7 @@ impl RegionLink {
                 garbage_capacity: self.garbage_capacity(sim, &sim.life.stock),
             },
             links: self.links,
+            crossings: self.crossings.clone(),
             projects: crate::grand::statuses(sim)
                 .into_iter()
                 .filter(|s| s.paid > 0.0)
@@ -841,7 +900,7 @@ pub fn city_thumbnail(sim: &Simulation) -> Vec<u8> {
                 level = 1;
             }
         } else if r != 0 {
-            k = if r == road::HIGHWAY || r == road::RAMP {
+            k = if is_motorway(r) || r == road::RAMP {
                 HIGHWAY
             } else {
                 ROAD

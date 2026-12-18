@@ -50,9 +50,12 @@ export function sideToward(slot: number, other: number): Side | null {
   return SIDES.find((s) => neighborSlot(slot, s) === other) ?? null;
 }
 
-/** Ce qui traverse une frontière : route (0 aucune, 1 rue ou avenue, 2 autoroute), ligne, tuyau. */
+/**
+ * Ce qui traverse une frontière : route (0 aucune, 1 rue ou avenue, 2 autoroute,
+ * 3 autoroute régionale), ligne, tuyau.
+ */
 export interface BorderLinks {
-  road: 0 | 1 | 2;
+  road: 0 | 1 | 2 | 3;
   power: boolean;
   water: boolean;
 }
@@ -119,6 +122,11 @@ export interface RegionCity {
   links: Record<Side, BorderLinks> | null;
   /** Vignette de la ville, une valeur par case (voir THUMB), en base64. */
   thumb: string | null;
+  /**
+   * Points de passage de ses autoroutes sur chaque frontière (position le long du bord :
+   * x pour n et s, y pour e et o), pour que la voisine s'y raccorde.
+   */
+  crossings?: Record<Side, number[]> | null;
 }
 
 /** Grand projet partagé (aéroport régional…) : il occupe une case de la région, toutes les villes le financent. */
@@ -235,6 +243,8 @@ export interface GrandStatus {
   /** Centrales : électricité produite en tout, et part qui revient à la ville jouée (cases). */
   plantPower: number;
   power: number;
+  /** Reliée à l'accès du site par une autoroute régionale (effets × 1,5). */
+  linked: boolean;
 }
 
 /** Contributions mensuelles proposées (§ par mois). */
@@ -322,6 +332,13 @@ export interface NeighborInfo {
   links: BorderLinks | null;
   /** Emplois qu'elle offre encore aux habitants de la ville jouée. */
   availableJobs: number;
+  /**
+   * Où se raccorder sur la frontière commune : les autoroutes de la voisine, ou l'accès du
+   * grand projet qui occupe sa case (milieu de la frontière).
+   */
+  crossings: number[];
+  /** Grand projet qui occupe la case voisine, s'il y en a un. */
+  project: GrandKey | null;
 }
 
 /** Tout ce qu'une ville a besoin de savoir de sa région pendant qu'on la joue. */
@@ -341,6 +358,9 @@ export interface RegionContext {
   /** Habitants des autres villes de la région (conditions des grands projets). */
   regionPopulation: number;
 }
+
+/** Écart toléré (en cases, le long de la frontière) entre deux autoroutes qui se raccordent. */
+export const CROSSING_TOLERANCE = 3;
 
 /** Distance entre deux cases de la région (en villes, diagonale comprise). */
 export function slotDistance(a: number, b: number): number {
@@ -371,12 +391,19 @@ export function regionContext(region: RegionData, slot: number): RegionContext {
       }
       availableJobs = Math.max(0, summary.openJobs - taken);
     }
+    const project = city.gameId ? undefined : projectAt(region, other);
     neighbors[side] = {
       slot: other,
-      name: city.name,
+      name: project ? GRAND_PROJECTS[project.type].name : city.name,
       summary,
       links: city.gameId && city.links ? city.links[OPPOSITE[side]] : null,
       availableJobs,
+      crossings: project
+        ? [Math.floor(region.citySize / 2)]
+        : city.gameId
+          ? (city.crossings?.[OPPOSITE[side]] ?? [])
+          : [],
+      project: project?.type ?? null,
     };
   }
   const projects: ContextProject[] = region.projects
@@ -438,6 +465,8 @@ export function spareOf(
 export interface RegionReport {
   summary: CitySummary;
   links: Record<Side, BorderLinks>;
+  /** Points de passage des autoroutes sur chaque frontière. */
+  crossings: Record<Side, number[]>;
   /** Grands projets financés par la ville (total versé). */
   projects: { type: GrandKey; paid: number }[];
   /** Vignette : une valeur par case (voir THUMB). */

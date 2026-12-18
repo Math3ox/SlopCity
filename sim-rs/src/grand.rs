@@ -80,6 +80,9 @@ pub fn grand_effect(kind: u8, distance: f64) -> (f64, f64, f64, f64) {
     }
 }
 
+/// Multiplicateur des effets pour une voisine reliée au site par l'autoroute régionale.
+pub const LINK_BOOST: f64 = 1.5;
+
 /// Montants proposés pour la contribution mensuelle d'une ville.
 pub const PLEDGES: [f64; 6] = [0.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0];
 
@@ -160,6 +163,8 @@ pub struct GrandStatus {
     /// Centrales : électricité produite en tout, et part de la ville jouée (cases desservies).
     #[serde(rename = "plantPower")]
     pub plant_power: f64,
+    /// Reliée à l'accès du site par une autoroute régionale.
+    pub linked: bool,
     pub power: f64,
     #[serde(rename = "minPopulation")]
     pub min_population: f64,
@@ -243,11 +248,16 @@ pub fn statuses(sim: &Simulation) -> Vec<GrandStatus> {
             };
             let complete = project.is_some() && funded >= spec.cost;
             let distance = project.map(|p| p.distance).unwrap_or(0.0);
+            // Voisine directe reliée à l'accès du site par l'autoroute régionale : effets × 1,5.
+            let linked = project.is_some() && sim.region.reaches_project(KEYS[k]);
+            let boost = if linked { LINK_BOOST } else { 1.0 };
             let (r, c, i, monthly) = match project {
                 Some(_) => grand_effect(kind, distance),
                 // Pas encore lancé : ce qu'en tirerait une voisine du site.
                 None => grand_effect(kind, 1.0),
             };
+            let (r, c, i, monthly) = (r * boost, c * boost, i * boost, round(monthly * boost));
+            let side = project.and(sim.region.project_side(KEYS[k]));
             let note = if project.is_none() && region_pop < spec.min_population {
                 format!(
                     "Il faut {} habitants dans la région",
@@ -260,6 +270,11 @@ pub fn statuses(sim: &Simulation) -> Vec<GrandStatus> {
             {
                 "Pour recevoir le courant, tirez une ligne électrique ou une rue jusqu’au bord de la carte"
                     .to_string()
+            } else if let (Some(s), false) = (side, linked) {
+                format!(
+                    "Reliez une autoroute régionale à l’accès du site (milieu de la frontière {}) : effets × 1,5",
+                    ["nord", "est", "sud", "ouest"][s]
+                )
             } else {
                 String::new()
             };
@@ -269,6 +284,7 @@ pub fn statuses(sim: &Simulation) -> Vec<GrandStatus> {
                 0.0
             };
             GrandStatus {
+                linked,
                 plant_power: plant_power(kind),
                 power: if complete {
                     plant_power(kind) * share

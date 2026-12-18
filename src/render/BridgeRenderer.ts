@@ -149,12 +149,17 @@ export class BridgeRenderer {
         let c: number;
         if (a > road) c = SLAB_TOP;
         else if (run.type === 2 && a < 0.75) c = SLAB_TOP;
-        else if (run.type === 3 && a < 0.45) c = SLAB_TOP;
+        else if ((run.type === 3 || run.type === 5) && a < 0.45) c = SLAB_TOP;
         else if (run.type === 1 && a < 0.25 && Math.floor(glob / 3) % 2 === 0) c = LINE;
         else if (run.type === 2 && Math.abs(a - 3.25) < 0.25 && Math.floor(glob / 3) % 2 === 0)
           c = LINE;
         else if (run.type === 3 && Math.abs(a - 6.75) < 0.2) c = LINE;
-        else if (run.type === 3 && Math.abs(a - 3.6) < 0.2 && Math.floor(glob / 4) % 2 === 0)
+        else if (run.type === 5 && Math.abs(a - 6.45) < 0.2) c = LINE;
+        else if (
+          (run.type === 3 || run.type === 5) &&
+          Math.abs(a - 3.6) < 0.2 &&
+          Math.floor(glob / 4) % 2 === 0
+        )
           c = LINE;
         else c = ASPHALT[Math.floor(hash(Math.floor(s * 3.5), Math.floor(u * 3.5)) * 3.99)] ?? 0;
         splat(s, u, z, c);

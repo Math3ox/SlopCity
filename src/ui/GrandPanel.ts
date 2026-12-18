@@ -144,6 +144,8 @@ export class GrandPanel {
       );
     }
 
+    if (s.linked)
+      p('Reliée à l’accès du site par l’autoroute régionale : effets × 1,5.', 'grand-effect');
     if (s.note) p(s.note, 'grand-note');
 
     const actions = document.createElement('div');

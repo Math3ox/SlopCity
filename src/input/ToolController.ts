@@ -1,4 +1,4 @@
-import { type BuiltRoad, RoadType, servesBuildings } from '../shared/traffic';
+import { type BuiltRoad, RoadType, isMotorway, servesBuildings } from '../shared/traffic';
 import type { RangeRenderer } from '../render/RangeRenderer';
 import type { Remote } from 'comlink';
 import type { Camera } from '../render/Camera';
@@ -24,6 +24,7 @@ import {
 } from '../shared/utilities';
 import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
 import { grandKindOf } from '../shared/grand';
+import type { BorderMarkers } from '../render/BorderMarkers';
 import {
   LANDMARKS,
   landmarkFootprint,
@@ -37,6 +38,7 @@ export type ToolName =
   | 'avenue'
   | 'highway'
   | 'ramp'
+  | 'regional'
   | 'bulldoze'
   | 'zoneR'
   | 'zoneC'
@@ -70,6 +72,7 @@ const ROAD_TOOLS: Partial<Record<ToolName, BuiltRoad>> = {
   avenue: RoadType.Avenue,
   highway: RoadType.Highway,
   ramp: RoadType.Ramp,
+  regional: RoadType.Regional,
 };
 
 /** Réseau posé par les outils de ligne et de tuyau. */
@@ -190,8 +193,9 @@ export class ToolController {
         return;
       }
       if (this.tool === 'transit') return;
-      const t = this.hovered();
-      if (!t) return;
+      const h = this.hovered();
+      if (!h) return;
+      const t = this.aim(h);
       this.start = t;
       this.current = t;
       canvas.setPointerCapture(e.pointerId);
@@ -213,6 +217,7 @@ export class ToolController {
       else if (key === 'a') this.setTool('avenue');
       else if (key === 'h') this.setTool('highway');
       else if (key === 'j') this.setTool('ramp');
+      else if (key === 'n') this.setTool('regional');
       else if (key === 'b') this.setTool('bulldoze');
       else if (key === '1') this.setTool('zoneR');
       else if (key === '2') this.setTool('zoneC');
@@ -347,10 +352,20 @@ export class ToolController {
     return inBounds(t.x, t.y) ? t : undefined;
   }
 
+  /** Flèches de raccordement au bord de la carte (l'outil autoroute s'y aimante). */
+  borders?: BorderMarkers;
+
+  /** Case visée : les autoroutes s'aimantent aux points de raccordement du bord. */
+  private aim(t: Tile): Tile {
+    const road = ROAD_TOOLS[this.tool];
+    if (road === undefined || !isMotorway(road)) return t;
+    return this.borders?.snap(t) ?? t;
+  }
+
   /** À appeler quand la caméra bouge, pour garder l'aperçu sous le curseur. */
   refresh(): void {
     const t = this.hovered();
-    if (this.start && t) this.current = t;
+    if (this.start && t) this.current = this.aim(t);
     this.drawPreview(t);
   }
 

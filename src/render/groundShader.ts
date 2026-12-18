@@ -137,12 +137,12 @@ int marking(vec2 c, vec2 g, int m) {
 
 /** Demi-largeur de chaussée (m) : rue, avenue, autoroute, bretelle. */
 float roadHalf(int t) {
-  return t == 2 ? 6.5 : t == 3 ? 7.2 : t == 4 ? 3.5 : 4.0;
+  return t == 2 ? 6.5 : t == 3 ? 7.2 : t == 4 ? 3.5 : t == 5 ? 7.8 : 4.0;
 }
 
 /**
  * Marquage des grandes voies : 1 pointillé, 3 ligne de rive, 4 terre-plein planté,
- * 5 glissière centrale, 6 bordure du terre-plein, 0 rien. Pas de terre-plein ni de
+ * 5 glissière centrale, 6 bordure du terre-plein, 7 bande d'arrêt d'urgence, 0 rien. Pas de terre-plein ni de
  * glissière dans un carrefour (trois branches ou plus).
  */
 int bigMarking(vec2 c, vec2 g, int m, int t) {
@@ -165,6 +165,12 @@ int bigMarking(vec2 c, vec2 g, int m, int t) {
       if (!box && abs(a - 3.6) < 0.2 && mod(floor(glob / 4.0), 2.0) == 0.0) return 1;
     } else if (t == 4) {
       if (abs(a - 3.05) < 0.2) return 3;
+    } else if (t == 5) {
+      // Autoroute régionale : double glissière béton, 2 voies + bande d'arrêt d'urgence par sens.
+      if (!box && a < 0.7) return a > 0.35 ? 6 : 5;
+      if (!box && abs(a - 6.45) < 0.2) return 3;
+      if (!box && a > 6.45) return 7;
+      if (!box && abs(a - 3.6) < 0.18 && mod(floor(glob / 4.0), 2.0) == 0.0) return 1;
     }
   }
   return 0;
@@ -318,6 +324,7 @@ void main() {
       else if (mk == 4) col = C(GRASS[rampIndex(7, shade, ip, f)]);
       else if (mk == 5) col = imod(ip.x, 8) == 0 ? C(0x77736c) : C(0xb3ad9f); // glissière et ses poteaux
       else if (mk == 6) col = C(0xb3ad9f);
+      else if (mk == 7) col = asphalt * 1.12; // bande d'arrêt d'urgence, enrobé plus clair
       else col = asphalt;
     } else if (rtype == 2 && band(c, mask, 7.9)) {
       // Avenue : larges trottoirs jusqu'au bord de la case.

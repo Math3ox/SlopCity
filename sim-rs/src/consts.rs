@@ -56,6 +56,8 @@ pub mod road {
     pub const AVENUE: u8 = 2;
     pub const HIGHWAY: u8 = 3;
     pub const RAMP: u8 = 4;
+    /// Autoroute régionale 2 × 2 voies, pour le trafic entre les villes de la région.
+    pub const REGIONAL: u8 = 5;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -82,6 +84,7 @@ pub fn road_spec(t: u8) -> Option<RoadSpec> {
         road::AVENUE => Some(s(25.0, 1.0, 60.0, 1200.0, 5.0, true)),
         road::HIGHWAY => Some(s(60.0, 2.0, 110.0, 3000.0, 1.0, false)),
         road::RAMP => Some(s(40.0, 1.0, 50.0, 900.0, 2.0, false)),
+        road::REGIONAL => Some(s(120.0, 3.0, 130.0, 6000.0, 1.0, false)),
         _ => None,
     }
 }
@@ -94,15 +97,21 @@ pub fn serves_buildings(t: u8) -> bool {
     t == road::STREET || t == road::AVENUE
 }
 
-/// Deux cases de route voisines sont-elles reliées ? L'autoroute ne se branche que sur
-/// une autoroute ou une bretelle.
+/// Autoroute ou autoroute régionale : voies rapides qu'on ne quitte que par une bretelle.
+#[inline]
+pub fn is_motorway(t: u8) -> bool {
+    t == road::HIGHWAY || t == road::REGIONAL
+}
+
+/// Deux cases de route voisines sont-elles reliées ? Les autoroutes ne se branchent que sur
+/// une autoroute (régionale ou non) ou une bretelle.
 #[inline]
 pub fn roads_connect(a: u8, b: u8) -> bool {
     if a == 0 || b == 0 {
         return false;
     }
-    let ha = a == road::HIGHWAY;
-    let hb = b == road::HIGHWAY;
+    let ha = is_motorway(a);
+    let hb = is_motorway(b);
     if ha == hb {
         return true;
     }

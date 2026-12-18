@@ -6,6 +6,7 @@ import {
   RESOURCE_INFO,
   REGION_SIZE,
   type RegionData,
+  type RegionContext,
   type RegionStatus,
   type Resource,
   SIDES,
@@ -65,6 +66,8 @@ interface RegionHost {
   onServices(services: Uint8Array): void;
   /** Un grand projet vient d'être lancé ou retiré : le panneau des grands projets suit. */
   onProjects(): void;
+  /** Nouveau contexte de région de la ville jouée (flèches de raccordement au bord). */
+  onContext(ctx: RegionContext): void;
   /** On zoome dans la ville jouée depuis la carte : retour en ville, centré sur cette case. */
   enterCity(tileX: number, tileY: number): void;
 }
@@ -504,7 +507,13 @@ export class RegionScreen {
       ? `<p class="links">${SIDES.map((side) => {
           const l = city.links?.[side];
           const parts = [
-            l?.road === 2 ? 'autoroute' : l?.road ? 'route' : '',
+            l?.road === 3
+              ? 'autoroute régionale'
+              : l?.road === 2
+                ? 'autoroute'
+                : l?.road
+                  ? 'route'
+                  : '',
             l?.power ? 'ligne' : '',
             l?.water ? 'tuyau' : '',
           ].filter(Boolean);
@@ -780,8 +789,10 @@ export class RegionScreen {
     this.painting = paintRegion(region);
     const played = this.played;
     if (played && played.region.id === region.id) {
-      const r = await this.sim.setRegion(regionContext(played.region, played.slot));
+      const ctx = regionContext(played.region, played.slot);
+      const r = await this.sim.setRegion(ctx);
       this.host.onServices(r.services);
+      this.host.onContext(ctx);
       this.host.onProjects();
     }
     this.draw();
@@ -861,6 +872,7 @@ export class RegionScreen {
       city.gameId = save.gameId;
       city.summary = report.summary;
       city.links = report.links;
+      city.crossings = report.crossings;
       city.thumb = toBase64(report.thumb);
       const done = mergeProjects(played.region, played.slot, report);
       await writeRegion(played.region);
