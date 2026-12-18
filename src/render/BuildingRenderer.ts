@@ -15,6 +15,7 @@ import grandUrl from '../assets/grands-projets.png';
 import monumentsUrl from '../assets/monuments.png';
 import tourismeUrl from '../assets/tourisme.png';
 import hallLevelsUrl from '../assets/mairie-niveaux.png';
+import techUrl from '../assets/tech.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { TOURISM_OFFICE } from '../shared/tourism';
 import { RIVER_PORT, quaySide } from '../shared/freight';
@@ -58,6 +59,8 @@ const CELL_H = 280;
 const ORIGIN_X = 80;
 const ORIGIN_Y = 212;
 const VARIANTS = 12;
+/** Sites high-tech (zone industrielle, niveau 4), planche tools/art/tech.py : une colonne. */
+const TECH_VARIANTS = 8;
 const ZONE_COLUMN: Partial<Record<number, number>> = {
   [Zone.Residential]: 0,
   [Zone.Commercial]: 3,
@@ -80,6 +83,17 @@ export async function loadBuildingHeights(): Promise<BuildingHeights> {
     if (col === undefined) continue;
     out[Number(zone)] = [0, 1, 2].map((level) => cols[col + level] ?? []);
   }
+  const tech = await Assets.load<Texture>(techUrl);
+  const techCols = measureHeights(
+    tech.source.resource as CanvasImageSource,
+    1,
+    TECH_VARIANTS,
+    CELL_W,
+    CELL_H,
+    ORIGIN_X,
+    ORIGIN_Y,
+  );
+  out[Zone.Industrial]?.push(techCols[0] ?? []);
   return out;
 }
 
@@ -102,6 +116,19 @@ export async function loadBuildingTextures(): Promise<BuildingTextures> {
       ),
     );
   }
+  // Niveau 4 de l'industrie : sites high-tech.
+  const tech = await Assets.load<Texture>(techUrl);
+  pixelSharp(tech.source);
+  out[Zone.Industrial]?.push(
+    Array.from(
+      { length: TECH_VARIANTS },
+      (_, v) =>
+        new Texture({
+          source: tech.source,
+          frame: new Rectangle(0, v * CELL_H, CELL_W, CELL_H),
+        }),
+    ),
+  );
   return out;
 }
 

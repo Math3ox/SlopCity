@@ -360,19 +360,22 @@ pub const GARBAGE_VISIBLE: u8 = 40;
 // ------------------------------------------------------------------ croissance
 
 pub const MAX_LEVEL: u8 = 3;
+/// Usine high-tech : niveau au-dessus du 3, seulement en zone industrielle (voir growth.rs).
+pub const TECH_LEVEL: u8 = 4;
 pub const ROAD_REACH: i64 = 3;
 
 /// Habitants (zone R) ou emplois (zones C et I) selon le niveau du bâtiment.
 #[inline]
 pub fn capacity(z: u8, level: u8) -> f64 {
     let l = level as usize;
-    let table: [f64; 4] = match z {
-        zone::RESIDENTIAL => [0.0, 8.0, 30.0, 120.0],
-        zone::COMMERCIAL => [0.0, 6.0, 20.0, 80.0],
-        zone::INDUSTRIAL => [0.0, 10.0, 30.0, 90.0],
+    let table: [f64; 5] = match z {
+        zone::RESIDENTIAL => [0.0, 8.0, 30.0, 120.0, 0.0],
+        zone::COMMERCIAL => [0.0, 6.0, 20.0, 80.0, 0.0],
+        // Niveau 4 : high-tech, moins d'emplois mais qualifiés (voir TECH_TAX dans growth.rs).
+        zone::INDUSTRIAL => [0.0, 10.0, 30.0, 90.0, 70.0],
         _ => return 0.0,
     };
-    if l < 4 {
+    if l < 5 {
         table[l]
     } else {
         0.0

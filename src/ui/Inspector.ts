@@ -10,7 +10,7 @@ const REFRESH_MS = 1000;
 const LEVEL_NAMES: Record<number, readonly string[]> = {
   [Zone.Residential]: ['', 'Maison', 'Petit immeuble', 'Tour d’habitation'],
   [Zone.Commercial]: ['', 'Boutique', 'Commerces et bureaux', 'Tour de bureaux'],
-  [Zone.Industrial]: ['', 'Atelier', 'Usine', 'Grande usine'],
+  [Zone.Industrial]: ['', 'Atelier', 'Usine', 'Grande usine', 'Site high-tech'],
 };
 
 function byId(id: string): HTMLElement {
