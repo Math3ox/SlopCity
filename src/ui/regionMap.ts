@@ -443,6 +443,101 @@ export interface RegionPainting {
 }
 
 /**
+ * Les routes se rejoignent d'une case à l'autre : une route de ville qui arrive au bord
+ * d'un grand projet continue dans sa case jusqu'aux installations (son accès), et une
+ * route qui arrive en face d'une route voisine décalée de quelques cases (tolérance des
+ * raccords) la rejoint par un court crochet le long de la frontière. Les vignettes
+ * d'origine ne sont pas modifiées.
+ */
+export function joinRoads(region: RegionData, thumbs: Uint8Array[]): Uint8Array[] {
+  const n = region.citySize;
+  const out = thumbs.slice();
+  const isRoad = (v: number) => (v & 15) === THUMB.Road || (v & 15) === THUMB.Highway;
+  const copy = (slot: number): Uint8Array => {
+    const t = out[slot];
+    if (t && t === thumbs[slot]) out[slot] = Uint8Array.from(t);
+    return out[slot] ?? new Uint8Array(n * n);
+  };
+  // Côtés : décalage de la voisine, case du bord (côté ville) et pas vers l'intérieur de la voisine.
+  const sides = [
+    { dx: 1, dy: 0 },
+    { dx: -1, dy: 0 },
+    { dx: 0, dy: 1 },
+    { dx: 0, dy: -1 },
+  ] as const;
+  for (const city of region.cities) {
+    const own = thumbs[city.slot];
+    if (!city.gameId || !own) continue;
+    const { x: sx, y: sy } = slotXY(city.slot);
+    for (const { dx, dy } of sides) {
+      const ox = sx + dx;
+      const oy = sy + dy;
+      if (ox < 0 || oy < 0 || ox >= REGION_SIZE || oy >= REGION_SIZE) continue;
+      const other = oy * REGION_SIZE + ox;
+      const project = projectAt(region, other) !== undefined;
+      const built = !!region.cities[other]?.gameId;
+      // Entre deux villes, un seul crochet : posé chez la voisine de numéro plus grand.
+      if (!project && (!built || other < city.slot)) continue;
+      // Case du bord de la ville (along = position le long de la frontière).
+      const edge = (along: number) =>
+        dx === 1
+          ? n - 1 + along * n
+          : dx === -1
+            ? along * n
+            : dy === 1
+              ? (n - 1) * n + along
+              : along;
+      // Case de la voisine à `depth` cases de la frontière.
+      const inner = (along: number, depth: number) =>
+        dx === 1
+          ? depth + along * n
+          : dx === -1
+            ? n - 1 - depth + along * n
+            : dy === 1
+              ? depth * n + along
+              : (n - 1 - depth) * n + along;
+      for (let along = 0; along < n; along++) {
+        const v = own[edge(along)] ?? 0;
+        if (!isRoad(v)) continue;
+        if (along > 0 && isRoad(own[edge(along - 1)] ?? 0)) continue; // une fois par tronçon
+        const road = (v & 15) === THUMB.Highway ? THUMB.Highway : THUMB.Road;
+        const t = thumbs[other];
+        if (!t) continue;
+        if (project) {
+          // Accès au grand projet : la route entre dans sa case jusqu'aux installations.
+          const natural = naturalThumb(region, other);
+          const dst = copy(other);
+          for (let depth = 0; depth < n / 2; depth++) {
+            const i = inner(along, depth);
+            const w = t[i] ?? 0;
+            if (depth > 0 && w !== natural[i]) break;
+            if ((w & 15) === THUMB.Water) continue; // pont
+            dst[i] = road;
+          }
+          continue;
+        }
+        // Ville voisine : route en face à quelques cases près ? Crochet le long de la frontière.
+        if (isRoad(t[inner(along, 0)] ?? 0)) continue;
+        for (let k = 1; k <= 3; k++) {
+          for (const sgn of [-1, 1]) {
+            const a = along + sgn * k;
+            if (a < 0 || a >= n || !isRoad(t[inner(a, 0)] ?? 0)) continue;
+            const dst = copy(other);
+            for (let s = 0; s <= k; s++) {
+              const i = inner(along + sgn * s, 0);
+              if (((dst[i] ?? 0) & 15) !== THUMB.Water && !isRoad(dst[i] ?? 0)) dst[i] = road;
+            }
+            k = 99;
+            break;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Peint toute la région en fausse 3D : relief exagéré et ombré (lumière venant du haut à
  * gauche), talus et berges en coupe, socle de terre sous les bords avant, bâtiments en
  * volumes avec leur ombre portée.
@@ -451,7 +546,10 @@ export function paintRegion(region: RegionData): RegionPainting {
   const n = region.citySize;
   const T = n * REGION_SIZE;
   const S = PAINT_S;
-  const thumbs: Uint8Array[] = region.cities.map((c) => slotThumb(region, c.slot));
+  const thumbs: Uint8Array[] = joinRoads(
+    region,
+    region.cities.map((c) => slotThumb(region, c.slot)),
+  );
   const at = (x: number, y: number): number => {
     if (x < 0 || y < 0 || x >= T || y >= T) return -1;
     const slot = Math.floor(y / n) * REGION_SIZE + Math.floor(x / n);
