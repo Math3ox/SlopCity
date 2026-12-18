@@ -212,9 +212,6 @@ const api: SimApi = {
   undo() {
     return action(sim().undo());
   },
-  placeGrand(kind, at) {
-    return action(sim().placeGrand(kind, at.x, at.y));
-  },
   setGrandPledge(kind, amount) {
     sim().setGrandPledge(kind, amount);
     return JSON.parse(sim().grandStatus()) as GrandStatus[];

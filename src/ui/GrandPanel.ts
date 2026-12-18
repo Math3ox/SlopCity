@@ -16,18 +16,17 @@ const ICONS = [37, 38, 39];
 
 export interface GrandPanelHost {
   toast(message: string): void;
-  /** Prend l'outil de pose du grand projet de ce genre. */
-  place(kind: number): void;
-  /** Montre le projet sur la carte (coin et taille de l'emprise). */
-  focus(at: [number, number, number, number]): void;
+  /** Ouvre l'écran de la région, sur la case du projet s'il est lancé. */
+  openRegion(slot: number | null): void;
   onOpen?(open: boolean): void;
-  /** Nouvel état des projets (pour l'affichage des chantiers). */
+  /** Nouvel état des projets. */
   onStatus?(status: GrandStatus[]): void;
 }
 
 /**
  * Grands projets de la région (façon grands travaux) : ce qu'ils apportent, où ils sont lancés,
- * l'avancement du chantier et la contribution mensuelle de la ville.
+ * l'avancement du chantier et la contribution mensuelle de la ville. Chaque projet occupe une
+ * case entière de la région : on la choisit sur l'écran de la région.
  */
 export class GrandPanel {
   private readonly el = byId('grand-panel');
@@ -88,9 +87,7 @@ export class GrandPanel {
         ? 'À lancer'
         : s.state === 'chantier'
           ? `Chantier ${Math.floor(s.progress * 100)} %`
-          : s.operating
-            ? 'En service'
-            : 'Terminé, à desservir';
+          : 'En service';
     head.append(ico, title, state);
     card.append(head);
 
@@ -104,9 +101,7 @@ export class GrandPanel {
     p(info.pitch);
     if (s.state !== 'libre') {
       p(
-        s.here
-          ? `Accueilli par votre ville${s.hostName ? ` (${s.hostName})` : ''}.`
-          : `Accueilli par ${s.hostName}, à ${s.distance} ville${s.distance > 1 ? 's' : ''} d’ici.`,
+        `Sur la case de ${s.hostName}, à ${s.distance} case${s.distance > 1 ? 's' : ''} de votre ville.`,
       );
     }
 
@@ -116,11 +111,11 @@ export class GrandPanel {
       e.r ? `résidentiel ${pct(e.r)}` : '',
       e.c ? `commerce ${pct(e.c)}` : '',
       e.i ? `industrie ${pct(e.i)}` : '',
-      e.monthly ? `${money(e.monthly)} par mois (entretien ${money(s.upkeep)})` : '',
+      e.monthly ? `${money(e.monthly)} par mois de redevances` : '',
     ].filter(Boolean);
     const where =
       s.state === 'libre'
-        ? 'Pour la ville qui l’accueille'
+        ? 'Pour chaque ville voisine du site'
         : s.state === 'termine'
           ? 'Ici'
           : 'Ici, une fois fini';
@@ -145,15 +140,15 @@ export class GrandPanel {
     if (s.state === 'libre') {
       const b = document.createElement('button');
       b.className = 'wide';
-      b.textContent = `Choisir l’emplacement · ${money(s.siteCost)}`;
+      b.textContent = 'Choisir sa case dans la région';
       b.disabled = s.regionPopulation < s.minPopulation;
-      b.title = `${info.w} × ${info.h} cases${info.rule ? ` · ${info.rule}` : ''}`;
+      b.title = info.rule;
       b.addEventListener('click', () => {
-        this.host.place(s.kind);
-        this.host.toast(`${info.name} : cliquez sur la carte (${info.w} × ${info.h} cases)`);
+        this.host.openRegion(null);
+        this.host.toast(`${info.name} : choisissez une case libre de la région`);
       });
       actions.append(b);
-      if (info.rule) p(info.rule, 'grand-note');
+      p(`Occupe une case entière de la région. ${info.rule}`, 'grand-note');
     } else if (s.state === 'chantier') {
       const label = document.createElement('label');
       label.textContent = 'Contribution : ';
@@ -183,12 +178,12 @@ export class GrandPanel {
         p(`À ce rythme, et sans l’aide des voisins : ${months} mois.`, 'grand-note');
       }
     }
-    if (s.at) {
-      const at = s.at;
+    if (s.slot !== null) {
+      const slot = s.slot;
       const b = document.createElement('button');
       b.className = 'wide';
-      b.textContent = 'Voir sur la carte';
-      b.addEventListener('click', () => this.host.focus(at));
+      b.textContent = 'Voir dans la région';
+      b.addEventListener('click', () => this.host.openRegion(slot));
       actions.append(b);
     }
     if (actions.childElementCount) card.append(actions);

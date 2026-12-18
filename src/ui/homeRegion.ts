@@ -1,4 +1,4 @@
-import { REGION_SIZE, type RegionData, createRegion } from '../shared/region';
+import { REGION_SIZE, type RegionData, createRegion, projectAt } from '../shared/region';
 import { newGameId } from '../shared/save';
 import { MAP_SIZE } from '../shared/world';
 import { listRegions, readRegion, writeRegion } from './saves';
@@ -42,7 +42,7 @@ export async function homeCitySlot(): Promise<{ region: RegionData; slot: number
   for (const rid of new Set(ids)) {
     const region = await readRegion(rid).catch(() => null);
     if (!region) continue;
-    const slot = ORDER.find((s) => !region.cities[s]?.gameId);
+    const slot = ORDER.find((s) => !region.cities[s]?.gameId && !projectAt(region, s));
     if (slot !== undefined) {
       rememberHomeRegion(region.id);
       return { region, slot };

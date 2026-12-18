@@ -1,4 +1,5 @@
-import { REGION_SIZE, type RegionData, THUMB, citySeed, slotXY } from '../shared/region';
+import { REGION_SIZE, type RegionData, THUMB, citySeed, projectAt, slotXY } from '../shared/region';
+import { grandSiteThumb } from './grandSites';
 import { fromBase64 } from '../shared/save';
 import { Terrain } from '../shared/world';
 import { generateRegionTerrain, generateTrees, regionRiver } from '../sim/mapgen';
@@ -50,10 +51,27 @@ export function isBuilt(thumb: Uint8Array): boolean {
   return false;
 }
 
-/** Vignette affichée pour une case : la ville construite, sinon le terrain naturel. */
+const sites = new Map<string, Uint8Array>();
+
+/**
+ * Vignette affichée pour une case : la ville construite, le grand projet qui l'occupe
+ * (dessiné selon l'avancement du chantier), sinon le terrain naturel.
+ */
 export function slotThumb(region: RegionData, slot: number): Uint8Array {
   const city = region.cities[slot];
   if (city?.gameId && city.thumb) return fromBase64(city.thumb);
+  const project = projectAt(region, slot);
+  if (project) {
+    // Le chantier avance par dixièmes : pas besoin de repeindre à chaque pièce versée.
+    const step = project.progress >= 1 ? 10 : Math.floor(project.progress * 10);
+    const key = `${region.seed}:${slot}:${region.citySize}:${project.type}:${step}`;
+    let t = sites.get(key);
+    if (!t) {
+      t = grandSiteThumb(project.type, naturalThumb(region, slot), region.citySize, step / 10);
+      sites.set(key, t);
+    }
+    return t;
+  }
   return naturalThumb(region, slot);
 }
 

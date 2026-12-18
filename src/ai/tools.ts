@@ -1,7 +1,7 @@
 import type { Remote } from 'comlink';
 import type { ActionResult, SimApi, SimSnapshot } from '../shared/api';
 import { type Speed, formatDate } from '../shared/calendar';
-import { GRAND_SITE_COST, GRAND_STRUCTURE, grandKindOf } from '../shared/grand';
+import { GRAND_STRUCTURE, grandKindOf } from '../shared/grand';
 import { LANDMARKS, LANDMARK_STRUCTURE, TIER_NAMES, landmarkKindOf } from '../shared/progress';
 import { GRAND_KEYS, GRAND_PROJECTS } from '../shared/region';
 import type { Tile } from '../shared/roads';
@@ -58,9 +58,7 @@ const money = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} §`;
 
 /** Bâtiments qu'on peut poser, par nom simple. */
 type Building =
-  | { kind: 'structure'; type: Exclude<Structure, 0> }
-  | { kind: 'grand'; index: number }
-  | { kind: 'landmark'; index: number };
+  { kind: 'structure'; type: Exclude<Structure, 0> } | { kind: 'landmark'; index: number };
 
 const STRUCTURE_KEYS: Record<string, Exclude<Structure, 0>> = {
   centrale_charbon: Structure.CoalPlant,
@@ -82,7 +80,6 @@ const BUILDINGS: Record<string, Building> = {
   ...Object.fromEntries(
     Object.entries(STRUCTURE_KEYS).map(([k, type]) => [k, { kind: 'structure', type } as const]),
   ),
-  ...Object.fromEntries(GRAND_KEYS.map((k, index) => [k, { kind: 'grand', index } as const])),
   ...Object.fromEntries(LANDMARKS.map((l, index) => [l.key, { kind: 'landmark', index } as const])),
 };
 const BUILDING_KEYS = Object.keys(BUILDINGS);
@@ -92,12 +89,6 @@ function buildingCatalog(): string {
     const s = STRUCTURES[t];
     return `${k} : ${s.name}, ${s.size}×${s.size}, ${money(s.cost)}, entretien ${money(s.upkeep)}/mois`;
   });
-  for (const k of GRAND_KEYS) {
-    const g = GRAND_PROJECTS[k];
-    lines.push(
-      `${k} : ${g.name} (grand projet régional), ${g.w}×${g.h}, site ${money(GRAND_SITE_COST[k])}`,
-    );
-  }
   for (const l of LANDMARKS) {
     lines.push(
       `${l.key} : ${l.name} (monument, débloqué par palier), ${l.w}×${l.h}, ${money(l.cost)}`,
@@ -376,11 +367,7 @@ export function gameTools(host: GameHost): McpTool[] {
         const b = BUILDINGS[key];
         if (!b) throw new ToolError(`Bâtiment inconnu : ${key}`);
         const r =
-          b.kind === 'structure'
-            ? sim.placeStructure(b.type, at)
-            : b.kind === 'grand'
-              ? sim.placeGrand(b.index, at)
-              : sim.placeLandmark(b.index, at);
+          b.kind === 'structure' ? sim.placeStructure(b.type, at) : sim.placeLandmark(b.index, at);
         return act(r, key, at);
       },
     },

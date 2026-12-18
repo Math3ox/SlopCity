@@ -17,8 +17,6 @@ import tourismeUrl from '../assets/tourisme.png';
 import hallLevelsUrl from '../assets/mairie-niveaux.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { TOURISM_OFFICE } from '../shared/tourism';
-import { grandKey, grandKindOf, grandOrigin } from '../shared/grand';
-import { GRAND_PROJECTS } from '../shared/region';
 import { Terrain } from '../shared/world';
 import { GARBAGE_VISIBLE } from '../shared/life';
 import { type CivicStructure, isCivic } from '../shared/civic';
@@ -637,7 +635,6 @@ export class BuildingRenderer {
     const civic = this.civic;
     if (!civic) return;
     if (structures.length) {
-      this.grandAt.clear();
       this.landmarkAt.clear();
     }
     const mark = (i: number) => {
@@ -735,91 +732,6 @@ export class BuildingRenderer {
     const z = Math.max(0, this.heights.heightAt((o.x + n / 2) * TILE_M, (o.y + n / 2) * TILE_M));
     const p = tileToWorld(o.x, o.y, z);
     const strips = this.rectStrips(tex, n, n, cell.ox);
-    return cols.map((c) => {
-      const strip = strips[c] as { texture: Texture; left: number };
-      const sprite = this.take(strip.texture, 0, 0);
-      sprite.position.set(Math.round(p.x) + strip.left - cell.ox, Math.round(p.y) - cell.oy);
-      return sprite;
-    });
-  }
-
-  /** Coin et case de planche de chaque grand projet posé (recalculés quand la carte change). */
-  private readonly grandAt = new Map<number, { x: number; y: number; frame: number } | null>();
-  /** Grands projets terminés, par genre. */
-  private readonly grandDone: boolean[] = [];
-
-  /** Avancement des grands projets : un projet qui se termine quitte son chantier. */
-  setGrandDone(kind: number, done: boolean): void {
-    if (Boolean(this.grandDone[kind]) === done) return;
-    this.grandDone[kind] = done;
-    this.grandAt.delete(kind);
-    const civic = this.civic;
-    const o = civic && grandOrigin(civic.structures, kind, this.size);
-    const key = grandKey(kind);
-    if (!o || !key) return;
-    const { w, h } = GRAND_PROJECTS[key];
-    for (let dy = 0; dy < h; dy++)
-      for (let dx = 0; dx < w; dx++)
-        this.dirty.add(this.chunkOf(tileIndex(o.x + dx, o.y + dy, this.size)));
-  }
-
-  /** Côté de l'emprise qui borde le plus d'eau (0 n, 1 e, 2 s, 3 o). */
-  private waterSide(x: number, y: number, w: number, h: number): number {
-    const t = this.civic?.terrain;
-    if (!t) return 2;
-    const water = (tx: number, ty: number) =>
-      tx >= 0 &&
-      ty >= 0 &&
-      tx < this.size &&
-      ty < this.size &&
-      t[tileIndex(tx, ty, this.size)] === Terrain.Water
-        ? 1
-        : 0;
-    const count: [number, number, number, number] = [0, 0, 0, 0];
-    for (let dx = 0; dx < w; dx++) {
-      count[0] += water(x + dx, y - 1);
-      count[2] += water(x + dx, y + h);
-    }
-    for (let dy = 0; dy < h; dy++) {
-      count[3] += water(x - 1, y + dy);
-      count[1] += water(x + w, y + dy);
-    }
-    let best = 2;
-    for (let k = 0; k < 4; k++) if ((count[k] ?? 0) > (count[best] ?? 0)) best = k;
-    return best;
-  }
-
-  /** Tranches du grand projet à dessiner avec la tuile (x, y), si elle est sur son bord avant. */
-  private grandSprites(x: number, y: number, i: number): Sprite[] {
-    const civic = this.civic;
-    if (!civic?.grand) return [];
-    const kind = grandKindOf(civic.structures[i] ?? 0);
-    const key = grandKey(kind);
-    const cell = GRAND_CELLS[kind];
-    if (kind < 0 || !key || !cell) return [];
-    const { w, h } = GRAND_PROJECTS[key];
-    let at = this.grandAt.get(kind);
-    if (at === undefined) {
-      const o = grandOrigin(civic.structures, kind, this.size);
-      const done = this.grandDone[kind] ? 1 : 0;
-      at = o
-        ? { ...o, frame: key === 'port' ? this.waterSide(o.x, o.y, w, h) * 2 + done : done }
-        : null;
-      this.grandAt.set(kind, at);
-    }
-    if (!at) return [];
-    const dx = x - at.x;
-    const dy = y - at.y;
-    // Colonnes d'une demi-tuile : bord avant gauche (dernière rangée), puis bord avant droit.
-    const cols: number[] = [];
-    if (dy === h - 1) cols.push(dx);
-    if (dx === w - 1) cols.push(w + h - 1 - dy);
-    if (cols.length === 0) return [];
-    const tex = civic.grand[kind]?.[at.frame];
-    if (!tex) return [];
-    const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));
-    const p = tileToWorld(at.x, at.y, z);
-    const strips = this.rectStrips(tex, w, h, cell.ox);
     return cols.map((c) => {
       const strip = strips[c] as { texture: Texture; left: number };
       const sprite = this.take(strip.texture, 0, 0);
@@ -1056,10 +968,6 @@ export class BuildingRenderer {
         const y = s - x;
         const i = tileIndex(x, y, this.size);
         for (const strip of this.civicSprites(x, y, i)) {
-          chunk.addChild(strip);
-          this.addLight(chunk, strip);
-        }
-        for (const strip of this.grandSprites(x, y, i)) {
           chunk.addChild(strip);
           this.addLight(chunk, strip);
         }

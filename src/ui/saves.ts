@@ -1,5 +1,5 @@
 import { type SaveData, decodeSave, encodeSave, packJson, unpackJson } from '../shared/save';
-import { REGION_VERSION, type RegionData } from '../shared/region';
+import { REGION_VERSION, type RegionData, migrateRegion } from '../shared/region';
 
 /**
  * Emplacements de sauvegarde. Les identifiants `manuelle` et `auto` sont ceux des
@@ -233,7 +233,7 @@ export async function readRegion(id: string): Promise<RegionData | null> {
   if (data.version > REGION_VERSION) {
     throw new Error('Région d’une version plus récente du jeu : mettez le jeu à jour');
   }
-  return data;
+  return migrateRegion(data);
 }
 
 export async function writeRegion(region: RegionData): Promise<void> {
