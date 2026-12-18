@@ -50,6 +50,7 @@ import { Inspector, moodIcon } from './ui/Inspector';
 import { Toolbar } from './ui/Toolbar';
 import './ui/style.css';
 import { installHudFont } from './ui/hudFont';
+import { MainMenu, mainMenuNeeded, toggleFullscreen } from './ui/MainMenu';
 import { readRegion, readRegionCity, takePendingRegionCity, takePendingSave } from './ui/saves';
 import { type PlayedCity, RegionScreen } from './ui/RegionScreen';
 import { homeCitySlot } from './ui/homeRegion';
@@ -695,6 +696,12 @@ async function boot(): Promise<void> {
     },
   });
   new SavePanel({ toast, save: (slot) => clock.save(slot) });
+  // Retour au menu principal : la partie part dans l'autosauvegarde (« Continuer » la reprend).
+  byId('main-menu-open').addEventListener('click', () => {
+    void clock.save('auto').then((ok) => {
+      if (ok) location.reload();
+    });
+  });
   let speedBeforeRegion = clock.running;
   const regionScreen = new RegionScreen(
     sim,
@@ -946,15 +953,16 @@ async function boot(): Promise<void> {
 }
 
 installHudFont();
-void boot();
+void start();
 void checkForUpdate();
 
-/** Bascule le plein écran : fenêtre native dans l'exe, API du navigateur sinon. */
-async function toggleFullscreen(): Promise<void> {
-  if ('__TAURI_INTERNALS__' in window) {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window');
-    const w = getCurrentWindow();
-    await w.setFullscreen(!(await w.isFullscreen()));
-  } else if (document.fullscreenElement) await document.exitFullscreen();
-  else await document.documentElement.requestFullscreen();
+/** Menu principal d'abord (sauf rechargement voulu par le jeu), puis la ville. */
+async function start(): Promise<void> {
+  const menu = mainMenuNeeded() ? new MainMenu() : null;
+  if (menu) await menu.run();
+  try {
+    await boot();
+  } finally {
+    menu?.close();
+  }
 }

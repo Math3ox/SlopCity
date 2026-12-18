@@ -188,6 +188,13 @@ export function requestImportOnReload(text: string): void {
   sessionStorage.setItem(PENDING_IMPORT_KEY, text);
 }
 
+/** Le jeu a demandé, avant de recharger la page, d'ouvrir une partie ou une ville de région. */
+export function hasPendingStart(): boolean {
+  return [PENDING_IMPORT_KEY, PENDING_LOAD_KEY, PENDING_REGION_KEY].some(
+    (k) => sessionStorage.getItem(k) !== null,
+  );
+}
+
 /** Ce que la page doit charger au démarrage (une seule fois), ou null pour une nouvelle partie. */
 export async function takePendingSave(): Promise<SaveData | null | 'rien'> {
   const imported = sessionStorage.getItem(PENDING_IMPORT_KEY);
