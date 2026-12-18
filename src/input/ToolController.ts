@@ -39,7 +39,7 @@ import {
   landmarkKindOf,
   landmarkPlacementProblem,
 } from '../shared/progress';
-import { RIVER_PORT } from '../shared/freight';
+import { RAIL_STATION, RIVER_PORT } from '../shared/freight';
 
 export type ToolName =
   | 'select'
@@ -74,7 +74,9 @@ export type ToolName =
   | 'transit'
   | 'landmark'
   /** Port fluvial : le monument de genre RIVER_PORT, posé depuis le volet des zones. */
-  | 'riverPort';
+  | 'riverPort'
+  /** Gare de fret : le monument de genre RAIL_STATION, idem. */
+  | 'railFreight';
 
 /** Outils des quartiers : pinceau et gomme. */
 export const DISTRICT_TOOLS: readonly ToolName[] = ['district', 'undistrict'];
@@ -294,11 +296,12 @@ export class ToolController {
 
   /** L'outil courant pose-t-il un monument (port fluvial compris) ? */
   private get landmarkTool(): boolean {
-    return this.tool === 'landmark' || this.tool === 'riverPort';
+    return this.tool === 'landmark' || this.tool === 'riverPort' || this.tool === 'railFreight';
   }
 
   setTool(tool: ToolName): void {
     if (tool === 'riverPort') this.landmarkKind = RIVER_PORT;
+    if (tool === 'railFreight') this.landmarkKind = RAIL_STATION;
     const road = ROAD_TOOLS[tool];
     if (road !== undefined) this.bridgeRoad = road;
     this.tool = tool;

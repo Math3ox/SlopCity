@@ -119,6 +119,7 @@ impl Budget {
             / 100.0
             * crate::growth::TECH_TAX;
         let freight = crate::freight::freight(sim);
+        let rail = crate::freight::rail(sim);
         let (sales, purchases) = sim.region.monthly(sim, stock);
         let line = |id: &str, label: &str, monthly: f64| BudgetLine {
             id: id.to_string(),
@@ -153,6 +154,7 @@ impl Budget {
                     "Droits de quai du port fluvial",
                     freight.income,
                 ),
+                line("fret-rail", "Fret de la gare de marchandises", rail.income),
                 line(
                     "high-tech",
                     "Valeur ajoutée de l’industrie high-tech",
@@ -203,6 +205,7 @@ impl Budget {
                 crate::progress::landmark_effects(sim).upkeep,
             ),
             line("port-fluvial", "Port fluvial", freight.upkeep),
+            line("gare-fret", "Gare de fret", rail.upkeep),
             line(
                 "office-tourisme",
                 "Office du tourisme et publicité",

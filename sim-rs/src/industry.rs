@@ -4,7 +4,7 @@
 //!
 //! - La zone industrielle pousse plus vite sur une ressource (`RESOURCE_BIAS`).
 //! - Chaque filière exporte sa production : recette par emploi (`EXPORT`), une fois et demie plus
-//!   si le port fluvial l'expédie (usine à portée d'un port en service).
+//!   si le port fluvial ou la gare de fret l'expédie (usine à portée de l'un d'eux).
 //! - Les ressources sont tirées de la graine et du terrain : rien à sauvegarder.
 //!
 //! Le bois vient des forêts d'origine de la carte (pas des arbres restants) : raser la forêt pour
@@ -99,7 +99,7 @@ pub struct Sector {
     pub name: &'static str,
     /// Emplois industriels de la filière.
     pub jobs: f64,
-    /// Dont expédiés par le port fluvial.
+    /// Dont expédiés par le port fluvial ou la gare de fret.
     #[serde(rename = "portJobs")]
     pub port_jobs: f64,
     /// Exportations du mois (§).
@@ -109,6 +109,7 @@ pub struct Sector {
 /// Emplois et exportations de chaque filière.
 pub fn sectors(sim: &Simulation) -> Vec<Sector> {
     let port = crate::freight::active_center(sim);
+    let rail = crate::freight::rail_center(sim);
     let mut out: Vec<Sector> = KINDS
         .iter()
         .map(|&k| Sector {
@@ -129,7 +130,7 @@ pub fn sectors(sim: &Simulation) -> Vec<Sector> {
         let jobs = capacity(zone::INDUSTRIAL, level);
         let s = &mut out[k as usize - 1];
         s.jobs += jobs;
-        if port.is_some_and(|c| crate::freight::in_reach(c, sim.size, i)) {
+        if crate::freight::shipped(port, rail, sim.size, i) {
             s.port_jobs += jobs;
         }
     }

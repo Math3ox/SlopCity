@@ -32,6 +32,7 @@ import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { ServiceVehicles, loadVehicleTextures } from './render/ServiceVehicles';
 import { BargeRenderer, loadFreightTextures } from './render/BargeRenderer';
+import { TruckRenderer, loadTruckTextures } from './render/TruckRenderer';
 import { ResourceRenderer } from './render/ResourceRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
@@ -311,6 +312,7 @@ async function boot(): Promise<void> {
       hallLevels: await loadHallTextures(),
       terrain,
       port: freightTextures.port,
+      railYard: freightTextures.railYard,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
@@ -354,6 +356,20 @@ async function boot(): Promise<void> {
   // Péniches du port fluvial, sur la rivière.
   const barges = new BargeRenderer(freightTextures, terrain, structures, MAP_SIZE);
   barges.setFreight(snapshot.freight);
+  // Camions de marchandises : des usines vers le port, la gare de fret, les commerces ou le bord.
+  const trucks = new TruckRenderer(
+    await loadTruckTextures(),
+    {
+      roads: ground.roadLayer.roads,
+      zones: ground.zoneLayer.zones,
+      buildings: buildingLayer.buildings,
+      structures,
+    },
+    MAP_SIZE,
+    heights,
+  );
+  trucks.setHubs(snapshot.freight, snapshot.rail);
+  trucks.deckAt = (x, y) => bridges.deckAt(x, y);
   // Pompiers, police, ambulances et bennes, partis des bâtiments de service.
   const vehicles = new ServiceVehicles(
     await loadVehicleTextures(),
@@ -397,6 +413,7 @@ async function boot(): Promise<void> {
     barges.container,
     bridges.container,
     carLayer.container,
+    trucks.container,
     transitLayer.container,
     vehicles.container,
     treeLayer.container,
@@ -607,7 +624,9 @@ async function boot(): Promise<void> {
         toolbar.setActiveTool(tool);
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         ground.gridVisible = tool !== 'select';
-        resourceLayer.setVisible(tool === 'zoneI' || tool === 'riverPort');
+        resourceLayer.setVisible(
+          tool === 'zoneI' || tool === 'riverPort' || tool === 'railFreight',
+        );
         districtPanelOpen = districtPanel.isOpen;
         districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tool));
         if (tool !== 'transit' && transitPanel.isDrawing) transitPanel.stopDrawing();
@@ -805,6 +824,7 @@ async function boot(): Promise<void> {
       cityPanel.onTick(s);
       buildingLayer.setTourismLevel(s.tourismLevel);
       barges.setFreight(s.freight);
+      trucks.setHubs(s.freight, s.rail);
       if (s.tick % 7 === 0) void tourismPanel.refresh();
       buildingLayer.setHallLevel(s.hallLevel);
       if (s.tick - stockDay >= 30) {
@@ -872,6 +892,8 @@ async function boot(): Promise<void> {
     vehicles.daysPerSecond = clock.daysPerSecond;
     barges.daysPerSecond = clock.daysPerSecond;
     barges.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
+    trucks.daysPerSecond = clock.daysPerSecond;
+    trucks.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     vehicles.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, lifeGrids.garbage);
     buildingLayer.animate(performance.now() / 1000);
     buildingLayer.updateSites(clock.running ? ticker.deltaMS / 1000 : 0);
@@ -942,6 +964,7 @@ async function boot(): Promise<void> {
       cars: carLayer,
       vehicles,
       barges,
+      trucks,
       bridges,
       trees: treeLayer,
       buildings: buildingLayer,

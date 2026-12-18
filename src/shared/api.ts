@@ -79,6 +79,8 @@ export interface SimSnapshot {
   tourismLevel: number;
   /** Port fluvial et péniches. */
   freight: FreightInfo;
+  /** Gare de fret (même forme, quaySide inutilisé). */
+  rail: FreightInfo;
 }
 
 /** Budget affiché dans le panneau des finances. */
