@@ -15,3 +15,10 @@ describe('taille du texte du HUD', () => {
     expect(hudFontSize(1, 0.9) * 0.9).toBeCloseTo(16, 6);
   });
 });
+
+describe('taille « grande »', () => {
+  it('un pixel de glyphe vaut 3 pixels d’écran à 100 %', () => {
+    expect(glyphScreenPixels(1, 1.5)).toBe(3);
+    expect(hudFontSize(1, 0.9 * 1.5, 1.5) * 0.9 * 1.5).toBeCloseTo(24, 6);
+  });
+});

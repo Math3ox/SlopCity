@@ -1,4 +1,5 @@
 import { formatDate } from '../shared/calendar';
+import { skipMenuOnReload } from './MainMenu';
 import { decodeSave } from '../shared/save';
 import {
   type SaveSlot,
@@ -129,6 +130,7 @@ export class SavePanel {
       return;
     }
     await this.host.save('auto');
+    skipMenuOnReload();
     location.reload();
   }
 
