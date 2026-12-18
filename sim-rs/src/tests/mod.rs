@@ -17,6 +17,7 @@ mod pollution;
 mod population;
 mod progress;
 mod simulation;
+mod tech;
 mod tourism;
 mod traffic;
 mod transit;

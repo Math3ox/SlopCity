@@ -106,6 +106,18 @@ impl Budget {
         }
         let stock = &sim.life.stock;
         let tourism = crate::tourism::visitors(sim);
+        let tech_jobs = sim
+            .zones
+            .iter()
+            .zip(&sim.buildings)
+            .filter(|&(&z, &l)| z == zone::INDUSTRIAL && l == TECH_LEVEL)
+            .count() as f64
+            * capacity(zone::INDUSTRIAL, TECH_LEVEL);
+        let tech_tax = tech_jobs
+            * tax_base_per_person(zone::INDUSTRIAL)
+            * self.tax_rates[zone::INDUSTRIAL as usize - 1]
+            / 100.0
+            * crate::growth::TECH_TAX;
         let freight = crate::freight::freight(sim);
         let (sales, purchases) = sim.region.monthly(sim, stock);
         let line = |id: &str, label: &str, monthly: f64| BudgetLine {
@@ -140,6 +152,11 @@ impl Budget {
                     "droits-de-quai",
                     "Droits de quai du port fluvial",
                     freight.income,
+                ),
+                line(
+                    "high-tech",
+                    "Valeur ajoutée de l’industrie high-tech",
+                    tech_tax,
                 ),
                 line(
                     "taxe-pollution",

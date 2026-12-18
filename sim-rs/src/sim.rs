@@ -257,6 +257,12 @@ struct Rules<'a> {
     port: Option<(f64, f64)>,
 }
 
+/// Conditions du high-tech sur la case `i` (pour les tests).
+#[cfg(test)]
+pub fn tech_ok_for_tests(sim: &Simulation, i: usize) -> bool {
+    Rules { sim, port: None }.tech_ok(i)
+}
+
 impl GrowthRules for Rules<'_> {
     fn blocked(&self, i: usize) -> bool {
         self.sim.life.blocks(i) || self.sim.weather.flooded(i)
@@ -280,6 +286,19 @@ impl GrowthRules for Rules<'_> {
     }
     fn max_level(&self, i: usize) -> u8 {
         self.sim.district_rules.at(&self.sim.districts, i).max_level
+    }
+    fn tech_ok(&self, i: usize) -> bool {
+        let sim = self.sim;
+        let n = sim.size * sim.size;
+        sim.stats.population >= crate::growth::TECH_POPULATION
+            && sim
+                .land_value
+                .get(i)
+                .is_some_and(|&v| v as f64 >= crate::growth::TECH_LAND_VALUE)
+            && sim
+                .coverage
+                .get(civic::SCHOOL * n + i)
+                .is_some_and(|&c| c as f64 >= crate::growth::TECH_SCHOOL)
     }
     fn dense_value(&self, i: usize) -> f64 {
         self.sim

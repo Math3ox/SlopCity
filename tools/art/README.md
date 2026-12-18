@@ -73,3 +73,11 @@ python3 tools/art/monuments.py src/assets/monuments.png
 ```sh
 python3 tools/art/fret.py src/assets/fret.png
 ```
+
+- `tech.py` : planche des sites industriels high-tech (zone I, niveau 4) : 8 variantes au format des bâtiments
+  des zones (immeuble de verre, laboratoire à sheds vitrés, centre de données, usine propre solaire, campus de
+  R&D, salle blanche, pépinière d'entreprises, biotechnologie).
+
+```sh
+python3 tools/art/tech.py src/assets/tech.png
+```

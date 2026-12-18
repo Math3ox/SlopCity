@@ -348,7 +348,7 @@ impl CityLife {
             if level == 0 || self.fire[i] != 0 {
                 continue;
             }
-            let kind = if sim.zones[i] == zone::INDUSTRIAL {
+            let kind = if sim.zones[i] == zone::INDUSTRIAL && level != TECH_LEVEL {
                 2.5
             } else {
                 1.0
@@ -656,7 +656,10 @@ impl CityLife {
             let y = (i / size) as i64;
             let level = sim.buildings[i] as f64;
             let z = sim.zones[i];
-            if level != 0.0 && z == zone::INDUSTRIAL {
+            if level == TECH_LEVEL as f64 && z == zone::INDUSTRIAL {
+                // Site high-tech : à peine plus qu'un commerce.
+                emit(x, y, 1.0, 1);
+            } else if level != 0.0 && z == zone::INDUSTRIAL {
                 emit(x, y, 7.0 * level * smoke, 4);
             } else if level != 0.0 && z == zone::COMMERCIAL {
                 emit(x, y, 0.6 * level, 1);
