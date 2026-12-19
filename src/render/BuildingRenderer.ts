@@ -8,6 +8,7 @@ import {
   type Rectangle as Rect,
 } from 'pixi.js';
 import atlasUrl from '../assets/batiments.png';
+import atlas2Url from '../assets/batiments2.png';
 import servicesUrl from '../assets/services.png';
 import reseauxUrl from '../assets/reseaux.png';
 import vieUrl from '../assets/vie.png';
@@ -51,14 +52,16 @@ import {
 } from './construction';
 
 /**
- * Planche générée par tools/art/batiments.py : 9 colonnes (R, C, I × niveaux 1 à 3)
- * et 12 lignes de variantes (style français). Le coin nord de la case de jeu est en (ORIGIN_X, ORIGIN_Y) dans chaque case.
+ * Planches générées par tools/art/batiments.py et tools/art/batiments2.py : 9 colonnes
+ * (R, C, I × niveaux 1 à 3) et 12 lignes de variantes chacune (style français), soit 24 variantes
+ * par zone et par niveau. Le coin nord de la case de jeu est en (ORIGIN_X, ORIGIN_Y) dans chaque case.
  */
 const CELL_W = 160;
 const CELL_H = 280;
 const ORIGIN_X = 80;
 const ORIGIN_Y = 212;
 const VARIANTS = 12;
+const ATLAS_URLS = [atlasUrl, atlas2Url];
 /** Sites high-tech (zone industrielle, niveau 4), planche tools/art/tech.py : une colonne. */
 const TECH_VARIANTS = 8;
 const ZONE_COLUMN: Partial<Record<number, number>> = {
@@ -73,15 +76,19 @@ export type BuildingTextures = Partial<Record<number, Texture[][]>>;
 /** Hauteur de chaque bâtiment au-dessus de l'arête avant de sa case (px) : [zone][niveau - 1][variante]. */
 export type BuildingHeights = Partial<Record<number, number[][]>>;
 
-/** Mesure la hauteur des bâtiments de la planche (pour les faire monter pendant la construction). */
+/** Mesure la hauteur des bâtiments des planches (pour les faire monter pendant la construction). */
 export async function loadBuildingHeights(): Promise<BuildingHeights> {
-  const atlas = await Assets.load<Texture>(atlasUrl);
-  const image = atlas.source.resource as CanvasImageSource;
-  const cols = measureHeights(image, 9, VARIANTS, CELL_W, CELL_H, ORIGIN_X, ORIGIN_Y);
+  const sheets = await Promise.all(
+    ATLAS_URLS.map(async (url) => {
+      const atlas = await Assets.load<Texture>(url);
+      const image = atlas.source.resource as CanvasImageSource;
+      return measureHeights(image, 9, VARIANTS, CELL_W, CELL_H, ORIGIN_X, ORIGIN_Y);
+    }),
+  );
   const out: BuildingHeights = {};
   for (const [zone, col] of Object.entries(ZONE_COLUMN)) {
     if (col === undefined) continue;
-    out[Number(zone)] = [0, 1, 2].map((level) => cols[col + level] ?? []);
+    out[Number(zone)] = [0, 1, 2].map((level) => sheets.flatMap((cols) => cols[col + level] ?? []));
   }
   const tech = await Assets.load<Texture>(techUrl);
   const techCols = measureHeights(
@@ -97,22 +104,28 @@ export async function loadBuildingHeights(): Promise<BuildingHeights> {
   return out;
 }
 
-/** Charge la planche des bâtiments (pixels nets à tous les zooms). */
+/** Charge les planches des bâtiments (pixels nets à tous les zooms). */
 export async function loadBuildingTextures(): Promise<BuildingTextures> {
-  const atlas = await Assets.load<Texture>(atlasUrl);
-  const source = atlas.source;
-  pixelSharp(source);
+  const sources = await Promise.all(
+    ATLAS_URLS.map(async (url) => {
+      const source = (await Assets.load<Texture>(url)).source;
+      pixelSharp(source);
+      return source;
+    }),
+  );
   const out: BuildingTextures = {};
   for (const [zone, col] of Object.entries(ZONE_COLUMN)) {
     if (col === undefined) continue;
     out[Number(zone)] = [0, 1, 2].map((level) =>
-      Array.from(
-        { length: VARIANTS },
-        (_, v) =>
-          new Texture({
-            source,
-            frame: new Rectangle((col + level) * CELL_W, v * CELL_H, CELL_W, CELL_H),
-          }),
+      sources.flatMap((source) =>
+        Array.from(
+          { length: VARIANTS },
+          (_, v) =>
+            new Texture({
+              source,
+              frame: new Rectangle((col + level) * CELL_W, v * CELL_H, CELL_W, CELL_H),
+            }),
+        ),
       ),
     );
   }

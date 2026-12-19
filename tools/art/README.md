@@ -8,11 +8,15 @@ sans filtre ni lissage, par un petit rastériseur isométrique maison.
 - `batiments.py` : génère la planche des bâtiments des zones, style français (9 colonnes R/C/I × niveaux 1-3,
   12 variantes chacune, 108 bâtiments : pavillons, longères, haussmanniens, HLM, boulangeries, cafés, halles, usines à sheds…).
   Indépendant de `quartier.py`. `ONLY=R1` ne régénère qu'une colonne pour itérer vite.
+- `batiments2.py` : deuxième planche, même format, 108 autres bâtiments (variantes 13 à 24 : longère bretonne,
+  maisons alsaciennes, corons, tours, halles Baltard, palace, briqueterie, terminal de conteneurs, data center…),
+  écrits dans `batiments2_r.py`, `batiments2_c.py`, `batiments2_i.py`. Le jeu tire la variante parmi les 24.
 - `apercu_quartier.py` : pose la planche dans un petit quartier à routes (planche de test).
 
 ```sh
 pip install numpy pillow
 python3 tools/art/batiments.py src/assets/batiments.png
+python3 tools/art/batiments2.py src/assets/batiments2.png
 python3 tools/art/apercu_quartier.py src/assets/batiments.png /tmp/apercu.png 2
 ```
 
