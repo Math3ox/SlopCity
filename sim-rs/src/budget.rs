@@ -106,6 +106,20 @@ impl Budget {
         }
         let stock = &sim.life.stock;
         let tourism = crate::tourism::visitors(sim);
+        let tech_jobs = sim
+            .zones
+            .iter()
+            .zip(&sim.buildings)
+            .filter(|&(&z, &l)| z == zone::INDUSTRIAL && l == TECH_LEVEL)
+            .count() as f64
+            * capacity(zone::INDUSTRIAL, TECH_LEVEL);
+        let tech_tax = tech_jobs
+            * tax_base_per_person(zone::INDUSTRIAL)
+            * self.tax_rates[zone::INDUSTRIAL as usize - 1]
+            / 100.0
+            * crate::growth::TECH_TAX;
+        let freight = crate::freight::freight(sim);
+        let rail = crate::freight::rail(sim);
         let (sales, purchases) = sim.region.monthly(sim, stock);
         let line = |id: &str, label: &str, monthly: f64| BudgetLine {
             id: id.to_string(),
@@ -113,6 +127,18 @@ impl Budget {
             amount: round(monthly),
         };
         let keep = |l: &BudgetLine| l.amount != 0.0;
+        income.extend(
+            crate::industry::sectors(sim)
+                .into_iter()
+                .map(|s| {
+                    line(
+                        &format!("export-{}", s.kind),
+                        &format!("Exportations : {}", s.name.to_lowercase()),
+                        s.exports,
+                    )
+                })
+                .filter(keep),
+        );
         income.extend(
             [
                 line("ventes-region", "Ventes aux villes voisines", sales),
@@ -123,6 +149,17 @@ impl Budget {
                 ),
                 line("tourisme", "Dépenses des visiteurs", tourism.spending),
                 line("taxe-sejour", "Taxe de séjour", tourism.tax_income),
+                line(
+                    "droits-de-quai",
+                    "Droits de quai du port fluvial",
+                    freight.income,
+                ),
+                line("fret-rail", "Fret de la gare de marchandises", rail.income),
+                line(
+                    "high-tech",
+                    "Valeur ajoutée de l’industrie high-tech",
+                    tech_tax,
+                ),
                 line(
                     "taxe-pollution",
                     "Taxe pollution des usines",
@@ -167,6 +204,8 @@ impl Budget {
                 "Monuments",
                 crate::progress::landmark_effects(sim).upkeep,
             ),
+            line("port-fluvial", "Port fluvial", freight.upkeep),
+            line("gare-fret", "Gare de fret", rail.upkeep),
             line(
                 "office-tourisme",
                 "Office du tourisme et publicité",
@@ -199,6 +238,22 @@ impl Budget {
             "grands-projets-contributions",
             "Contributions aux grands projets",
             pay.iter().fold(0.0, |a, b| a + b),
+        ));
+        let mut plants = 0.0;
+        for (i, &v) in sim.structures.iter().enumerate() {
+            if v == 0 || v & 15 != 0 {
+                continue;
+            }
+            for (k, m) in utility_modules(structure_type(v)).iter().enumerate() {
+                if sim.modules[i] & (1 << k) != 0 {
+                    plants += m.upkeep;
+                }
+            }
+        }
+        expenses.push(line(
+            "eau-air",
+            "Épuration, potabilisation et filtres",
+            plants,
         ));
         let civic = civic_buildings(&sim.structures, &sim.modules, sim.size);
         for t in CIVIC_STRUCTURES {

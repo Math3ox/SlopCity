@@ -31,6 +31,9 @@ import type { CityEvent, LifeStats } from './shared/life';
 import { BridgeRenderer } from './render/BridgeRenderer';
 import { CarRenderer, loadCarTextures } from './render/CarRenderer';
 import { ServiceVehicles, loadVehicleTextures } from './render/ServiceVehicles';
+import { BargeRenderer, loadFreightTextures } from './render/BargeRenderer';
+import { TruckRenderer, loadTruckTextures } from './render/TruckRenderer';
+import { ResourceRenderer } from './render/ResourceRenderer';
 import { PedestrianRenderer } from './render/PedestrianRenderer';
 import { COVERAGE_VIEWS, type ServiceView, UtilityRenderer } from './render/UtilityRenderer';
 import { CivicPanel } from './ui/CivicPanel';
@@ -132,8 +135,11 @@ async function boot(): Promise<void> {
       `${l.crimes} délit${l.crimes > 1 ? 's' : ''}` + (l.arrests ? ` (${l.arrests} arrêtés)` : ''),
       l.garbageTiles ? `ordures ${l.garbageTiles}` : '',
       `pollution ${l.pollution}`,
+      l.tapWater >= 10 ? `eau du robinet ${l.tapWater}` : '',
     ].filter(Boolean);
     lifeEl.textContent = parts.join(' · ');
+    lifeEl.title = `Pollution de l’air des logements : ${l.pollution} / 100 · eau des rivières : ${l.waterPollution} / 100 · eau du robinet : ${l.tapWater} / 100 · eaux usées traitées : ${l.sewageTreated} %`;
+    utilityLayer.setWind(l.windTo, l.windForce);
     lifeEl.classList.toggle('short', l.fires > 0 || l.garbageTiles > 0);
   };
   const costEl = byId('cost');
@@ -285,6 +291,8 @@ async function boot(): Promise<void> {
   const utilityLayer = new UtilityRenderer(nets, structures, services, zones, MAP_SIZE);
   utilityLayer.setCoverage(coverage, landValue);
   utilityLayer.setLife(life);
+  utilityLayer.terrain = terrain;
+  const freightTextures = await loadFreightTextures();
   const buildingLayer = new BuildingRenderer(
     buildings,
     zones,
@@ -303,6 +311,8 @@ async function boot(): Promise<void> {
       tourism: await loadTourismTextures(),
       hallLevels: await loadHallTextures(),
       terrain,
+      port: freightTextures.port,
+      railYard: freightTextures.railYard,
     },
     { textures: await loadConstructionTextures(), heights: await loadBuildingHeights() },
   );
@@ -343,6 +353,23 @@ async function boot(): Promise<void> {
     void transitPanel.refresh();
   };
   carLayer.deckAt = (x, y) => bridges.deckAt(x, y);
+  // Péniches du port fluvial, sur la rivière.
+  const barges = new BargeRenderer(freightTextures, terrain, structures, MAP_SIZE);
+  barges.setFreight(snapshot.freight);
+  // Camions de marchandises : des usines vers le port, la gare de fret, les commerces ou le bord.
+  const trucks = new TruckRenderer(
+    await loadTruckTextures(),
+    {
+      roads: ground.roadLayer.roads,
+      zones: ground.zoneLayer.zones,
+      buildings: buildingLayer.buildings,
+      structures,
+    },
+    MAP_SIZE,
+    heights,
+  );
+  trucks.setHubs(snapshot.freight, snapshot.rail);
+  trucks.deckAt = (x, y) => bridges.deckAt(x, y);
   // Pompiers, police, ambulances et bennes, partis des bâtiments de service.
   const vehicles = new ServiceVehicles(
     await loadVehicleTextures(),
@@ -374,14 +401,19 @@ async function boot(): Promise<void> {
   // Le sol est peint dans une image à la taille de l'écran, sous le monde (voir GroundCache).
   // Rayon d'action des services, parcs et réseaux pendant la pose.
   const rangeLayer = new RangeRenderer(structures, modules, MAP_SIZE);
+  // Ressources des filières industrielles, teintées au sol quand on zone de l'industrie.
+  const resourceLayer = new ResourceRenderer(await sim.getResources(), MAP_SIZE);
   // Flèches au bord de la carte : où raccorder les autoroutes aux voisines et aux grands projets.
   const borderLayer = new BorderMarkers(ground.roadLayer.roads, MAP_SIZE);
   borderLayer.setContext(played ? regionContext(played.region, played.slot) : null);
   const groundCache = new GroundCache(app.renderer, ground.container);
   app.stage.addChildAt(groundCache.sprite, 0);
   world.addChild(
+    resourceLayer.container,
+    barges.container,
     bridges.container,
     carLayer.container,
+    trucks.container,
     transitLayer.container,
     vehicles.container,
     treeLayer.container,
@@ -448,6 +480,8 @@ async function boot(): Promise<void> {
       services: () => utilityLayer.services,
       funds: () => funds,
       stock,
+      terrain,
+      waterPollution: () => lifeGrids.waterPollution,
     },
     (at, m) => tools.addModule(at, m),
   );
@@ -590,6 +624,9 @@ async function boot(): Promise<void> {
         toolbar.setActiveTool(tool);
         app.canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
         ground.gridVisible = tool !== 'select';
+        resourceLayer.setVisible(
+          tool === 'zoneI' || tool === 'riverPort' || tool === 'railFreight',
+        );
         districtPanelOpen = districtPanel.isOpen;
         districtLayer.setVisible(districtPanelOpen || DISTRICT_TOOLS.includes(tool));
         if (tool !== 'transit' && transitPanel.isDrawing) transitPanel.stopDrawing();
@@ -786,6 +823,8 @@ async function boot(): Promise<void> {
       }
       cityPanel.onTick(s);
       buildingLayer.setTourismLevel(s.tourismLevel);
+      barges.setFreight(s.freight);
+      trucks.setHubs(s.freight, s.rail);
       if (s.tick % 7 === 0) void tourismPanel.refresh();
       buildingLayer.setHallLevel(s.hallLevel);
       if (s.tick - stockDay >= 30) {
@@ -815,6 +854,10 @@ async function boot(): Promise<void> {
         buildingLayer.setLife(s.life.ruins, s.life.garbage);
         utilityLayer.setLife(s.life);
         lifeGrids = s.life;
+      }
+      if (s.services) {
+        utilityLayer.setServices(s.services);
+        civicPanel.refresh();
       }
       if (s.coverage && s.landValue) utilityLayer.setCoverage(s.coverage, s.landValue);
       announce(s.events);
@@ -847,6 +890,10 @@ async function boot(): Promise<void> {
     carLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     transitLayer.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, carLayer.levels);
     vehicles.daysPerSecond = clock.daysPerSecond;
+    barges.daysPerSecond = clock.daysPerSecond;
+    barges.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
+    trucks.daysPerSecond = clock.daysPerSecond;
+    trucks.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level);
     vehicles.update(clock.running ? ticker.deltaMS / 1000 : 0, camera.level, lifeGrids.garbage);
     buildingLayer.animate(performance.now() / 1000);
     buildingLayer.updateSites(clock.running ? ticker.deltaMS / 1000 : 0);
@@ -881,7 +928,8 @@ async function boot(): Promise<void> {
       const value = utilityLayer.landValue[i] ?? 0;
       const crime = lifeGrids.crime[i] ?? 0;
       const smog = lifeGrids.pollution[i] ?? 0;
-      const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}`;
+      const dirty = lifeGrids.waterPollution[i] ?? 0;
+      const nuisances = `${crime ? `, délinquance ${crime}` : ''}${smog ? `, pollution ${smog}` : ''}${dirty ? `, eau polluée ${dirty}` : ''}`;
       setTileText(
         `${t.x}, ${t.y} (${quarter ? `${quarter}, ` : ''}${TERRAIN_NAMES[terrain[i] ?? 0] ?? '?'}${zoneText}, valeur ${value}${nuisances})`,
       );
@@ -915,6 +963,8 @@ async function boot(): Promise<void> {
       groundCache,
       cars: carLayer,
       vehicles,
+      barges,
+      trucks,
       bridges,
       trees: treeLayer,
       buildings: buildingLayer,

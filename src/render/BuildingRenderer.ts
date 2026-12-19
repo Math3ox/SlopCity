@@ -16,8 +16,11 @@ import grandUrl from '../assets/grands-projets.png';
 import monumentsUrl from '../assets/monuments.png';
 import tourismeUrl from '../assets/tourisme.png';
 import hallLevelsUrl from '../assets/mairie-niveaux.png';
+import techUrl from '../assets/tech.png';
 import { LANDMARKS, landmarkKindOf, landmarkOrigin } from '../shared/progress';
 import { TOURISM_OFFICE } from '../shared/tourism';
+import { RAIL_STATION, RIVER_PORT, quaySide } from '../shared/freight';
+import { PORT_CELL, RAIL_CELL } from './BargeRenderer';
 import { Terrain } from '../shared/world';
 import { GARBAGE_VISIBLE } from '../shared/life';
 import { type CivicStructure, isCivic } from '../shared/civic';
@@ -29,6 +32,7 @@ import type { Heightmap } from './heightmap';
 import type { NightLights } from './nightLights';
 import { TILE_M, TILE_W, metresToWorld, tileToWorld } from './iso';
 import { Lod, SHOW_FROM } from './lod';
+import { pixelSharp } from './pixelSampling';
 import { type StreetProps, signalState } from './streetProps';
 import {
   BUILD_SECONDS,
@@ -58,6 +62,8 @@ const ORIGIN_X = 80;
 const ORIGIN_Y = 212;
 const VARIANTS = 12;
 const ATLAS_URLS = [atlasUrl, atlas2Url];
+/** Sites high-tech (zone industrielle, niveau 4), planche tools/art/tech.py : une colonne. */
+const TECH_VARIANTS = 8;
 const ZONE_COLUMN: Partial<Record<number, number>> = {
   [Zone.Residential]: 0,
   [Zone.Commercial]: 3,
@@ -84,19 +90,26 @@ export async function loadBuildingHeights(): Promise<BuildingHeights> {
     if (col === undefined) continue;
     out[Number(zone)] = [0, 1, 2].map((level) => sheets.flatMap((cols) => cols[col + level] ?? []));
   }
+  const tech = await Assets.load<Texture>(techUrl);
+  const techCols = measureHeights(
+    tech.source.resource as CanvasImageSource,
+    1,
+    TECH_VARIANTS,
+    CELL_W,
+    CELL_H,
+    ORIGIN_X,
+    ORIGIN_Y,
+  );
+  out[Zone.Industrial]?.push(techCols[0] ?? []);
   return out;
 }
 
-/** Charge les planches des bâtiments (pixels nets au zoom 1 et plus, lissés en dézoomant). */
+/** Charge les planches des bâtiments (pixels nets à tous les zooms). */
 export async function loadBuildingTextures(): Promise<BuildingTextures> {
   const sources = await Promise.all(
     ATLAS_URLS.map(async (url) => {
       const source = (await Assets.load<Texture>(url)).source;
-      source.style.magFilter = 'nearest';
-      source.style.minFilter = 'linear';
-      source.style.mipmapFilter = 'linear';
-      source.autoGenerateMipmaps = true;
-      source.updateMipmaps();
+      pixelSharp(source);
       return source;
     }),
   );
@@ -116,6 +129,19 @@ export async function loadBuildingTextures(): Promise<BuildingTextures> {
       ),
     );
   }
+  // Niveau 4 de l'industrie : sites high-tech.
+  const tech = await Assets.load<Texture>(techUrl);
+  pixelSharp(tech.source);
+  out[Zone.Industrial]?.push(
+    Array.from(
+      { length: TECH_VARIANTS },
+      (_, v) =>
+        new Texture({
+          source: tech.source,
+          frame: new Rectangle(0, v * CELL_H, CELL_W, CELL_H),
+        }),
+    ),
+  );
   return out;
 }
 
@@ -135,11 +161,7 @@ export type CivicTextures = Texture[][];
 export async function loadCivicTextures(): Promise<CivicTextures> {
   const atlas = await Assets.load<Texture>(servicesUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return [0, 1, 2, 3].map((col) =>
     [0, 1, 2, 3].map(
       (row) =>
@@ -169,11 +191,7 @@ export interface LifeTextures {
 export async function loadLifeTextures(): Promise<LifeTextures> {
   const atlas = await Assets.load<Texture>(vieUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   const cell = (col: number, row: number) =>
     new Texture({
       source,
@@ -203,11 +221,7 @@ export type UtilityTextures = Partial<Record<number, Texture>>;
 export async function loadUtilityTextures(): Promise<UtilityTextures> {
   const atlas = await Assets.load<Texture>(reseauxUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   const cell = (col: number) =>
     new Texture({ source, frame: new Rectangle(col * CIVIC_W, 0, CIVIC_W, CIVIC_H) });
   return {
@@ -257,11 +271,7 @@ export type GrandTextures = Texture[][];
 export async function loadGrandTextures(): Promise<GrandTextures> {
   const atlas = await Assets.load<Texture>(grandUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return GRAND_CELLS.map((c) =>
     Array.from(
       { length: c.frames },
@@ -299,22 +309,14 @@ export type LandmarkTextures = Texture[];
 export async function loadTourismTextures(): Promise<Texture[]> {
   const atlas = await Assets.load<Texture>(tourismeUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return TOURISM_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
 }
 
 export async function loadLandmarkTextures(): Promise<LandmarkTextures> {
   const atlas = await Assets.load<Texture>(monumentsUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return LANDMARK_CELLS.map((c) => new Texture({ source, frame: new Rectangle(0, c.y, c.w, c.h) }));
 }
 
@@ -328,11 +330,7 @@ const HALL_CELL = { w: 352, h: 476, ox: 176, oy: 300 } as const;
 export async function loadHallTextures(): Promise<Texture[]> {
   const atlas = await Assets.load<Texture>(hallLevelsUrl);
   const source = atlas.source;
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
-  source.autoGenerateMipmaps = true;
-  source.updateMipmaps();
+  pixelSharp(source);
   return [0, 1, 2, 3].map(
     (k) =>
       new Texture({
@@ -366,6 +364,10 @@ export interface CivicLayer {
   hallLevels?: Texture[];
   /** Terrain, pour tourner le quai du port vers l'eau. */
   terrain?: Uint8Array;
+  /** Port fluvial, quai au nord, à l'est, au sud, à l'ouest (planche fret.png). */
+  port?: Texture[];
+  /** Gare de fret (planche fret.png). */
+  railYard?: Texture;
 }
 
 /** Une étape de chantier : construction d'un bâtiment, ou sa déconstruction (`reverse`). */
@@ -916,7 +918,15 @@ export class BuildingRenderer {
     const kind = landmarkKindOf(civic.structures[i] ?? 0);
     const info = LANDMARKS[kind];
     const office = kind === TOURISM_OFFICE;
-    const cell = office ? TOURISM_CELLS[this.tourismLevel - 1] : LANDMARK_CELLS[kind];
+    const port = kind === RIVER_PORT;
+    const rail = kind === RAIL_STATION;
+    const cell = office
+      ? TOURISM_CELLS[this.tourismLevel - 1]
+      : port
+        ? PORT_CELL
+        : rail
+          ? RAIL_CELL
+          : LANDMARK_CELLS[kind];
     if (kind < 0 || !info || !cell) return [];
     const { w, h } = info;
     let at = this.landmarkAt.get(kind);
@@ -933,7 +943,19 @@ export class BuildingRenderer {
     if (cols.length === 0) return [];
     const bigger =
       kind === 0 && this.hallLevel > 1 ? civic.hallLevels?.[this.hallLevel - 2] : undefined;
-    const tex = bigger ?? (office ? civic.tourism?.[this.tourismLevel - 1] : civic.landmarks[kind]);
+    const portTex =
+      port && civic.terrain
+        ? civic.port?.[Math.max(0, quaySide(civic.terrain, at, this.size))]
+        : undefined;
+    const tex =
+      bigger ??
+      (office
+        ? civic.tourism?.[this.tourismLevel - 1]
+        : port
+          ? portTex
+          : rail
+            ? civic.railYard
+            : civic.landmarks[kind]);
     const { ox, oy } = bigger ? HALL_CELL : cell;
     if (!tex) return [];
     const z = Math.max(0, this.heights.heightAt((at.x + w / 2) * TILE_M, (at.y + h / 2) * TILE_M));

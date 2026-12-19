@@ -16,9 +16,58 @@ pub const LANDFILL_CAPACITY: f64 = 1_500_000.0;
 const INCINERATED_SHARE: f64 = 0.15;
 const CRIME_RATE: f64 = 0.003;
 const WEEK: i64 = 7;
+/// Distance (cases) jusqu'où les rejets d'une case vont à l'eau.
+const WATER_REACH: i64 = 8;
+/// Eaux usées d'une case habitée ou commerçante, par niveau.
+const SEWAGE: f64 = 0.8;
+/// Part de la pollution que la rivière emporte d'une case à la suivante.
+const WATER_CARRY: f64 = 0.94;
+/// Échelle de la pollution de l'eau (0 à 100).
+const WATER_SCALE: f64 = 0.8;
+/// Fumée qui reste avec les électrofiltres d'une centrale au charbon.
+const FILTERED_SMOKE: f64 = 0.4;
+/// Pollution qui reste dans l'eau du robinet après une usine de potabilisation.
+const FILTERED_WATER: f64 = 0.15;
 
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     v.max(lo).min(hi)
+}
+
+/// Décalages (dx, dy, poids) autour d'une source.
+type Kernel = Vec<(i64, i64, f32)>;
+
+/// Panache de fumée de rayon r poussé par le vent : le cône s'allonge et glisse vers où va
+/// l'air. `dir` = 0 à 7 (direction vers où va l'air, comme `wind_vector`), `force` = 0 (calme)
+/// à 3 (grand vent). La fumée totale reste la même : un panache étiré est moins concentré.
+fn plume(r: i64, dir: u8, force: u8) -> Vec<(i64, i64, f32)> {
+    let base = cone(r);
+    if force == 0 {
+        return base;
+    }
+    let f = force as f64;
+    let (ux, uy) = crate::weather::wind_vector((dir + 4) & 7);
+    let shift = r as f64 * 0.28 * f;
+    let along = 1.0 + 0.3 * f;
+    let across = 1.0 - 0.08 * f;
+    let reach = (r as f64 * along + shift).ceil() as i64 + 1;
+    let mut out = Vec::new();
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let a = dx as f64 * ux + dy as f64 * uy - shift;
+            let c = -(dx as f64) * uy + dy as f64 * ux;
+            let d = hypot(a / along, c / across);
+            if d > r as f64 + 0.01 {
+                continue;
+            }
+            out.push((dx, dy, (1.0 - d / (r as f64 + 1.0)) as f32));
+        }
+    }
+    let total = |k: &[(i64, i64, f32)]| k.iter().map(|e| e.2 as f64).sum::<f64>();
+    let scale = total(&base) / total(&out).max(1e-6);
+    for e in &mut out {
+        e.2 = (e.2 as f64 * scale) as f32;
+    }
+    out
 }
 
 /// Décalages (dx, dy, poids) d'un noyau conique de rayon r.
@@ -64,6 +113,20 @@ pub struct LifeStats {
     #[serde(rename = "garbageTiles")]
     pub garbage_tiles: f64,
     pub pollution: f64,
+    /// Pollution moyenne des cases d'eau (0 à 100).
+    #[serde(rename = "waterPollution")]
+    pub water_pollution: f64,
+    /// Pollution de l'eau du robinet (0 à 100), moyenne des pompes.
+    #[serde(rename = "tapWater")]
+    pub tap_water: f64,
+    /// Part des eaux usées traitées par les stations d'épuration (%).
+    #[serde(rename = "sewageTreated")]
+    pub sewage_treated: f64,
+    /// Vent de la semaine qui pousse les fumées : vers où (0 nord, 2 est…) et force (0 à 3).
+    #[serde(rename = "windTo")]
+    pub wind_to: f64,
+    #[serde(rename = "windForce")]
+    pub wind_force: f64,
 }
 
 #[derive(Default)]
@@ -81,6 +144,10 @@ pub struct CityLife {
     pub stock: Vec<u8>,
     pub crime: Vec<u8>,
     pub pollution: Vec<u8>,
+    /// Pollution de l'eau (sur les cases d'eau).
+    pub water: Vec<u8>,
+    /// Odeur de l'eau sale sur les berges (jusqu'à deux cases de l'eau).
+    pub shore: Vec<u8>,
     pub parks: Vec<u8>,
     pub version: u32,
     pub stats: LifeStats,
@@ -89,7 +156,7 @@ pub struct CityLife {
     rng: Rng,
     size: usize,
     n: usize,
-    kernels: HashMap<i64, Vec<(i64, i64, f32)>>,
+    kernels: HashMap<(i64, u8, u8), Kernel>,
 }
 
 impl Default for CityLife {
@@ -108,6 +175,8 @@ impl CityLife {
             stock: vec![0; n],
             crime: vec![0; n],
             pollution: vec![0; n],
+            water: vec![0; n],
+            shore: vec![0; n],
             parks: vec![0; n],
             version: 0,
             stats: LifeStats::default(),
@@ -185,6 +254,7 @@ impl CityLife {
             v += self.parks[i] as f64 * 0.25;
             v -= self.pollution[i] as f64 * 0.35;
             v -= self.crime[i] as f64 * 0.2;
+            v -= self.shore[i] as f64 * 0.15;
             if self.garbage[i] >= GARBAGE_VISIBLE {
                 v -= 12.0;
             }
@@ -222,6 +292,9 @@ impl CityLife {
 
     fn fires(&mut self, sim: &mut Simulation, out: &mut LifeStepResult) {
         let size = self.size;
+        let today = sim.weather.today;
+        let (wx, wy) = crate::weather::wind_vector(today.dir);
+        let wind = (wx * today.wind, wy * today.wind);
         for i in self.burning() {
             let c = self.coverage(sim, civic::FIRE, i) / 100.0;
             if self.rng.next() < 0.012 + 0.22 * c {
@@ -247,7 +320,10 @@ impl CityLife {
                     continue;
                 }
                 let cj = self.coverage(sim, civic::FIRE, j) / 100.0;
-                if self.rng.next() < 0.012 * (1.0 - 0.8 * cj) {
+                // Le vent pousse les flammes : bien plus de risque sous le vent qu'au vent.
+                let push = (nx - x) as f64 * wind.0 + (ny - y) as f64 * wind.1;
+                let gust = (1.0 + 2.5 * push).max(0.2);
+                if self.rng.next() < 0.012 * gust * (1.0 - 0.8 * cj) {
                     self.fire[j] = 1;
                 }
             }
@@ -272,7 +348,7 @@ impl CityLife {
             if level == 0 || self.fire[i] != 0 {
                 continue;
             }
-            let kind = if sim.zones[i] == zone::INDUSTRIAL {
+            let kind = if sim.zones[i] == zone::INDUSTRIAL && level != TECH_LEVEL {
                 2.5
             } else {
                 1.0
@@ -520,19 +596,50 @@ impl CityLife {
         }
     }
 
+    /// Vent de la semaine pour les panaches : direction (0 à 7, vers où va l'air) et force (0 à 3).
+    fn plume_wind(sim: &Simulation) -> (u8, u8, crate::weather::WeekAir) {
+        // Semaine du dernier recalcul (tous les 7 jours), pour retrouver la même après un chargement.
+        let week = sim.tick_count - sim.tick_count.rem_euclid(WEEK);
+        let air = sim.weather.week_air(week);
+        let m = hypot(air.vx, air.vy);
+        let force = if m < 0.06 {
+            0
+        } else if m < 0.15 {
+            1
+        } else if m < 0.3 {
+            2
+        } else {
+            3
+        };
+        let angle = air.vx.atan2(-air.vy);
+        let to = (angle / std::f64::consts::FRAC_PI_4)
+            .round()
+            .rem_euclid(8.0) as u8;
+        (to, force, air)
+    }
+
     fn compute_pollution(&mut self, sim: &Simulation) {
         let size = self.size;
         let mut acc = vec![0f32; self.n];
+        let (to, force, air) = Self::plume_wind(sim);
+        self.stats.wind_to = to as f64;
+        self.stats.wind_force = force as f64;
         for r in [1, 3, 4, 6, 7] {
-            self.kernels.entry(r).or_insert_with(|| cone(r));
+            self.kernels
+                .entry((r, to, force))
+                .or_insert_with(|| plume(r, to, force));
         }
+        // Air immobile : la fumée stagne. Pluie : elle lave l'air.
+        let weather = if force == 0 { 1.2 } else { 1.0 } * (1.0 - (air.rain * 0.25).min(0.3));
         let kernels = &self.kernels;
         let mut emit = |x: i64, y: i64, s: f64, r: i64| {
-            let s = s * sim
-                .district_rules
-                .at(&sim.districts, y as usize * size + x as usize)
-                .pollution;
-            for &(dx, dy, w) in &kernels[&r] {
+            let s = s
+                * weather
+                * sim
+                    .district_rules
+                    .at(&sim.districts, y as usize * size + x as usize)
+                    .pollution;
+            for &(dx, dy, w) in &kernels[&(r, to, force)] {
                 let xx = x + dx;
                 let yy = y + dy;
                 if xx < 0 || yy < 0 || xx >= size as i64 || yy >= size as i64 {
@@ -549,7 +656,10 @@ impl CityLife {
             let y = (i / size) as i64;
             let level = sim.buildings[i] as f64;
             let z = sim.zones[i];
-            if level != 0.0 && z == zone::INDUSTRIAL {
+            if level == TECH_LEVEL as f64 && z == zone::INDUSTRIAL {
+                // Site high-tech : à peine plus qu'un commerce.
+                emit(x, y, 1.0, 1);
+            } else if level != 0.0 && z == zone::INDUSTRIAL {
                 emit(x, y, 7.0 * level * smoke, 4);
             } else if level != 0.0 && z == zone::COMMERCIAL {
                 emit(x, y, 0.6 * level, 1);
@@ -571,7 +681,18 @@ impl CityLife {
             }
             let t = structure_type(v);
             if t == st::COAL_PLANT {
-                emit(x, y, 12.0, 7);
+                let (ox, oy) = structure_origin(v, x, y);
+                let filtered = sim.modules[oy as usize * size + ox as usize] & ELECTROSTATIC != 0;
+                emit(
+                    x,
+                    y,
+                    if filtered {
+                        12.0 * FILTERED_SMOKE
+                    } else {
+                        12.0
+                    },
+                    7,
+                );
             } else if t == st::GRAND && v & 15 != crate::grand::UNIVERSITY {
                 // Bruit et fumées des avions, des navires et des camions.
                 emit(x, y, 3.0, 4);
@@ -592,6 +713,243 @@ impl CityLife {
             v -= self.parks[i] as f64 * 0.25;
             self.pollution[i] = clamp(round(v), 0.0, 100.0) as u8;
         }
+        self.compute_water(sim);
+    }
+
+    /// Pollution de l'eau : eaux usées des maisons et des commerces, rejets des usines, jus des
+    /// décharges et cendres des centrales vont à l'eau la plus proche, puis la rivière les
+    /// emporte vers l'aval (vers +y, le sud) en les diluant. Les lacs les gardent.
+    fn compute_water(&mut self, sim: &Simulation) {
+        let size = self.size;
+        let n = self.n;
+        let water = |i: usize| sim.terrain[i] == terrain::WATER;
+        // Eau la plus proche de chaque case (largeur d'abord depuis toutes les cases d'eau).
+        let mut dist = vec![u8::MAX; n];
+        let mut outlet = vec![usize::MAX; n];
+        let mut queue = std::collections::VecDeque::new();
+        for i in 0..n {
+            if water(i) {
+                dist[i] = 0;
+                outlet[i] = i;
+                queue.push_back(i);
+            }
+        }
+        while let Some(i) = queue.pop_front() {
+            if dist[i] as i64 >= WATER_REACH {
+                continue;
+            }
+            let x = i % size;
+            let y = i / size;
+            let mut visit = |j: usize| {
+                if dist[j] == u8::MAX {
+                    dist[j] = dist[i] + 1;
+                    outlet[j] = outlet[i];
+                    queue.push_back(j);
+                }
+            };
+            if x > 0 {
+                visit(i - 1);
+            }
+            if x + 1 < size {
+                visit(i + 1);
+            }
+            if y > 0 {
+                visit(i - size);
+            }
+            if y + 1 < size {
+                visit(i + size);
+            }
+        }
+
+        // Ce que rejette chaque case, et les eaux usées traitées par les stations d'épuration.
+        let mut sewage = 0.0;
+        let mut treatment = 0.0;
+        for i in 0..n {
+            let v = sim.structures[i];
+            if v != 0 && v & 15 == 0 && structure_type(v) == st::WATER_PUMP {
+                if sim.modules[i] & SEWAGE_PLANT != 0 {
+                    treatment += SEWAGE_CAPACITY;
+                }
+            } else if sim.buildings[i] != 0
+                && matches!(sim.zones[i], zone::RESIDENTIAL | zone::COMMERCIAL)
+            {
+                sewage += sim.buildings[i] as f64;
+            }
+        }
+        let treated = if sewage > 0.0 {
+            (treatment / sewage).min(1.0)
+        } else {
+            1.0
+        };
+        let smoke = sim.city_hall.industry_pollution();
+        let mut flux = vec![0f64; n];
+        for i in 0..n {
+            if outlet[i] == usize::MAX {
+                continue;
+            }
+            let level = sim.buildings[i] as f64;
+            let mut out = 0.0;
+            match sim.zones[i] {
+                zone::INDUSTRIAL if level > 0.0 => out += 3.0 * level * smoke,
+                zone::RESIDENTIAL | zone::COMMERCIAL if level > 0.0 => {
+                    out += SEWAGE * level * (1.0 - 0.9 * treated)
+                }
+                _ => {}
+            }
+            let v = sim.structures[i];
+            match structure_type(v) {
+                st::LANDFILL => out += 2.0,
+                st::COAL_PLANT => out += 1.5,
+                _ => {}
+            }
+            if out == 0.0 {
+                continue;
+            }
+            let rules = sim.district_rules.at(&sim.districts, i);
+            // Le sol filtre un peu ce qui vient de loin.
+            let soil = 1.0 - dist[i] as f64 / (WATER_REACH as f64 + 2.0);
+            flux[outlet[i]] += out * soil * rules.pollution;
+        }
+
+        // La rivière emporte tout vers l'aval, ligne par ligne.
+        for y in 0..size.saturating_sub(1) {
+            for x in 0..size {
+                let i = y * size + x;
+                if !water(i) || flux[i] == 0.0 {
+                    continue;
+                }
+                let below = i + size;
+                // Tout droit surtout, un peu en biais : le panache s'élargit vers l'aval.
+                let mut targets = [(0usize, 0.0f64); 3];
+                let mut total = 0.0;
+                for (k, (dx, w)) in [(-1i64, 0.2), (0, 0.6), (1, 0.2)].into_iter().enumerate() {
+                    let xx = x as i64 + dx;
+                    if xx < 0 || xx >= size as i64 {
+                        continue;
+                    }
+                    let j = below - x + xx as usize;
+                    if water(j) {
+                        targets[k] = (j, w);
+                        total += w;
+                    }
+                }
+                if total == 0.0 {
+                    continue;
+                }
+                let carried = flux[i] * WATER_CARRY / total;
+                for (j, w) in targets {
+                    if w > 0.0 {
+                        flux[j] += carried * w;
+                    }
+                }
+            }
+        }
+        // Mélange d'une rive à l'autre et dans les lacs.
+        for _ in 0..4 {
+            let prev = flux.clone();
+            for i in 0..n {
+                if !water(i) {
+                    continue;
+                }
+                let x = i % size;
+                let mut sum = 0.0;
+                let mut k = 0.0;
+                for j in [
+                    (x > 0).then(|| i - 1),
+                    (x + 1 < size).then(|| i + 1),
+                    (i >= size).then(|| i - size),
+                    (i + size < n).then(|| i + size),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if water(j) {
+                        sum += prev[j];
+                        k += 1.0;
+                    }
+                }
+                if k > 0.0 {
+                    flux[i] = prev[i] * 0.5 + sum / k * 0.5;
+                }
+            }
+        }
+        for i in 0..n {
+            self.water[i] = if water(i) {
+                clamp(round(flux[i] * WATER_SCALE), 0.0, 100.0) as u8
+            } else {
+                0
+            };
+        }
+
+        // Berges : l'eau sale se sent jusqu'à deux cases.
+        self.shore.fill(0);
+        for i in 0..n {
+            let w = self.water[i];
+            if w == 0 {
+                continue;
+            }
+            let x = (i % size) as i64;
+            let y = (i / size) as i64;
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    let (xx, yy) = (x + dx, y + dy);
+                    if xx < 0 || yy < 0 || xx >= size as i64 || yy >= size as i64 {
+                        continue;
+                    }
+                    let j = yy as usize * size + xx as usize;
+                    if !water(j) && self.shore[j] < w {
+                        self.shore[j] = w;
+                    }
+                }
+            }
+        }
+
+        // Eau du robinet : ce que puisent les pompes, filtré par les usines de potabilisation.
+        let mut tap = 0.0;
+        let mut pumps = 0.0;
+        for i in 0..n {
+            let v = sim.structures[i];
+            if v == 0 || v & 15 != 0 || structure_type(v) != st::WATER_PUMP {
+                continue;
+            }
+            let intake = self.pump_intake(sim, i) as f64;
+            let filtered = sim.modules[i] & DRINKING_PLANT != 0;
+            tap += if filtered {
+                intake * FILTERED_WATER
+            } else {
+                intake
+            };
+            pumps += 1.0;
+        }
+        self.stats.tap_water = if pumps > 0.0 { round(tap / pumps) } else { 0.0 };
+        self.stats.sewage_treated = round(treated * 100.0);
+        let (mut sum, mut cnt) = (0.0, 0.0);
+        for i in 0..n {
+            if water(i) {
+                sum += self.water[i] as f64;
+                cnt += 1.0;
+            }
+        }
+        self.stats.water_pollution = if cnt > 0.0 { round(sum / cnt) } else { 0.0 };
+    }
+
+    /// Pollution de l'eau que puise la pompe dont la tuile d'origine est `o` (la pire au contact).
+    pub fn pump_intake(&self, sim: &Simulation, o: usize) -> u8 {
+        let size = self.size as i64;
+        let (ox, oy) = ((o as i64) % size, (o as i64) / size);
+        let mut worst = 0;
+        for y in oy - 1..=oy + 2 {
+            for x in ox - 1..=ox + 2 {
+                if x < 0 || y < 0 || x >= size || y >= size {
+                    continue;
+                }
+                let j = (y * size + x) as usize;
+                if sim.terrain[j] == terrain::WATER {
+                    worst = worst.max(self.water[j]);
+                }
+            }
+        }
+        worst
     }
 
     fn compute_parks(&mut self, sim: &Simulation) {

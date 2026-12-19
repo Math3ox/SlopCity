@@ -109,7 +109,23 @@ pub trait GrowthRules {
     fn demand_bias(&self, i: usize, z: u8) -> f64;
     fn max_level(&self, i: usize) -> u8;
     fn dense_value(&self, i: usize) -> f64;
+    /// Une usine de niveau 3 peut-elle passer high-tech ici (écoles, valeur du terrain, ville) ?
+    fn tech_ok(&self, _i: usize) -> bool {
+        false
+    }
 }
+
+/// Industrie high-tech : une usine de niveau 3 devient un site high-tech (laboratoires, centres
+/// de données, électronique) si la case est bien desservie par les écoles, que le terrain vaut
+/// cher et que la ville a assez d'habitants pour fournir des ingénieurs. Moins d'emplois, très
+/// peu de pollution, et une valeur ajoutée taxée en plus (ligne du budget).
+pub const TECH_SCHOOL: f64 = 35.0;
+pub const TECH_LAND_VALUE: f64 = 55.0;
+pub const TECH_POPULATION: f64 = 2000.0;
+/// Chance par tirage qu'une usine qui remplit les conditions passe high-tech.
+pub const TECH_RATE: f64 = 0.08;
+/// Valeur ajoutée : part de l'impôt industriel payée en plus par un emploi high-tech.
+pub const TECH_TAX: f64 = 1.0;
 
 pub struct GrowthInput<'a> {
     pub size: usize,
@@ -152,7 +168,16 @@ pub fn growth_step(
         let decline_value = DECLINE_LAND_VALUE.min(dense_value);
         let top = rules.max_level(i);
         let mut next = level;
-        if !powered || !road || d < -0.3 {
+        if z == zone::INDUSTRIAL && level == TECH_LEVEL {
+            // Site high-tech : redescend au niveau 3 s'il perd ses atouts, comme une usine sinon.
+            if !powered || !road || d < -0.3 {
+                if rng.next() < 0.25 {
+                    next = MAX_LEVEL;
+                }
+            } else if (!rules.tech_ok(i) || top < MAX_LEVEL) && rng.next() < 0.05 {
+                next = MAX_LEVEL;
+            }
+        } else if !powered || !road || d < -0.3 {
             if level > 0 && rng.next() < 0.25 {
                 next = level - 1;
             }
@@ -163,6 +188,16 @@ pub fn growth_step(
         } else if level == MAX_LEVEL && value < decline_value {
             if rng.next() < 0.05 {
                 next = level - 1;
+            }
+        } else if z == zone::INDUSTRIAL
+            && level == MAX_LEVEL
+            && top >= MAX_LEVEL
+            && watered
+            && d > -0.3
+            && rules.tech_ok(i)
+        {
+            if rng.next() < TECH_RATE {
+                next = TECH_LEVEL;
             }
         } else if d > 0.0
             && level < top

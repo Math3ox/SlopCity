@@ -149,6 +149,34 @@ pub fn landmark_spec(kind: u8) -> Option<LandmarkSpec> {
             0.01,
             0.0,
         ),
+        crate::freight::PORT => s(
+            "port-fluvial",
+            "Port fluvial",
+            3,
+            3,
+            6000.0,
+            120.0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ),
+        crate::freight::RAIL => s(
+            "gare-fret",
+            "Gare de fret",
+            4,
+            3,
+            8000.0,
+            140.0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ),
         _ => return None,
     })
 }
@@ -240,6 +268,9 @@ pub fn placement_problem(sim: &Simulation, kind: u8, x: i64, y: i64) -> Option<S
         if sim.structures[i] != 0 {
             return Some("Un bâtiment est déjà là".into());
         }
+    }
+    if kind == crate::freight::PORT {
+        return crate::freight::placement_problem(&sim.terrain, sim.size, (x, y));
     }
     None
 }
@@ -827,6 +858,26 @@ pub fn advice(sim: &Simulation) -> Vec<Advice> {
             format!(
                 "Pollution moyenne des logements : {}. Éloignez l’industrie, plantez des parcs.",
                 l.pollution
+            ),
+        );
+    } else if l.tap_water > 25.0 {
+        push(
+            5,
+            2,
+            "Eau du robinet polluée".into(),
+            format!(
+                "Les pompes puisent une eau sale ({} / 100). Équipez-les d’une usine de potabilisation, ou traitez les eaux usées avec une station d’épuration.",
+                l.tap_water
+            ),
+        );
+    } else if l.water_pollution > 30.0 {
+        push(
+            5,
+            1,
+            "Rivière polluée".into(),
+            format!(
+                "Pollution moyenne de l’eau : {} ; {} % des eaux usées sont traitées. Une station d’épuration sur une pompe assainit la rivière.",
+                l.water_pollution, l.sewage_treated
             ),
         );
     } else if l.garbage_tiles > 0.0 {

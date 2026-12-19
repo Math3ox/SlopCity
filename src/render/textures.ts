@@ -1,4 +1,5 @@
 import { CanvasSource, Rectangle, Texture } from 'pixi.js';
+import { pixelSharp } from './pixelSampling';
 
 /**
  * Sprites d'arbres en pixel art, posés pixel par pixel à leur taille finale
@@ -118,11 +119,9 @@ export function buildTreeTextures(): TreeTextures {
   coniferSizes.forEach((s) => conifer(cell(), s));
   ctx.putImageData(img, 0, 0);
 
-  // Net au zoom 1 et plus (plus proche voisin), lissé seulement en dézoomant.
-  const source = new CanvasSource({ resource: canvas, autoGenerateMipmaps: true });
-  source.style.magFilter = 'nearest';
-  source.style.minFilter = 'linear';
-  source.style.mipmapFilter = 'linear';
+  // Net à tous les zooms (plus proche voisin, réductions sans flou).
+  const source = new CanvasSource({ resource: canvas });
+  pixelSharp(source);
   const tex = (frame: Rectangle) => new Texture({ source, frame });
   const all = frames.map(tex);
   return { leafy: all.slice(0, leafySizes.length), conifers: all.slice(leafySizes.length) };

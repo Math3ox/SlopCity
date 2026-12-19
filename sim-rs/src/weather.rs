@@ -105,6 +105,34 @@ pub struct Day {
     pub rain: f64,
     /// Vent (0 à 1).
     pub wind: f64,
+    /// D'où vient le vent : 0 nord, 1 nord-est, 2 est… 7 nord-ouest (le nord est vers -y).
+    pub dir: u8,
+}
+
+/// Directions d'où le vent peut souffler selon le temps (le vent d'ouest domine).
+const WIND_DIRS: [[u8; 8]; 6] = [
+    [6, 6, 5, 7, 0, 2, 1, 4], // clair
+    [6, 6, 5, 5, 7, 0, 4, 1], // nuageux
+    [5, 5, 6, 6, 4, 4, 7, 3], // pluie : du sud-ouest, l'air de l'Atlantique
+    [5, 6, 6, 6, 7, 5, 4, 7], // tempête
+    [1, 1, 0, 0, 2, 1, 7, 2], // neige : la bise du nord-est
+    [4, 3, 3, 2, 4, 5, 2, 4], // canicule : de l'est et du sud
+];
+
+/// Vecteur (x, y) de la carte vers lequel souffle un vent venu de `dir`.
+pub fn wind_vector(dir: u8) -> (f64, f64) {
+    const D: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    let from = match dir & 7 {
+        0 => (0.0, -1.0),
+        1 => (D, -D),
+        2 => (1.0, 0.0),
+        3 => (D, D),
+        4 => (0.0, 1.0),
+        5 => (-D, D),
+        6 => (-1.0, 0.0),
+        _ => (-D, -D),
+    };
+    (-from.0, -from.1)
 }
 
 /// Temps naturel d'un jour : un épisode de trois jours tiré selon la saison.
@@ -131,12 +159,34 @@ pub fn natural_day(seed: u32, day: i64) -> Day {
         kind::CLOUDY => (base - 1.0, 0.0, 0.15 + 0.2 * h),
         _ => (base + 2.0, 0.0, 0.25 * h),
     };
+    let pick = (h01(seed, ep, 4) * 8.0) as usize;
+    let mut dir = WIND_DIRS[k as usize][pick.min(7)];
+    // Le vent tourne un peu d'un jour à l'autre.
+    let veer = h01(seed, day, 5);
+    if veer < 0.2 {
+        dir = (dir + 7) & 7;
+    } else if veer > 0.8 {
+        dir = (dir + 1) & 7;
+    }
     Day {
         kind: k,
         temp: temp.round(),
         rain,
         wind,
+        dir,
     }
+}
+
+/// Vent et pluie d'une semaine : ce qui pousse et lave la pollution de l'air.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WeekAir {
+    /// Déplacement moyen de l'air (cases, vers où il va), de longueur 0 à 1.
+    pub vx: f64,
+    pub vy: f64,
+    /// Force moyenne du vent (0 à 1), quelle que soit sa direction.
+    pub speed: f64,
+    /// Pluie moyenne (0 à 1,5).
+    pub rain: f64,
 }
 
 /// Catastrophes déclenchées à la main (sauvegardées).
@@ -164,6 +214,12 @@ pub struct WeatherInfo {
     pub temp: f64,
     pub rain: f64,
     pub wind: f64,
+    /// D'où vient le vent (0 nord, 2 est, 4 sud, 6 ouest).
+    #[serde(rename = "windDir")]
+    pub wind_dir: u8,
+    /// Production des éoliennes cette semaine (1 = normale).
+    #[serde(rename = "windPower")]
+    pub wind_power: f64,
     /// Couche de neige au sol (0 à 1).
     pub snow: f64,
     /// Hauteur de la crue en cours (0 = pas de crue).
@@ -182,6 +238,8 @@ pub struct Weather {
     pub flood_level: u8,
     /// Profondeur de la crue par case (0 = au sec, 1 à FLOOD_MAX).
     pub flood: Vec<u8>,
+    /// Production des éoliennes (1 = normale), fixée chaque semaine d'après le vent.
+    pub wind_power: f64,
     pub version: u32,
     pub events: Vec<CityEvent>,
     n: usize,
@@ -261,6 +319,7 @@ impl Weather {
             snow: 0.0,
             flood_level: 0,
             flood: vec![0; n],
+            wind_power: 1.0,
             version: 0,
             events: Vec::new(),
             n,
@@ -284,6 +343,26 @@ impl Weather {
                 w.temp = w.temp.max(1.0);
             }
         }
+        w
+    }
+
+    /// Vent et pluie des sept derniers jours (jour compris).
+    pub fn week_air(&self, day: i64) -> WeekAir {
+        let mut w = WeekAir::default();
+        let mut n = 0.0;
+        for d in (day - 6).max(0)..=day.max(0) {
+            let t = self.day(d);
+            let (x, y) = wind_vector(t.dir);
+            w.vx += x * t.wind;
+            w.vy += y * t.wind;
+            w.speed += t.wind;
+            w.rain += t.rain;
+            n += 1.0;
+        }
+        w.vx /= n;
+        w.vy /= n;
+        w.speed /= n;
+        w.rain /= n;
         w
     }
 
@@ -315,6 +394,8 @@ impl Weather {
             temp: self.today.temp,
             rain: self.today.rain,
             wind: self.today.wind,
+            wind_dir: self.today.dir,
+            wind_power: self.wind_power,
             snow: (self.snow * 100.0).round() / 100.0,
             flood: self.flood_level,
             flood_tiles: self.flood.iter().filter(|&&f| f > 0).count() as f64,

@@ -76,6 +76,16 @@ export interface LifeStats {
   garbageTiles: number;
   /** Pollution moyenne des logements (0 à 100). */
   pollution: number;
+  /** Pollution moyenne des cases d'eau (0 à 100). */
+  waterPollution: number;
+  /** Pollution de l'eau du robinet (0 à 100), moyenne des pompes. */
+  tapWater: number;
+  /** Part des eaux usées traitées par les stations d'épuration (%). */
+  sewageTreated: number;
+  /** Vent de la semaine qui pousse les fumées : vers où (0 nord, 2 est, 4 sud, 6 ouest)… */
+  windTo: number;
+  /** …et sa force (0 calme à 3 grand vent). */
+  windForce: number;
 }
 
 /** Grilles de la vie de la ville envoyées à l'affichage quand elles changent. */
@@ -84,6 +94,8 @@ export interface LifeLayers {
   crime: Uint8Array;
   /** Pollution de l'air par tuile, 0 à 100. */
   pollution: Uint8Array;
+  /** Pollution de l'eau (cases d'eau seulement), 0 à 100. */
+  waterPollution: Uint8Array;
   /** Ordures entassées par tuile (0 à 255) ; des sacs se voient à partir de GARBAGE_VISIBLE. */
   garbage: Uint8Array;
   /** Jours restants avant le déblaiement des ruines (0 = pas de ruines). */

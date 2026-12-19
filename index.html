@@ -78,6 +78,9 @@
       <span class="stat" title="Météo">
         <i id="weather-icon" class="ico meteo" style="--i: 0"></i><span id="weather">–</span>
       </span>
+      <span class="stat" id="wind-stat" title="Vent">
+        <i id="wind-arrow" class="wind-arrow"></i><span id="wind">–</span>
+      </span>
       <span class="sep"></span>
       <span class="stat" title="Caisse et solde du mois dernier">
         <i class="ico" style="--i: 8"></i><span id="funds">–</span>
@@ -267,8 +270,23 @@
         <button data-tool="zoneC" data-help="Zone commerciale : boutiques et bureaux (2)">
           <i class="ico" style="--i: 18"></i><span>Commerce</span><em>8 §</em>
         </button>
-        <button data-tool="zoneI" data-help="Zone industrielle : usines et emplois (3)">
+        <button
+          data-tool="zoneI"
+          data-help="Zone industrielle : usines et emplois (3). Teintes au sol : vert = forêt (scieries), jaune = terres (agroalimentaire), mauve = gisement (carrières) ; une usine dessus pousse plus vite et exporte"
+        >
           <i class="ico" style="--i: 19"></i><span>Industrie</span><em>6 §</em>
+        </button>
+        <button
+          data-tool="riverPort"
+          data-help="Port fluvial : 3×3 cases au bord de la rivière, les péniches emportent la production des usines à 24 cases (plus de demande industrielle, droits de quai)"
+        >
+          <i class="ico" style="--i: 38"></i><span>Port fluvial</span><em>6 000 §</em>
+        </button>
+        <button
+          data-tool="railFreight"
+          data-help="Gare de fret : 4×3 cases le long d’une route, les trains emportent la production des usines à 20 cases (plus de demande industrielle, recettes du fret)"
+        >
+          <i class="ico" style="--i: 19"></i><span>Gare de fret</span><em>8 000 §</em>
         </button>
       </div>
       <div class="flyout panel" data-flyout="services" hidden>
@@ -392,9 +410,15 @@
         </button>
         <button
           data-view="pollution"
-          data-help="Pollution de l’air : usines, centrale, trafic, décharge"
+          data-help="Pollution de l’air : usines, centrale, trafic, décharge. Le vent de la semaine pousse les fumées (flèches)"
         >
-          <i class="ico vie" style="--i: 5"></i><span>Pollution</span>
+          <i class="ico vie" style="--i: 5"></i><span>Pollution de l’air</span>
+        </button>
+        <button
+          data-view="waterPollution"
+          data-help="Pollution de l’eau : eaux usées, usines et décharges au bord de l’eau, emportées par la rivière vers l’aval"
+        >
+          <i class="ico" style="--i: 7"></i><span>Pollution de l’eau</span>
         </button>
         <button
           data-view="value"

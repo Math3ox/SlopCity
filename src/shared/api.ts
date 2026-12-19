@@ -1,3 +1,4 @@
+import type { FreightInfo } from './freight';
 import type { BudgetReport, TaxedZone } from './budget';
 import type { Speed } from './calendar';
 import type { Tile } from './roads';
@@ -56,6 +57,8 @@ export interface SimSnapshot {
   transitVersion: number;
   /** Délinquance, pollution, ordures et ruines, présentes quand elles viennent de changer. */
   life?: LifeLayers;
+  /** Électricité et eau par tuile, quand elles viennent de changer (vent sur les éoliennes). */
+  services?: Uint8Array;
   /** Nouvelle couverture des services publics, quand elle vient de changer. */
   coverage?: Uint8Array;
   /** Nouvelle valeur du terrain, quand elle vient de changer. */
@@ -74,6 +77,10 @@ export interface SimSnapshot {
   advice?: Advice[];
   /** Niveau de l'office du tourisme (0 = pas d'office). */
   tourismLevel: number;
+  /** Port fluvial et péniches. */
+  freight: FreightInfo;
+  /** Gare de fret (même forme, quaySide inutilisé). */
+  rail: FreightInfo;
 }
 
 /** Budget affiché dans le panneau des finances. */
@@ -130,6 +137,8 @@ export interface SimApi {
   getRegionReport(): RegionReport;
   /** Renvoie une copie de la grille de terrain (un octet par tuile). */
   getTerrain(): Uint8Array;
+  /** Ressources des filières industrielles : 0 aucune, 1 bois, 2 terres, 3 pierre. */
+  getResources(): Uint8Array;
   /** Renvoie une copie de la grille des routes (0 = rien). */
   getRoads(): Uint8Array;
   /** Renvoie une copie du calque des ponts (style, 128 = au-dessus de la terre). */

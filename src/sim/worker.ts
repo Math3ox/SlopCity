@@ -59,6 +59,7 @@ function lifeLayers(): LifeLayers {
   return {
     crime: grid('crime'),
     pollution: grid('pollution'),
+    waterPollution: grid('waterPollution'),
     garbage: grid('garbage'),
     ruins: grid('ruins'),
   };
@@ -93,7 +94,7 @@ function action(json: string): ActionResult {
 }
 
 interface StepJson extends SimSnapshot {
-  extras: { coverage: boolean; life: boolean; traffic: boolean; flood: boolean };
+  extras: { coverage: boolean; life: boolean; traffic: boolean; flood: boolean; services: boolean };
 }
 
 function step(): SimSnapshot {
@@ -112,6 +113,10 @@ function step(): SimSnapshot {
     snap.trafficLevels = grid('trafficLevels');
     snap.carPaths = carPaths();
     transfers.push(buf(snap.trafficLevels), buf(snap.carPaths.tiles), buf(snap.carPaths.people));
+  }
+  if (extras.services) {
+    snap.services = grid('services');
+    transfers.push(buf(snap.services));
   }
   if (extras.flood) {
     snap.flood = grid('flood');
@@ -154,6 +159,7 @@ const api: SimApi = {
     return Comlink.transfer(r, [r.thumb.buffer]);
   },
   getTerrain: () => sendGrid('terrain'),
+  getResources: () => sendGrid('resources'),
   getRoads: () => sendGrid('roads'),
   getBridges: () => sendGrid('bridges'),
   getTrees: () => sendGrid('trees'),

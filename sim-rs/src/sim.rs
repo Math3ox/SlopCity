@@ -24,6 +24,12 @@ const HISTORY_LIMIT: usize = 50;
 const BULLDOZE_NET_COST: f64 = 1.0;
 pub const SAVE_VERSION: u32 = 2;
 
+/// Production des éoliennes selon la force moyenne du vent (0 à 1) : de 40 % par temps
+/// calme à 150 % par grand vent, arrondie au dixième.
+pub fn wind_power_factor(speed: f64) -> f64 {
+    ((0.4 + 2.6 * speed).clamp(0.4, 1.5) * 10.0).round() / 10.0
+}
+
 /// Calques modifiables par le joueur, dans l'ordre de `LAYERS` côté TypeScript.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
@@ -117,6 +123,10 @@ pub struct Snapshot {
     /// Niveau de l'office du tourisme (0 = pas d'office) et visiteurs du mois.
     #[serde(rename = "tourismLevel")]
     pub tourism_level: u8,
+    /// Port fluvial et péniches.
+    pub freight: crate::freight::Freight,
+    /// Gare de fret.
+    pub rail: crate::freight::Freight,
 }
 
 /// Ce qu'un jour a changé en plus de l'instantané (grilles à envoyer à l'affichage).
@@ -126,6 +136,8 @@ pub struct StepExtras {
     pub life: bool,
     pub traffic: bool,
     pub flood: bool,
+    /// L'électricité a changé (vent sur les éoliennes).
+    pub services: bool,
 }
 
 #[derive(Serialize)]
@@ -204,6 +216,8 @@ pub struct Simulation {
     /// Ponts et viaducs (voir Layer::Bridges).
     pub bridges: Vec<u8>,
     pub trees: Vec<u8>,
+    /// Ressources des filières industrielles (voir industry.rs), tirées de la graine et du terrain.
+    pub resources: Vec<u8>,
     pub zones: Vec<u8>,
     pub nets: Vec<u8>,
     pub structures: Vec<u8>,
@@ -241,6 +255,21 @@ pub struct Simulation {
 /// Règles des quartiers et blocages lus pendant la croissance.
 struct Rules<'a> {
     sim: &'a Simulation,
+    /// Centre du port fluvial, s'il tourne : les usines proches poussent plus vite.
+    port: Option<(f64, f64)>,
+    /// Centre de la gare de fret desservie, idem.
+    rail: Option<(f64, f64)>,
+}
+
+/// Conditions du high-tech sur la case `i` (pour les tests).
+#[cfg(test)]
+pub fn tech_ok_for_tests(sim: &Simulation, i: usize) -> bool {
+    Rules {
+        sim,
+        port: None,
+        rail: None,
+    }
+    .tech_ok(i)
 }
 
 impl GrowthRules for Rules<'_> {
@@ -248,10 +277,45 @@ impl GrowthRules for Rules<'_> {
         self.sim.life.blocks(i) || self.sim.weather.flooded(i)
     }
     fn demand_bias(&self, i: usize, z: u8) -> f64 {
-        self.sim.district_rules.demand_bias(self.sim, i, z)
+        let port = match self.port {
+            Some(c) if z == zone::INDUSTRIAL && crate::freight::in_reach(c, self.sim.size, i) => {
+                crate::freight::LOCAL_BIAS
+            }
+            _ => 0.0,
+        };
+        let rail = match self.rail {
+            Some(c)
+                if z == zone::INDUSTRIAL && crate::freight::in_rail_reach(c, self.sim.size, i) =>
+            {
+                crate::freight::RAIL_LOCAL_BIAS
+            }
+            _ => 0.0,
+        };
+        let resource = if z == zone::INDUSTRIAL
+            && crate::industry::sector_at(&self.sim.resources, self.sim.size, i)
+                != crate::industry::NONE
+        {
+            crate::industry::RESOURCE_BIAS
+        } else {
+            0.0
+        };
+        self.sim.district_rules.demand_bias(self.sim, i, z) + port + rail + resource
     }
     fn max_level(&self, i: usize) -> u8 {
         self.sim.district_rules.at(&self.sim.districts, i).max_level
+    }
+    fn tech_ok(&self, i: usize) -> bool {
+        let sim = self.sim;
+        let n = sim.size * sim.size;
+        sim.stats.population >= crate::growth::TECH_POPULATION
+            && sim
+                .land_value
+                .get(i)
+                .is_some_and(|&v| v as f64 >= crate::growth::TECH_LAND_VALUE)
+            && sim
+                .coverage
+                .get(civic::SCHOOL * n + i)
+                .is_some_and(|&c| c as f64 >= crate::growth::TECH_SCHOOL)
     }
     fn dense_value(&self, i: usize) -> f64 {
         self.sim
@@ -341,6 +405,7 @@ impl Simulation {
         let n = size * size;
         let terrain_grid = terrain_grid.unwrap_or_else(|| generate_terrain(seed, size));
         let trees = generate_trees(seed, &terrain_grid, size);
+        let resources = crate::industry::resource_map(seed, &terrain_grid, size);
         let mut sim = Simulation {
             profile: [0.0; 5],
             tick_count: 0,
@@ -350,6 +415,7 @@ impl Simulation {
             roads: vec![0; n],
             bridges: vec![0; n],
             trees,
+            resources,
             zones: vec![0; n],
             nets: vec![0; n],
             structures: vec![0; n],
@@ -441,10 +507,17 @@ impl Simulation {
         let gx = crate::grand::active_effects(self);
         let lx = crate::progress::landmark_effects(self);
         let tx = crate::tourism::visitors(self);
+        let px = crate::freight::freight(self);
+        let rx = crate::freight::rail(self);
         self.demand.r = (self.demand.r + fx.0 + gx.r + lx.r + tx.demand_r).clamp(-1.0, 1.0);
         self.demand.c = (self.demand.c + fx.1 + gx.c + lx.c + tx.demand_c).clamp(-1.0, 1.0);
-        self.demand.i =
-            (self.demand.i + fx.2 + gx.i + self.city_hall.industry_demand()).clamp(-1.0, 1.0);
+        self.demand.i = (self.demand.i
+            + fx.2
+            + gx.i
+            + self.city_hall.industry_demand()
+            + px.demand_i
+            + rx.demand_i)
+            .clamp(-1.0, 1.0);
         if let Some(mood) = self.population.average_happiness {
             if self.demand.r > 0.0 {
                 self.demand.r *= (mood / 60.0).max(0.2).min(1.0);
@@ -471,6 +544,7 @@ impl Simulation {
             self.size,
             &self.roads,
             extra.as_ref(),
+            self.weather.wind_power,
         );
         self.services = r.service;
         self.power = r.power;
@@ -483,6 +557,49 @@ impl Simulation {
         self.refresh_transit();
         self.update_coverage();
         self.traffic.roads_changed();
+    }
+
+    /// Production des éoliennes d'après le vent de la semaine. Renvoie vrai si le courant
+    /// a été recalculé.
+    fn update_wind_power(&mut self, day: i64) -> bool {
+        let air = self.weather.week_air(day);
+        let f = wind_power_factor(air.speed);
+        if f == self.weather.wind_power {
+            return false;
+        }
+        self.weather.wind_power = f;
+        let turbines = self
+            .structures
+            .iter()
+            .any(|&v| structure_type(v) == st::WIND_TURBINE);
+        if !turbines {
+            return false;
+        }
+        self.refresh_power();
+        true
+    }
+
+    /// Recalcule seulement l'électricité et l'eau (sans toucher au trafic ni aux lignes).
+    fn refresh_power(&mut self) {
+        let grand_power = crate::grand::power_share(self);
+        let extra = self
+            .region
+            .extra_supply(&self.roads, &self.nets, grand_power);
+        let r = compute_services(
+            &self.nets,
+            &self.zones,
+            &self.structures,
+            &self.modules,
+            self.size,
+            &self.roads,
+            extra.as_ref(),
+            self.weather.wind_power,
+        );
+        self.services = r.service;
+        self.power = r.power;
+        crate::cityhall::refresh(self);
+        self.water = r.water;
+        self.update_coverage();
     }
 
     /// Tracés et temps de parcours des lignes de transports en commun.
@@ -555,7 +672,11 @@ impl Simulation {
                 land_value: &self.land_value,
             };
             let mut rng = std::mem::replace(&mut self.rng, Rng::from_u32(0));
-            let rules = Rules { sim: self };
+            let rules = Rules {
+                sim: self,
+                port: crate::freight::active_center(self),
+                rail: crate::freight::rail_center(self),
+            };
             let demand = self.demand;
             let g = growth_step(
                 &input,
@@ -586,6 +707,7 @@ impl Simulation {
         let (lost, ruined) = weather.step(self, day);
         self.weather = weather;
         let flood_damage = !lost.is_empty();
+        let services_changed = day % 7 == 0 && self.update_wind_power(day);
         lap(&mut self.profile, 1);
 
         let mut pop = std::mem::take(&mut self.population);
@@ -627,7 +749,8 @@ impl Simulation {
         snap.ruin_changes = life_out.ruin_changes;
         snap.ruin_changes.extend(ruined);
         let mut extras = StepExtras {
-            coverage: life_out.coverage_changed || life_out.layers_changed,
+            coverage: life_out.coverage_changed || life_out.layers_changed || services_changed,
+            services: services_changed,
             ..Default::default()
         };
         if self.weather.version != self.sent_weather_version {
@@ -696,6 +819,8 @@ impl Simulation {
             } else {
                 0
             },
+            freight: crate::freight::freight(self),
+            rail: crate::freight::rail(self),
         }
     }
 
@@ -714,6 +839,7 @@ impl Simulation {
             "roads" => &self.roads,
             "bridges" => &self.bridges,
             "trees" => &self.trees,
+            "resources" => &self.resources,
             "zones" => &self.zones,
             "nets" => &self.nets,
             "structures" => &self.structures,
@@ -739,6 +865,9 @@ impl Simulation {
             _ => false,
         };
         if ok {
+            if name == "terrain" {
+                self.resources = crate::industry::resource_map(self.seed, &self.terrain, self.size);
+            }
             self.update_services();
             self.population.mark_roads_dirty();
         }
@@ -815,6 +944,7 @@ impl Simulation {
                 }
             }
         }
+        sim.resources = crate::industry::resource_map(sim.seed, &sim.terrain, sim.size);
         crate::grand::clear_legacy_sites(&mut sim.structures);
         for (name, grid) in layers {
             sim.life.load_layer(name, grid);
@@ -827,6 +957,9 @@ impl Simulation {
             .unwrap_or_default();
         sim.district_rules.load(&raw);
         sim.clean_district_map();
+        sim.weather.load(meta.weather.as_ref());
+        let week = sim.tick_count - sim.tick_count.rem_euclid(7);
+        sim.weather.wind_power = wind_power_factor(sim.weather.week_air(week).speed);
         sim.update_services();
         if let Some((_, h)) = layers.iter().find(|(n, _)| n == "households") {
             sim.population.load_bytes(h);
@@ -1161,11 +1294,18 @@ impl Simulation {
         }
         let v = self.structures[self.idx(at.0, at.1)];
         let t = structure_type(v);
-        let Some(spec) = civic_spec(t) else {
-            return self.refuse("Pas de bâtiment de service ici", 0.0);
-        };
-        let Some(m) = spec.modules.get(module).copied() else {
-            return self.refuse("Module inconnu", 0.0);
+        let cost = if let Some(spec) = civic_spec(t) {
+            let Some(m) = spec.modules.get(module) else {
+                return self.refuse("Module inconnu", 0.0);
+            };
+            m.cost
+        } else if !utility_modules(t).is_empty() {
+            let Some(m) = utility_modules(t).get(module) else {
+                return self.refuse("Module inconnu", 0.0);
+            };
+            m.cost
+        } else {
+            return self.refuse("Pas de bâtiment à équiper ici", 0.0);
         };
         let o = structure_origin(v, at.0, at.1);
         let i = self.idx(o.0, o.1);
@@ -1173,12 +1313,20 @@ impl Simulation {
         if bits & (1 << module) != 0 {
             return self.refuse("Module déjà installé", 0.0);
         }
-        if m.cost > self.funds {
-            return self.refuse("Pas assez d’argent", m.cost);
+        if cost > self.funds {
+            return self.refuse("Pas assez d’argent", cost);
         }
         let mut e = Self::edits();
         self.set(&mut e, Layer::Modules, i, bits | (1 << module));
-        self.commit(e, m.cost, false)
+        let r = self.commit(e, cost, false);
+        if r.ok && civic_spec(t).is_none() {
+            // Filtres et stations : l'air et l'eau changent tout de suite.
+            let mut life = std::mem::take(&mut self.life);
+            life.compute_now(self);
+            self.life = life;
+            self.update_land_value();
+        }
+        r
     }
 
     /// Construit le monument de ce genre (débloqué par un palier), coin haut en `at`.

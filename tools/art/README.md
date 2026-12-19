@@ -69,3 +69,27 @@ cd tools/art && python3 icones.py ../../src/assets/icones.png
 ```sh
 python3 tools/art/monuments.py src/assets/monuments.png
 ```
+
+- `fret.py` : planche du fret fluvial (port fluvial 3 × 3 avec le quai vers l'eau des quatre côtés ; péniche
+  Freycinet chargée de sable et automoteur à conteneurs, dans les quatre caps ; gare de fret 4 × 3 avec voies,
+  train, portique et entrepôt). Les cases imprimées sont recopiées
+  dans `src/render/BargeRenderer.ts`.
+
+```sh
+python3 tools/art/fret.py src/assets/fret.png
+```
+
+- `tech.py` : planche des sites industriels high-tech (zone I, niveau 4) : 8 variantes au format des bâtiments
+  des zones (immeuble de verre, laboratoire à sheds vitrés, centre de données, usine propre solaire, campus de
+  R&D, salle blanche, pépinière d'entreprises, biotechnologie).
+
+```sh
+python3 tools/art/tech.py src/assets/tech.png
+```
+
+- `camions.py` : planche des camions de marchandises (porte-conteneurs, bâché, citerne) dans les quatre
+  directions (+x, -x, +y, -y), cases de 72 × 52 px, lues par `src/render/TruckRenderer.ts`.
+
+```sh
+python3 tools/art/camions.py src/assets/camions.png
+```

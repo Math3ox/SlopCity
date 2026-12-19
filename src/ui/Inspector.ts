@@ -10,7 +10,7 @@ const REFRESH_MS = 1000;
 const LEVEL_NAMES: Record<number, readonly string[]> = {
   [Zone.Residential]: ['', 'Maison', 'Petit immeuble', 'Tour d’habitation'],
   [Zone.Commercial]: ['', 'Boutique', 'Commerces et bureaux', 'Tour de bureaux'],
-  [Zone.Industrial]: ['', 'Atelier', 'Usine', 'Grande usine'],
+  [Zone.Industrial]: ['', 'Atelier', 'Usine', 'Grande usine', 'Site high-tech'],
 };
 
 function byId(id: string): HTMLElement {
@@ -90,6 +90,7 @@ function workHtml(r: WorkReport): string {
   return `<div class="facts">
       <span>Employés</span><span>${r.employees} / ${r.capacity}</span>
       <span>Postes libres</span><span>${Math.max(0, r.capacity - r.employees)}</span>
+      ${r.sector ? `<span>Filière</span><span>${r.sector}</span>` : ''}
     </div>
     ${r.employees === 0 ? '<p>Personne n’y travaille encore : il faut des habitants reliés par la route.</p>' : ''}`;
 }

@@ -28,6 +28,7 @@ import {
   placementProblem,
   structureOrigin,
   structureType,
+  utilityModules,
 } from '../shared/utilities';
 import { DEZONE_COST, Zone, zoneCost } from '../shared/zones';
 import { grandKindOf } from '../shared/grand';
@@ -38,6 +39,7 @@ import {
   landmarkKindOf,
   landmarkPlacementProblem,
 } from '../shared/progress';
+import { RAIL_STATION, RIVER_PORT } from '../shared/freight';
 
 export type ToolName =
   | 'select'
@@ -70,7 +72,11 @@ export type ToolName =
   | 'undistrict'
   /** Tracé d'une ligne de transports en commun : les clics vont au panneau des transports. */
   | 'transit'
-  | 'landmark';
+  | 'landmark'
+  /** Port fluvial : le monument de genre RIVER_PORT, posé depuis le volet des zones. */
+  | 'riverPort'
+  /** Gare de fret : le monument de genre RAIL_STATION, idem. */
+  | 'railFreight';
 
 /** Outils des quartiers : pinceau et gomme. */
 export const DISTRICT_TOOLS: readonly ToolName[] = ['district', 'undistrict'];
@@ -283,12 +289,19 @@ export class ToolController {
 
   /** Emprise d'un bâtiment de l'outil courant posé avec son coin en `at`, ou null. */
   private toolFootprint(at: Tile): Tile[] | null {
-    if (this.tool === 'landmark') return landmarkFootprint(this.landmarkKind, at.x, at.y);
+    if (this.landmarkTool) return landmarkFootprint(this.landmarkKind, at.x, at.y);
     const structure = STRUCTURE_TOOLS[this.tool];
     return structure !== undefined ? footprint(structure, at.x, at.y) : null;
   }
 
+  /** L'outil courant pose-t-il un monument (port fluvial compris) ? */
+  private get landmarkTool(): boolean {
+    return this.tool === 'landmark' || this.tool === 'riverPort' || this.tool === 'railFreight';
+  }
+
   setTool(tool: ToolName): void {
+    if (tool === 'riverPort') this.landmarkKind = RIVER_PORT;
+    if (tool === 'railFreight') this.landmarkKind = RAIL_STATION;
     const road = ROAD_TOOLS[tool];
     if (road !== undefined) this.bridgeRoad = road;
     this.tool = tool;
@@ -337,7 +350,10 @@ export class ToolController {
       this.ui.inspectLandmark?.(landmark);
       return;
     }
-    this.ui.inspect?.(t && isCivic(structureType(v)) ? t : undefined);
+    const type = structureType(v);
+    // Services publics, et pompes ou centrales au charbon qu'on peut équiper.
+    const panel = isCivic(type) || utilityModules(type).length > 0;
+    this.ui.inspect?.(t && panel ? t : undefined);
   }
 
   /** Fait défiler les vues de couverture (touche U), puis revient à la vue normale. */
@@ -411,7 +427,7 @@ export class ToolController {
   }
 
   private plannedCost(tiles: Tile[]): number {
-    if (this.tool === 'landmark') return LANDMARKS[this.landmarkKind]?.cost ?? 0;
+    if (this.landmarkTool) return LANDMARKS[this.landmarkKind]?.cost ?? 0;
     const structure = STRUCTURE_TOOLS[this.tool];
     if (structure !== undefined) return STRUCTURES[structure].cost;
     const net = NET_TOOLS[this.tool];
@@ -485,7 +501,7 @@ export class ToolController {
       const road = t ? (this.roads.roads[tileIndex(t.x, t.y)] ?? 0) : 0;
       return road === RoadType.Street || road === RoadType.Avenue ? 0x5cc8ff : 0xe5484d;
     }
-    if (this.tool === 'landmark') return 0xf0c850;
+    if (this.landmarkTool) return 0xf0c850;
     return this.tool === 'bulldoze' ? 0xf5a524 : 0x46c46a;
   }
 
@@ -516,7 +532,7 @@ export class ToolController {
       );
       color = blocked ? 0xe5484d : this.toolColor();
     }
-    if (this.tool === 'landmark' && hovered && !this.start) {
+    if (this.landmarkTool && hovered && !this.start) {
       const blocked = landmarkPlacementProblem(
         this.landmarkKind,
         hovered.x,
@@ -612,7 +628,7 @@ export class ToolController {
       if (zone !== undefined) result = await this.sim.zone(start, current, zone);
       else if (net !== undefined) result = await this.sim.layNet(net, start, current);
       else if (structure !== undefined) result = await this.sim.placeStructure(structure, start);
-      else if (this.tool === 'landmark') {
+      else if (this.landmarkTool) {
         result = await this.sim.placeLandmark(this.landmarkKind, start);
         if (result.ok) this.setTool('select');
       } else if (this.tool === 'bridge') {

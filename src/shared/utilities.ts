@@ -377,3 +377,52 @@ export function computeServices(
   const water = one(Service.Water, Net.WaterPipe, extra?.water);
   return { service, power, water };
 }
+
+/** Module d'une pompe ou d'une centrale au charbon (bits dans `modules`, comme les services). */
+export interface UtilityModule {
+  name: string;
+  /** Phrase courte affichée sous le nom. */
+  help: string;
+  cost: number;
+  /** Entretien en plus, en § par mois. */
+  upkeep: number;
+}
+
+/** Pompe : usine de potabilisation (bit 1), station d'épuration (bit 2). */
+export const DRINKING_PLANT = 1;
+export const SEWAGE_PLANT = 2;
+/** Centrale au charbon : électrofiltres (bit 1). */
+export const ELECTROSTATIC = 1;
+/** Eaux usées traitées par une station d'épuration (somme des niveaux des bâtiments). */
+export const SEWAGE_CAPACITY = 1500;
+
+/** Modules des pompes et des centrales au charbon (mêmes valeurs que `utility_modules` en Rust). */
+export const UTILITY_MODULES: Partial<Record<Structure, readonly UtilityModule[]>> = {
+  [Structure.WaterPump]: [
+    {
+      name: 'Usine de potabilisation',
+      help: 'Filtre l’eau puisée : l’eau du robinet reste bonne même si la rivière est sale',
+      cost: 2000,
+      upkeep: 80,
+    },
+    {
+      name: 'Station d’épuration',
+      help: `Traite les eaux usées de ${SEWAGE_CAPACITY.toLocaleString('fr-FR')} niveaux de logements et commerces avant de les rendre à la rivière`,
+      cost: 4000,
+      upkeep: 150,
+    },
+  ],
+  [Structure.CoalPlant]: [
+    {
+      name: 'Électrofiltres',
+      help: 'Retiennent les poussières des cheminées : 60 % de fumée en moins',
+      cost: 3500,
+      upkeep: 120,
+    },
+  ],
+};
+
+/** Modules qu'on peut ajouter à ce bâtiment de réseau (aucun pour les autres). */
+export function utilityModules(type: number): readonly UtilityModule[] {
+  return UTILITY_MODULES[type as Structure] ?? [];
+}
